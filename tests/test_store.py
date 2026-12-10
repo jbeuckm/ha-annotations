@@ -257,3 +257,15 @@ class DescribeCalendarEvents:
     def it_saves_calendar_events_without_entities(self, store):
         created = store.create({"label": "party", "start_ms": 0, "entity_ids": []})
         assert created["entity_ids"] == []
+
+
+class DescribeCalendarEntities:
+    def it_reads_entities_typed_by_name(self):
+        from custom_components.annotations.calendar_events import resolve_entities
+
+        names = {"sensor.gas": "Gas meter", "sensor.water": "Water meter"}
+        assert resolve_entities(["gas meter", "sensor.water", "attic"], names) == [
+            "sensor.gas",
+            "sensor.water",
+            "attic",
+        ]

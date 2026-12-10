@@ -13,10 +13,11 @@ from homeassistant.components.calendar import (
 )
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import Event, HomeAssistant, callback
+from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.util import dt as dt_util
 
-from .calendar_events import from_event, to_event
+from .calendar_events import from_event, resolve_entities, to_event
 from .const import EVENT_CHANGED
 from .manager import async_create, async_delete, async_list, async_update
 
@@ -78,8 +79,19 @@ class AnnotationsCalendar(CalendarEntity):
         )
         return [_event(a) for a in sorted(found, key=lambda a: a["start"])]
 
+    def _fields(self, event: dict[str, Any]) -> dict[str, Any]:
+        if event.get("rrule"):
+            raise HomeAssistantError(
+                "An annotation can't repeat. Make one for each time instead."
+            )
+        fields = from_event(event, dt_util.get_default_time_zone())
+        if "entity_ids" in fields:
+            names = {s.entity_id: s.name for s in self.hass.states.async_all()}
+            fields["entity_ids"] = resolve_entities(fields["entity_ids"], names)
+        return fields
+
     async def async_create_event(self, **kwargs: Any) -> None:
-        fields = from_event(kwargs, dt_util.get_default_time_zone())
+        fields = self._fields(kwargs)
         fields.setdefault("entity_ids", [])
         await async_create(self.hass, fields)
 
@@ -90,9 +102,7 @@ class AnnotationsCalendar(CalendarEntity):
         recurrence_id: str | None = None,
         recurrence_range: str | None = None,
     ) -> None:
-        await async_update(
-            self.hass, uid, from_event(event, dt_util.get_default_time_zone())
-        )
+        await async_update(self.hass, uid, self._fields(event))
 
     async def async_delete_event(
         self,

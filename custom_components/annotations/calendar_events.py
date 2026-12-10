@@ -70,3 +70,17 @@ def from_event(event: dict[str, Any], zone: tzinfo) -> dict[str, Any]:
                 note.append(line)
         fields["note"] = "\n".join(note).strip()
     return fields
+
+
+def resolve_entities(entries: list[str], names: dict[str, str]) -> list[str]:
+    """Entity ids for an 'Entities:' line, which people type by name too
+    ("Gas meter"). `names` maps entity ids to friendly names; an entry that
+    is neither is kept as typed, to be refused with its name."""
+    by_name = {name.casefold(): entity_id for entity_id, name in names.items()}
+    out = []
+    for entry in entries:
+        if entry in names:
+            out.append(entry)
+        else:
+            out.append(by_name.get(entry.casefold(), entry))
+    return out
