@@ -8,6 +8,7 @@ import {
 import {
   entityName,
   formatAmount,
+  formatDraw,
   entityUnit,
   formatSpan,
   fromLocalInput,
@@ -228,12 +229,17 @@ export class AnnotationEditor extends LitElement {
       const size = best.amount ?? best.change;
       if (best.amount !== undefined) this._amount = best.amount;
       this._snapped =
-        size === undefined
-          ? `Snapped to the ${best.kind}.`
-          : `Snapped to the ${best.kind}: ${formatAmount(
-              size,
+        best.kind === "on_off" && best.step !== undefined
+          ? `Snapped to one appliance's on and off: ${formatDraw(
+              best.step,
               entityUnit(this.hass, entityId)
-            )}.`;
+            )} for ${Math.round((best.end_ms - best.start_ms) / 60_000)} min.`
+          : size === undefined
+            ? `Snapped to the ${best.kind}.`
+            : `Snapped to the ${best.kind}: ${formatAmount(
+                size,
+                entityUnit(this.hass, entityId)
+              )}.`;
     } catch (err) {
       this._snapped = (err as { message?: string })?.message ?? String(err);
     }

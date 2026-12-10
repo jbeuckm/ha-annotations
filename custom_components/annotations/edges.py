@@ -1,0 +1,196 @@
+"""Stacked appliances on a power sensor: find each appliance's own on and off.
+
+When something switches on, the reading steps up by a set amount and stays
+there; when it switches off, it steps down by about the same amount, even if
+other things came on and went off in between. So: find the step edges (up or
+down moves that hold, ignoring noise and brief spikes), then pair each down
+edge with the earlier unmatched up edge of the closest size. Each pair is one
+appliance's run: when it went on, when it went off, and how much it drew.
+
+Pure, no Home Assistant imports.
+"""
+
+from __future__ import annotations
+
+from statistics import median
+from typing import Any
+
+POWER_UNITS = {"w", "kw", "a"}
+HOLD_MS = 60_000  # A new level must hold this long to count as a step.
+MERGE_MS = 90_000  # Same-direction steps this close are one (a slow ramp).
+TOLERANCE = 0.2  # An off must be within 20% of its on.
+MAX_RUN_MS = 24 * 3_600_000
+
+
+def applies(attributes: dict[str, Any]) -> bool:
+    """Edge pairing is for power-like level sensors."""
+    unit = str(attributes.get("unit_of_measurement") or "").strip().lower()
+    device_class = str(attributes.get("device_class") or "").lower()
+    return unit in POWER_UNITS or device_class in ("power", "current")
+
+
+def noise_floor(values: list[float]) -> float:
+    """Typical reading-to-reading jitter, leaving out the real steps (a
+    sensor that reports only on change has no jitter at all)."""
+    if len(values) < 2:
+        return 0.0
+    spread = max(values) - min(values)
+    diffs = [abs(b - a) for a, b in zip(values, values[1:], strict=False)]
+    small = [d for d in diffs if d < 0.1 * spread]
+    return median(small) if small else 0.0
+
+
+def find_edges(
+    points: list[tuple[float, float | None]],
+    min_step: float | None = None,
+    hold_ms: float = HOLD_MS,
+    merge_ms: float = MERGE_MS,
+) -> list[dict[str, Any]]:
+    """Steps that hold: [{t, before, after, delta}], oldest first. A move
+    shorter than `hold_ms` (a spike, a glitch) is not a step."""
+    pts = [(t, v) for t, v in points if v is not None]
+    if len(pts) < 2:
+        return []
+    values = [v for _, v in pts]
+    spread = max(values) - min(values)
+    threshold = min_step or max(5 * noise_floor(values), 0.02 * spread, 1e-9)
+    edges: list[dict[str, Any]] = []
+    level = pts[0][1]
+    i = 1
+    while i < len(pts):
+        t, v = pts[i]
+        if abs(v - level) < threshold:
+            # Track slow drift within the level.
+            level = level + 0.2 * (v - level)
+            i += 1
+            continue
+        # Does the new level hold? Look at readings within hold_ms after t;
+        # with none (sensors that report only on change) it held until the
+        # next reading.
+        window = [w for tt, w in pts[i:] if tt <= t + hold_ms]
+        next_t = pts[i + 1][0] if i + 1 < len(pts) else None
+        held_alone = len(window) == 1 and (next_t is None or next_t - t >= hold_ms)
+        new_level = median(window)
+        if not held_alone and (len(window) < 2 or abs(new_level - level) < threshold):
+            i += 1
+            continue
+        delta = new_level - level
+        if (
+            edges
+            and t - edges[-1]["t"] <= merge_ms
+            and (edges[-1]["delta"] > 0) == (delta > 0)
+        ):
+            edges[-1]["after"] = new_level
+            edges[-1]["delta"] = new_level - edges[-1]["before"]
+        else:
+            edges.append({"t": t, "before": level, "after": new_level, "delta": delta})
+        level = new_level
+        # Skip the readings that formed the new level.
+        i += max(1, len(window))
+    return [e for e in edges if abs(e["delta"]) >= threshold]
+
+
+def pair_edges(
+    edges: list[dict[str, Any]],
+    tolerance: float = TOLERANCE,
+    max_ms: float = MAX_RUN_MS,
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """(runs, unpaired). Each run is {start_ms, end_ms, step, kind: "on_off"}:
+    an up edge and the down edge that matches it, nested runs allowed."""
+    open_ups: list[dict[str, Any]] = []
+    runs: list[dict[str, Any]] = []
+    unpaired: list[dict[str, Any]] = []
+    for edge in edges:
+        if edge["delta"] > 0:
+            open_ups.append(edge)
+            continue
+        down = -edge["delta"]
+        best = None
+        best_err = tolerance
+        # Most recent first, so on a tie the inner (later) appliance wins.
+        for up in reversed(open_ups):
+            if edge["t"] - up["t"] > max_ms:
+                continue
+            err = abs(up["delta"] - down) / max(up["delta"], down)
+            if err < best_err - 1e-9:
+                best, best_err = up, err
+        if best is None:
+            unpaired.append(edge)
+            continue
+        open_ups.remove(best)
+        step = (best["delta"] + down) / 2
+        runs.append(
+            {
+                "start_ms": int(best["t"]),
+                "end_ms": int(edge["t"]),
+                "step": round(step, 3),
+                "base": round(best["before"], 3),
+                "kind": "on_off",
+            }
+        )
+    unpaired.extend(open_ups)
+    runs.sort(key=lambda r: r["start_ms"])
+    unpaired.sort(key=lambda e: e["t"])
+    return runs, unpaired
+
+
+def on_off_runs(
+    points: list[tuple[float, float | None]],
+    attributes: dict[str, Any],
+    min_step: float | None = None,
+) -> list[dict[str, Any]]:
+    """Each appliance's run on a power sensor, with `amount` as its own
+    energy (step × hours, in value·hours like the bump finder)."""
+    if not applies(attributes):
+        return []
+    runs, _ = pair_edges(find_edges(points, min_step))
+    for run in runs:
+        hours = (run["end_ms"] - run["start_ms"]) / 3_600_000
+        run["amount"] = round(run["step"] * hours, 3)
+    return runs
+
+
+def near_runs(start_ms: float, end_ms: float, runs: list[dict], slack_ms=120_000):
+    """Whether a span starts or ends at one of the runs' edges: the same move
+    an on/off pair already explains."""
+    edges = [r["start_ms"] for r in runs] + [r["end_ms"] for r in runs]
+    return any(
+        abs(start_ms - e) <= slack_ms or abs(end_ms - e) <= slack_ms for e in edges
+    )
+
+
+def match_span(
+    runs: list[dict], start_ms: float, end_ms: float
+) -> dict[str, Any] | None:
+    """The on/off run that a span was drawn around, if any."""
+    slack = max(120_000, 0.1 * (end_ms - start_ms))
+    best = None
+    for run in runs:
+        off = abs(run["start_ms"] - start_ms) + abs(run["end_ms"] - end_ms)
+        if (
+            abs(run["start_ms"] - start_ms) <= slack
+            and abs(run["end_ms"] - end_ms) <= slack
+            and (best is None or off < best[0])
+        ):
+            best = (off, run)
+    return best[1] if best else None
+
+
+def same_span(a_start: float, a_end: float, b_start: float, b_end: float) -> bool:
+    """Two spans that start and end at about the same times."""
+    slack = max(120_000, 0.1 * max(a_end - a_start, b_end - b_start))
+    return abs(a_start - b_start) <= slack and abs(a_end - b_end) <= slack
+
+
+def already_known(change: dict, known: list[tuple[float, float | None]]) -> bool:
+    """Whether a change is covered by a known span (an annotation or an
+    earlier prompt). An appliance's on/off counts only when its own span is
+    known: a long dryer run doesn't hide the kettle that ran on top of it."""
+    start, end = change["start_ms"], change["end_ms"]
+    for k_start, k_end in known:
+        k_end = k_start if k_end is None else k_end
+        if k_start > end or k_end < start:
+            continue
+        if change.get("kind") != "on_off" or same_span(start, end, k_start, k_end):
+            return True
+    return False

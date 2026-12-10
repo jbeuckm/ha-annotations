@@ -13,6 +13,7 @@ from datetime import time
 from typing import Any
 
 from .bumps import detect_mode, find_bumps
+from .edges import applies, near_runs, on_off_runs
 from .usage import change_runs
 
 
@@ -69,7 +70,18 @@ def detect_changes(
             return []
         step = step or meter_step(points) or 0
         floor = max(min_share * spread, min_steps * step)
-        for run in change_runs(points):
+        # Appliances switching on and off, even on top of each other.
+        pairs = [
+            r
+            for r in on_off_runs(points, attributes)
+            if r["step"] + 1e-9 >= max(0.1 * spread, min_steps * step)
+        ]
+        found.extend(dict(r) for r in pairs)
+        # On a power sensor appliances are its on/off runs; other rises and
+        # drops there are glitches or something still running.
+        for run in [] if applies(attributes) else change_runs(points):
+            if pairs and near_runs(run["start"], run["end"], pairs):
+                continue
             if abs(run["change"]) + 1e-9 >= floor:
                 found.append(
                     {
@@ -122,6 +134,12 @@ def parse_action(action: str) -> tuple[str, str, str | None] | None:
     return parts[1], parts[2], label
 
 
+def _power(value: float, unit: str) -> str:
+    if unit.lower() == "w" and abs(value) >= 1000:
+        return f"{value / 1000:.1f} kW"
+    return f"{value:.0f} {unit}".strip() if abs(value) >= 10 else f"{value:.1f} {unit}"
+
+
 def describe(
     item: dict[str, Any], name: str, unit: str, zone, now_ms: float | None = None
 ) -> str:
@@ -138,6 +156,11 @@ def describe(
     elif item["kind"] in ("rise", "drop"):
         verb = "rose" if item["kind"] == "rise" else "dropped"
         what = f"{name} {verb} {abs(amount or 0):g}{unit_text}"
+    elif item["kind"] == "on_off":
+        hours = max(1e-9, (item["end"] - item["start"]) / 3_600_000)
+        draw = (amount or 0) / hours
+        minutes = round(hours * 60)
+        what = f"something drew {_power(draw, unit)} for {minutes} min on {name}"
     else:
         what = f"a spike on {name}"
     span = clock(item["start"])

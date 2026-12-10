@@ -68,6 +68,24 @@ length and time of day). The suggestion appears as "Looks like: shower
 - in "What was that?" prompts and notifications,
 - and by voice.
 
+### Appliances running at the same time
+
+On a power sensor, each appliance is found by its own on and off: the
+reading steps up by a set amount when it starts and down by about the same
+amount when it stops, even if other things came on and went off in between.
+A kettle boiled while the dryer runs is its own change, "1.8 kW for 3 min",
+not part of the dryer's.
+
+- On the timeline each one is drawn as its own dashed slab, sitting on
+  whatever was already running. Tap a slab to say what it was.
+- "Snap to change", prompts and voice use the same runs. "The kettle at
+  3:20" picks the kettle, not the dryer that started at 3.
+- Its amount is the appliance's own energy, so the library learns
+  "kettle: 1.8 kW, 3 min" and "dryer: 5 kW, 50 min" apart.
+- Steps that last under a minute (glitches) are ignored, as is an appliance
+  that is still on, until it goes off.
+- On power sensors, prompts are about these on/off runs only.
+
 Before you have your own examples, a small **starter library** of typical
 gas, water and electricity changes makes the first guesses: furnace cycle,
 shower, washing machine, kettle, electric dryer, EV charging and so on.

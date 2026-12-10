@@ -94,6 +94,8 @@ export interface UnlabeledChange {
   kind: string;
   amount?: number;
   change?: number;
+  step?: number;
+  base?: number;
   suggestions: Suggestion[];
 }
 
@@ -120,9 +122,13 @@ export interface Watched {
 export interface SpanProposal {
   start_ms: number;
   end_ms: number;
+  /** usage, spike, rise, drop, or on_off: one appliance's own on and off. */
   kind: string;
   amount?: number;
   change?: number;
+  /** on_off: how much it drew, and the level it sat on. */
+  step?: number;
+  base?: number;
 }
 
 /** A Data Points note, as hass_datapoints/events returns it. */

@@ -177,7 +177,7 @@ class DescribeStoreLibrary:
         assert store.get(a["id"])["amount"] == 4.5
 
 
-def it_shows_power_amounts_as_energy():
+def it_shows_power_changes_by_their_draw():
     dryer = [example(i, "dryer", at(i + 1, 18), 50, 4200, "sensor.p") for i in range(2)]
     library = build_library(dryer, {"sensor.p": POWER}, UTC, set())
-    assert library["known"][0]["typical"].startswith("4200 Wh, 50 min")
+    assert library["known"][0]["typical"].startswith("5 kW, 50 min")

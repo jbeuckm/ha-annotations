@@ -68,6 +68,11 @@ def _when(starts: list[float], zone) -> str:
     return " and ".join(usual)
 
 
+def _power_unit(attributes: dict[str, Any]) -> str:
+    unit = str(attributes.get("unit_of_measurement") or "")
+    return unit if unit.lower() in ("w", "kw") else ""
+
+
 def _unit(attributes: dict[str, Any]) -> str:
     """Display unit for amounts: on a power sensor they are energy (W → Wh)."""
     unit = str(attributes.get("unit_of_measurement") or "")
@@ -83,19 +88,47 @@ def _range(stats: dict[str, float] | None, unit: str) -> str:
     return f"{text} {unit}".strip()
 
 
-def summarize(entries: list[dict[str, Any]], zone, unit: str = "") -> dict[str, Any]:
-    """Signature of one known change from its examples."""
+def _draw_range(stats: dict[str, float] | None, unit: str) -> str:
+    """Power draw, in kW once it reaches 1000 W."""
+    if not stats:
+        return ""
+    if unit.lower() == "w" and stats["low"] >= 1000:
+        stats = {k: v / 1000 for k, v in stats.items()}
+        unit = "kW"
+    lo, hi = stats["low"], stats["high"]
+    fmt = lambda v: f"{round(v)}" if abs(v) >= 100 else f"{v:.2g}"  # noqa: E731
+    return f"{fmt(lo) if fmt(lo) == fmt(hi) else f'{fmt(lo)}–{fmt(hi)}'} {unit}"
+
+
+def summarize(
+    entries: list[dict[str, Any]], zone, unit: str = "", power_unit: str = ""
+) -> dict[str, Any]:
+    """Signature of one known change from its examples. On a power sensor
+    (`power_unit` W or kW) it is described by its draw, not its energy."""
     amounts = [abs(e["amount"]) for e in entries if e.get("amount") is not None]
     minutes = [
         (e["end"] - e["start"]) / 60_000 for e in entries if e.get("end") is not None
     ]
     amount = _quartiles(amounts)
     length = _quartiles(minutes)
+    draw = None
+    if power_unit:
+        draw = _quartiles(
+            [
+                abs(e["amount"]) / ((e["end"] - e["start"]) / 3_600_000)
+                for e in entries
+                if e.get("amount") is not None
+                and e.get("end") is not None
+                and e["end"] > e["start"]
+            ]
+        )
     when = _when([e["start"] for e in entries], zone)
-    parts = [_range(amount, unit), _range(length, "min"), when]
+    size = _draw_range(draw, power_unit) if draw else _range(amount, unit)
+    parts = [size, _range(length, "min"), when]
     return {
         "count": len(entries),
         "amount": amount,
+        "draw": draw,
         "minutes": length,
         "when": when,
         "typical": ", ".join(p for p in parts if p),
@@ -125,13 +158,13 @@ def build_library(
                 names[key] = annotation["label"]
     known = []
     for (entity_id, key), entries in groups.items():
-        unit = _unit(states.get(entity_id, {}))
+        attrs = states.get(entity_id, {})
         known.append(
             {
                 "entity_id": entity_id,
                 "label": names[(entity_id, key)],
                 "forgotten": forget_key(entity_id, key) in forgotten,
-                **summarize(entries, zone, unit),
+                **summarize(entries, zone, _unit(attrs), _power_unit(attrs)),
             }
         )
     known.sort(key=lambda k: (k["entity_id"], -k["count"], k["label"].lower()))
@@ -165,7 +198,7 @@ def suggest(
     out: list[dict[str, Any]] = []
     for item in rank_labels(change, usable, zone, limit=limit):
         entries = by_label[item["label"].lower()]
-        signature = summarize(entries, zone, unit)
+        signature = summarize(entries, zone, unit, _power_unit(attributes))
         count = len(entries)
         noun = item["label"] if count == 1 else f"{item['label']} ×{count}"
         why = f"like your {noun}"

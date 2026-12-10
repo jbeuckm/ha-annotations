@@ -14,6 +14,7 @@ from contextlib import closing
 from typing import Any
 
 from .const import MAX_LABEL
+from .edges import already_known
 from .model import InvalidAnnotation, clean_text, validate
 
 _SCHEMA = """
@@ -372,15 +373,16 @@ class AnnotationStore:
         with closing(self._connect()) as conn, conn:
             for change in candidates:
                 start, end = change["start_ms"], change["end_ms"]
-                known = conn.execute(
-                    "SELECT 1 FROM pending WHERE entity_id = ? AND start_ms <= ? "
-                    "AND end_ms >= ? UNION ALL SELECT 1 FROM annotations a JOIN "
+                rows = conn.execute(
+                    "SELECT start_ms, end_ms FROM pending WHERE entity_id = ? "
+                    "AND start_ms <= ? AND end_ms >= ? UNION ALL "
+                    "SELECT a.start_ms, a.end_ms FROM annotations a JOIN "
                     "annotation_entities e ON e.annotation_id = a.id WHERE "
                     "e.entity_id = ? AND a.start_ms <= ? AND "
-                    "COALESCE(a.end_ms, a.start_ms) >= ? LIMIT 1",
+                    "COALESCE(a.end_ms, a.start_ms) >= ?",
                     (entity_id, end, start, entity_id, end, start),
-                ).fetchone()
-                if known:
+                ).fetchall()
+                if already_known(change, [(r[0], r[1]) for r in rows]):
                     continue
                 item = {
                     "id": uuid.uuid4().hex,

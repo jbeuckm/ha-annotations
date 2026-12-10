@@ -3,6 +3,7 @@ import {
   colorFor,
   linePath,
   selection,
+  valueScale,
   xOf,
   type Range,
 } from "../lib/timeline";
@@ -184,6 +185,7 @@ export class AnnotationChart extends LitElement {
   render() {
     const width = this._width;
     const path = linePath(this.points, this.range, width, HEIGHT);
+    const scale = valueScale(this.points, this.range, HEIGHT);
     const drag = this._drag;
     return html`<svg
       viewBox="0 0 ${width} ${HEIGHT}"
@@ -207,13 +209,28 @@ export class AnnotationChart extends LitElement {
         const text = best
           ? `${best.source === "typical" ? "maybe " : ""}${best.label}?`
           : "?";
+        // An appliance's on/off is drawn as its own slab: from the level it
+        // sat on to that plus its draw, so stacked ones show apart.
+        let top = 1;
+        let height = HEIGHT - 2;
+        if (
+          c.kind === "on_off" &&
+          scale &&
+          c.base !== undefined &&
+          c.step !== undefined
+        ) {
+          const y0 = scale(c.base);
+          const y1 = scale(c.base + c.step);
+          top = Math.min(y0, y1);
+          height = Math.max(4, Math.abs(y0 - y1));
+        }
         return svg`<g data-change=${c.start_ms} @click=${(ev: Event) =>
           this._annotateChange(c, ev)}>
-          <rect class="change" x=${x} y="1" width=${Math.max(6, w)} height=${HEIGHT - 2}>
+          <rect class="change" x=${x} y=${top} width=${Math.max(6, w)} height=${height}>
             <title>What was this? ${best ? `Looks like ${best.label}` : ""}</title>
           </rect>
           <text class="change-label" x=${x > this._width - 90 ? x + Math.max(6, w) - 3 : x + 3}
-            text-anchor=${x > this._width - 90 ? "end" : "start"} y="12">${text}</text>
+            text-anchor=${x > this._width - 90 ? "end" : "start"} y=${Math.max(11, top - 3)}>${text}</text>
         </g>`;
       })}
       ${this.highlight
