@@ -85,14 +85,41 @@
           "description": "The annotation to delete."
         }
       }
+    },
+    "annotate_change": {
+      "name": "Annotate a change",
+      "description": "Label the change on an entity nearest a time, e.g. a dashboard button or NFC tag that says \"that was the shower\". Saves nothing if there is no change.",
+      "fields": {
+        "entity_id": {
+          "name": "Entity",
+          "description": "The sensor that changed."
+        },
+        "label": {
+          "name": "Label",
+          "description": "What it was."
+        },
+        "when": {
+          "name": "When",
+          "description": "\"just now\" (the last hour), \"20 minutes ago\", \"at 3\", \"this morning\"…"
+        },
+        "note": {
+          "name": "Note",
+          "description": "Longer note."
+        },
+        "tags": {
+          "name": "Tags",
+          "description": "Extra tags."
+        }
+      }
     }
   },
   "options": {
     "step": {
       "init": {
-        "title": "\"What was that?\" prompts",
-        "description": "Annotations can ask about changes on entities you have annotated before. Nothing is saved until you answer.",
+        "title": "Annotations options",
+        "description": "Where Annotations shows, and the optional \"What was that?\" prompts on entities you have annotated before. Nothing is saved until you answer.",
         "data": {
+          "sidebar": "Show Annotations in the sidebar",
           "detect": "Look for changes",
           "notify_targets": "Ask on these phones",
           "quick_labels": "Include quick-label buttons",
@@ -107,7 +134,31 @@
           "notify_targets": "mobile_app notify services. Leave empty for no notifications.",
           "quick_labels": "Buttons with the entity's last three labels.",
           "announce_entity": "Leave empty to stay silent.",
-          "min_steps": "A cumulative meter must change by this many of its smallest increments (a gas meter counting in 2 ft³ needs 6 ft³ at 3). Each entity can override it in the panel."
+          "min_steps": "A cumulative meter must change by this many of its smallest increments (a gas meter counting in 2 ft³ needs 6 ft³ at 3). Each entity can override it in the panel.",
+          "sidebar": "Off: use Home Assistant's own screens only (Calendar, To-do, Logbook, History, Assist). Dashboard cards keep working."
+        }
+      }
+    }
+  },
+  "entity": {
+    "todo": {
+      "what_was_that": {
+        "name": "What was that?"
+      }
+    },
+    "event": {
+      "annotation": {
+        "name": "Annotation",
+        "state_attributes": {
+          "event_type": {
+            "state": {
+              "created": "Created",
+              "updated": "Updated",
+              "deleted": "Deleted",
+              "renamed": "Renamed",
+              "imported": "Imported"
+            }
+          }
         }
       }
     }

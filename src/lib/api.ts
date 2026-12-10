@@ -4,8 +4,11 @@ import type {
   DatapointNote,
   HassLike,
   HistoryPoint,
+  Library,
   PendingChange,
   SpanProposal,
+  Suggestion,
+  UnlabeledChange,
   Watched,
 } from "./types";
 
@@ -209,4 +212,75 @@ export async function fetchHistory(
     out[entityId] = points;
   }
   return out;
+}
+
+// ── library of known changes ─────────────────────────────────────────────
+
+export async function fetchLibrary(hass: HassLike): Promise<Library> {
+  const result = await send<{ library: Library }>(hass, {
+    type: `${DOMAIN}/library`,
+  });
+  return result.library ?? { known: [], starters: [] };
+}
+
+export async function suggestLabels(
+  hass: HassLike,
+  entityId: string,
+  start: number,
+  end: number | null,
+  amount?: number | null
+): Promise<Suggestion[]> {
+  const message: Record<string, unknown> = {
+    type: `${DOMAIN}/suggest`,
+    entity_id: entityId,
+    start_ms: Math.round(start),
+    end_ms: end === null ? null : Math.round(end),
+  };
+  if (amount !== undefined && amount !== null) message.amount = amount;
+  const result = await send<{ suggestions: Suggestion[] }>(hass, message);
+  return result.suggestions ?? [];
+}
+
+export async function fetchChanges(
+  hass: HassLike,
+  entityId: string,
+  start: number,
+  end: number
+): Promise<UnlabeledChange[]> {
+  const result = await send<{ changes: UnlabeledChange[] }>(hass, {
+    type: `${DOMAIN}/changes`,
+    entity_id: entityId,
+    start_ms: Math.round(start),
+    end_ms: Math.round(end),
+  });
+  return result.changes ?? [];
+}
+
+export async function renameLabel(
+  hass: HassLike,
+  label: string,
+  newLabel: string,
+  entityId?: string
+): Promise<number> {
+  const result = await send<{ renamed: number }>(hass, {
+    type: `${DOMAIN}/rename_label`,
+    label,
+    new_label: newLabel,
+    ...(entityId ? { entity_id: entityId } : {}),
+  });
+  return result.renamed ?? 0;
+}
+
+export async function forgetLabel(
+  hass: HassLike,
+  entityId: string,
+  label: string,
+  forgotten: boolean
+): Promise<void> {
+  await send(hass, {
+    type: `${DOMAIN}/forget`,
+    entity_id: entityId,
+    label,
+    forgotten,
+  });
 }

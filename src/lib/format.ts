@@ -119,3 +119,10 @@ export function fromLocalInput(value: string): number | null {
   const ms = new Date(value).getTime();
   return Number.isFinite(ms) ? ms : null;
 }
+
+/** Power draw, in kW from 1000 W: "1.8 kW", "450 W". */
+export function formatDraw(value: number, unit: string): string {
+  if (unit === "W" && Math.abs(value) >= 1000)
+    return `${(value / 1000).toFixed(1)} kW`;
+  return `${Math.round(value)} ${unit}`.trim();
+}

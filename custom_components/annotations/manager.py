@@ -9,11 +9,15 @@ from typing import Any
 
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
+from homeassistant.util import dt as dt_util
 
-from .const import DOMAIN, EVENT_CHANGED, KEY_STORE
+from .const import DOMAIN, EVENT_CHANGED, GAP_MINUTES, KEY_STORE, LEVEL_MIN_SHARE
+from .detect import detect_changes
+from .library import build_library, suggest
 from .model import InvalidAnnotation
 from .store import AnnotationStore
-from .usage import propose_spans, states_to_points
+from .usage import measure, propose_spans, states_to_points
+from .when import parse_when
 
 
 def get_store(hass: HomeAssistant) -> AnnotationStore:
@@ -33,6 +37,8 @@ async def async_create(hass: HomeAssistant, data: dict[str, Any]) -> dict[str, A
         created = await hass.async_add_executor_job(store.create, data)
     except InvalidAnnotation as err:
         raise ServiceValidationError(str(err)) from err
+    if created["amount"] is None and created["end"] is not None:
+        created = await _async_fill_amount(hass, created)
     _changed(hass, "create", created["id"])
     await _async_logbook(hass, created)
     return created
@@ -105,24 +111,10 @@ async def async_propose(
     state = hass.states.get(entity_id)
     if state is None:
         raise ServiceValidationError(f"Unknown entity: {entity_id}")
-    from homeassistant.components.recorder import get_instance  # noqa: PLC0415
-    from homeassistant.components.recorder.history import (  # noqa: PLC0415
-        state_changes_during_period,
-    )
-
     margin = timedelta(hours=1)
-    states = await get_instance(hass).async_add_executor_job(
-        partial(
-            state_changes_during_period,
-            hass,
-            start - margin,
-            end + timedelta(minutes=10),
-            entity_id,
-            no_attributes=True,
-            include_start_time_state=True,
-        )
+    points = await _async_points(
+        hass, entity_id, start - margin, end + timedelta(minutes=10)
     )
-    points = states_to_points(states.get(entity_id, []))
     return await hass.async_add_executor_job(
         partial(
             propose_spans,
@@ -132,4 +124,237 @@ async def async_propose(
             around.timestamp() * 1000,
             gap_minutes,
         )
+    )
+
+
+async def _async_points(
+    hass: HomeAssistant, entity_id: str, start: datetime, end: datetime
+) -> list[tuple[float, float | None]]:
+    from homeassistant.components.recorder import get_instance  # noqa: PLC0415
+    from homeassistant.components.recorder.history import (  # noqa: PLC0415
+        state_changes_during_period,
+    )
+
+    states = await get_instance(hass).async_add_executor_job(
+        partial(
+            state_changes_during_period,
+            hass,
+            start,
+            end,
+            entity_id,
+            no_attributes=True,
+            include_start_time_state=True,
+        )
+    )
+    return states_to_points(states.get(entity_id, []))
+
+
+def _dt(ms: float) -> datetime:
+    return dt_util.utc_from_timestamp(ms / 1000)
+
+
+async def async_measure(
+    hass: HomeAssistant, entity_id: str, start_ms: float, end_ms: float | None
+) -> float | None:
+    """The size of the change on an entity over a span, from history."""
+    state = hass.states.get(entity_id)
+    if state is None or end_ms is None:
+        return None
+    points = await _async_points(
+        hass, entity_id, _dt(start_ms - 3_600_000), _dt(end_ms + 60_000)
+    )
+    return measure(points, dict(state.attributes), start_ms, end_ms)
+
+
+async def _async_fill_amount(
+    hass: HomeAssistant, annotation: dict[str, Any]
+) -> dict[str, Any]:
+    """Measure a span's amount on its first entity, so the library can learn
+    from it. Best effort: without history it stays unmeasured."""
+    try:
+        amount = await async_measure(
+            hass, annotation["entity_ids"][0], annotation["start"], annotation["end"]
+        )
+    except (HomeAssistantError, LookupError, ValueError, TypeError, AttributeError):
+        return annotation
+    if amount is None:
+        return annotation
+    await hass.async_add_executor_job(
+        get_store(hass).set_amount, annotation["id"], amount
+    )
+    return {**annotation, "amount": amount}
+
+
+async def async_fill_amounts(hass: HomeAssistant, limit: int = 100) -> int:
+    """Measure older annotations made without an amount (imports, the
+    calendar, services). Returns how many were measured."""
+    store = get_store(hass)
+    missing = await hass.async_add_executor_job(store.missing_amounts, limit)
+    done = 0
+    for annotation in missing:
+        filled = await _async_fill_amount(hass, annotation)
+        done += filled["amount"] is not None
+    return done
+
+
+def _attributes(hass: HomeAssistant) -> dict[str, dict[str, Any]]:
+    return {
+        state.entity_id: dict(state.attributes)
+        for state in hass.states.async_all()
+        if state.entity_id.split(".")[0] in ("sensor", "number", "input_number")
+    }
+
+
+async def async_library(hass: HomeAssistant) -> dict[str, Any]:
+    store = get_store(hass)
+    annotations = await hass.async_add_executor_job(partial(store.list, limit=5000))
+    forgotten = await hass.async_add_executor_job(store.forgotten)
+    return build_library(
+        annotations, _attributes(hass), dt_util.get_default_time_zone(), forgotten
+    )
+
+
+async def async_suggest(
+    hass: HomeAssistant,
+    entity_id: str,
+    start_ms: float,
+    end_ms: float | None,
+    amount: float | None = None,
+    limit: int = 3,
+) -> list[dict[str, Any]]:
+    """What a change on an entity most looks like. Measures it if needed."""
+    state = hass.states.get(entity_id)
+    attributes = dict(state.attributes) if state else {}
+    if amount is None and end_ms is not None:
+        with contextlib.suppress(HomeAssistantError, LookupError, ValueError):
+            amount = await async_measure(hass, entity_id, start_ms, end_ms)
+    store = get_store(hass)
+    examples = await hass.async_add_executor_job(
+        partial(store.list, entity_ids=[entity_id], limit=500)
+    )
+    forgotten = await hass.async_add_executor_job(store.forgotten)
+    change = {"start": start_ms, "end": end_ms, "amount": amount}
+    return suggest(
+        change,
+        entity_id,
+        examples,
+        attributes,
+        dt_util.get_default_time_zone(),
+        forgotten,
+        limit,
+    )
+
+
+async def async_rename_label(
+    hass: HomeAssistant, old: str, new: str, entity_id: str | None = None
+) -> int:
+    store = get_store(hass)
+    try:
+        ids = await hass.async_add_executor_job(store.rename_label, old, new, entity_id)
+    except InvalidAnnotation as err:
+        raise ServiceValidationError(str(err)) from err
+    if ids:
+        _changed(hass, "rename", "")
+    return len(ids)
+
+
+async def async_set_forgotten(
+    hass: HomeAssistant, entity_id: str, label: str, forgotten: bool
+) -> None:
+    await hass.async_add_executor_job(
+        get_store(hass).set_forgotten, entity_id, label, forgotten
+    )
+    _changed(hass, "library", "")
+
+
+async def async_changes(
+    hass: HomeAssistant,
+    entity_id: str,
+    start_ms: float,
+    end_ms: float,
+    min_steps: float,
+    limit: int = 20,
+) -> list[dict[str, Any]]:
+    """Changes on an entity in a window that have no annotation yet, each
+    with what it most looks like. Saves nothing."""
+    state = hass.states.get(entity_id)
+    if state is None:
+        raise ServiceValidationError(f"Unknown entity: {entity_id}")
+    attributes = dict(state.attributes)
+    points = await _async_points(
+        hass, entity_id, _dt(start_ms - 6 * 3_600_000), _dt(end_ms)
+    )
+    store = get_store(hass)
+    found = detect_changes(
+        points,
+        attributes,
+        since_ms=start_ms,
+        now_ms=end_ms,
+        settle_ms=0,
+        min_steps=min_steps,
+        gap_minutes=GAP_MINUTES,
+        min_share=LEVEL_MIN_SHARE,
+        step=None,
+    )
+    examples = await hass.async_add_executor_job(
+        partial(store.list, entity_ids=[entity_id], limit=500)
+    )
+    forgotten = await hass.async_add_executor_job(store.forgotten)
+    zone = dt_util.get_default_time_zone()
+
+    def annotated(item: dict) -> bool:
+        return any(
+            e["start"] <= item["end_ms"]
+            and (e["end"] or e["start"]) >= item["start_ms"]
+            for e in examples
+        )
+
+    out = []
+    for item in found:
+        if item["start_ms"] < start_ms or annotated(item):
+            continue
+        amount = item.get("amount", item.get("change"))
+        change = {"start": item["start_ms"], "end": item["end_ms"], "amount": amount}
+        out.append(
+            {
+                **item,
+                "suggestions": suggest(
+                    change, entity_id, examples, attributes, zone, forgotten, 2
+                ),
+            }
+        )
+    out.sort(key=lambda c: -abs(c.get("amount", c.get("change")) or 0))
+    return sorted(out[:limit], key=lambda c: c["start_ms"])
+
+
+async def async_annotate_change(
+    hass: HomeAssistant,
+    entity_id: str,
+    label: str,
+    when: str = "just now",
+    note: str = "",
+    tags: list[str] | None = None,
+) -> dict[str, Any]:
+    """Label the change on an entity nearest a time phrase ("just now", "at
+    3", "this morning"): the action behind a dashboard button or NFC tag
+    that says "that was the shower". Fails if there is no change to label."""
+
+    start, end, around = parse_when(when, dt_util.now())
+    spans = await async_propose(hass, entity_id, start, end, around)
+    if not spans:
+        raise ServiceValidationError(
+            f"No change on {entity_id} {when}. Nothing was saved."
+        )
+    best = spans[0]
+    return await async_create(
+        hass,
+        {
+            "entity_ids": [entity_id],
+            "label": label,
+            "start_ms": best["start_ms"],
+            "end_ms": best["end_ms"] if best["end_ms"] > best["start_ms"] else None,
+            "amount": best.get("amount", best.get("change")),
+            "note": note,
+            "tags": tags or [],
+        },
     )

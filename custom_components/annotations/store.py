@@ -13,7 +13,9 @@ import uuid
 from contextlib import closing
 from typing import Any
 
-from .model import validate
+from .const import MAX_LABEL
+from .edges import already_known
+from .model import InvalidAnnotation, clean_text, validate
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS annotations (
@@ -371,15 +373,16 @@ class AnnotationStore:
         with closing(self._connect()) as conn, conn:
             for change in candidates:
                 start, end = change["start_ms"], change["end_ms"]
-                known = conn.execute(
-                    "SELECT 1 FROM pending WHERE entity_id = ? AND start_ms <= ? "
-                    "AND end_ms >= ? UNION ALL SELECT 1 FROM annotations a JOIN "
+                rows = conn.execute(
+                    "SELECT start_ms, end_ms FROM pending WHERE entity_id = ? "
+                    "AND start_ms <= ? AND end_ms >= ? UNION ALL "
+                    "SELECT a.start_ms, a.end_ms FROM annotations a JOIN "
                     "annotation_entities e ON e.annotation_id = a.id WHERE "
                     "e.entity_id = ? AND a.start_ms <= ? AND "
-                    "COALESCE(a.end_ms, a.start_ms) >= ? LIMIT 1",
+                    "COALESCE(a.end_ms, a.start_ms) >= ?",
                     (entity_id, end, start, entity_id, end, start),
-                ).fetchone()
-                if known:
+                ).fetchall()
+                if already_known(change, [(r[0], r[1]) for r in rows]):
                     continue
                 item = {
                     "id": uuid.uuid4().hex,
@@ -451,4 +454,82 @@ class AnnotationStore:
                 "INSERT INTO meta (key, value) VALUES (?, ?) "
                 "ON CONFLICT(key) DO UPDATE SET value = excluded.value",
                 (key, value),
+            )
+
+    # ── library of known changes ──────────────────────────────────────────
+
+    def rename_label(
+        self, old: str, new: str, entity_id: str | None = None
+    ) -> list[str]:
+        """Rename (or merge into an existing label) every annotation labelled
+        `old`, case-insensitively, optionally only those on `entity_id`.
+        Returns the ids changed. A forgotten mark moves with the label."""
+        new = clean_text(new)[:MAX_LABEL]
+        if not new:
+            raise InvalidAnnotation("A label is required.")
+        old_key = " ".join(old.split()).lower()
+        params: list[Any] = [old_key]
+        where = "lower(label) = ?"
+        if entity_id:
+            where += (
+                " AND EXISTS (SELECT 1 FROM annotation_entities e WHERE "
+                "e.annotation_id = annotations.id AND e.entity_id = ?)"
+            )
+            params.append(entity_id)
+        with closing(self._connect()) as conn, conn:
+            ids = [
+                row["id"]
+                for row in conn.execute(
+                    f"SELECT id FROM annotations WHERE {where}",  # noqa: S608
+                    params,
+                ).fetchall()
+            ]
+            conn.executemany(
+                "UPDATE annotations SET label = ?, updated_ms = ? WHERE id = ?",
+                [(new, _now_ms(), i) for i in ids],
+            )
+        forgotten = self.forgotten()
+        moved = {
+            k.rsplit("|", 1)[0] + "|" + new.lower()
+            if k.rsplit("|", 1)[1] == old_key
+            and (entity_id is None or k.rsplit("|", 1)[0] == entity_id)
+            else k
+            for k in forgotten
+        }
+        if moved != forgotten:
+            self._set_forgotten(moved)
+        return ids
+
+    def forgotten(self) -> set[str]:
+        """`entity_id|label` pairs never to suggest."""
+        raw = self.get_meta("forgotten")
+        return set(json.loads(raw)) if raw else set()
+
+    def _set_forgotten(self, keys: set[str]) -> None:
+        self.set_meta("forgotten", json.dumps(sorted(keys)))
+
+    def set_forgotten(self, entity_id: str, label: str, forgotten: bool) -> None:
+        key = f"{entity_id}|{' '.join(label.split()).lower()}"
+        keys = self.forgotten()
+        keys = keys | {key} if forgotten else keys - {key}
+        self._set_forgotten(keys)
+
+    def missing_amounts(self, limit: int = 200) -> list[dict[str, Any]]:
+        """Spans with entities but no measured amount, newest first."""
+        with closing(self._connect()) as conn:
+            rows = conn.execute(
+                "SELECT * FROM annotations WHERE amount IS NULL AND end_ms IS NOT NULL "
+                "AND EXISTS (SELECT 1 FROM annotation_entities e "
+                "WHERE e.annotation_id = annotations.id) "
+                "ORDER BY start_ms DESC LIMIT ?",
+                (limit,),
+            ).fetchall()
+            return self._rows(conn, rows)
+
+    def set_amount(self, annotation_id: str, amount: float) -> None:
+        """Record a measured amount without counting it as an edit."""
+        with closing(self._connect()) as conn, conn:
+            conn.execute(
+                "UPDATE annotations SET amount = ? WHERE id = ?",
+                (amount, annotation_id),
             )

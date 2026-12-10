@@ -1,0 +1,183 @@
+"""Tests for the library of known changes, starter guesses and measuring."""
+
+from __future__ import annotations
+
+from datetime import UTC, datetime
+
+import pytest
+
+from custom_components.annotations.library import build_library, forget_key, suggest
+from custom_components.annotations.priors import family, starter_guesses
+from custom_components.annotations.store import AnnotationStore
+from custom_components.annotations.usage import measure
+
+GAS = {
+    "state_class": "total_increasing",
+    "device_class": "gas",
+    "unit_of_measurement": "ft³",
+}
+WATER_L = {"state_class": "total_increasing", "unit_of_measurement": "L"}
+POWER = {"device_class": "power", "unit_of_measurement": "W"}
+MIN = 60_000
+
+
+def at(day: int, hour: int, minute: int = 0) -> float:
+    return datetime(2026, 12, day, hour, minute, tzinfo=UTC).timestamp() * 1000
+
+
+def example(i, label, start, minutes, amount, entity="sensor.gas"):
+    return {
+        "id": f"e{i}",
+        "label": label,
+        "start": start,
+        "end": start + minutes * MIN,
+        "amount": amount,
+        "entity_ids": [entity],
+    }
+
+
+SHOWERS = [example(i, "shower", at(i + 1, 7, 5), 12, 12 + i % 3) for i in range(6)]
+DRYER = [example(10 + i, "Dryer", at(i + 1, 18), 55, 9) for i in range(3)]
+
+
+class DescribeFamily:
+    def it_tells_gas_water_and_electricity_apart(self):
+        assert family(GAS) == ("gas", 1.0)
+        assert family({"unit_of_measurement": "m³", "device_class": "water"})[0] == (
+            "water"
+        )
+        assert family({"unit_of_measurement": "m³"})[0] == "gas"
+        assert family(WATER_L)[0] == "water"
+        assert family(POWER) == ("electricity", 1.0)
+        assert family({"unit_of_measurement": "kWh"}) == ("electricity", 1000.0)
+        assert family({"unit_of_measurement": "°C"}) is None
+
+
+class DescribeStarterGuesses:
+    def it_guesses_a_shower_from_water_use(self):
+        change = {"start": at(1, 7), "end": at(1, 7, 9), "amount": 60}  # litres
+        guesses = starter_guesses(change, WATER_L)
+        assert guesses[0]["label"] == "shower"
+        assert guesses[0]["source"] == "typical"
+        assert 0 < guesses[0]["confidence"] <= 0.6
+        assert "gal" in guesses[0]["why"]
+
+    def it_compares_power_on_average_draw(self):
+        # 3 min at +1.8 kW is 90 Wh above baseline: a kettle.
+        change = {"start": at(1, 8), "end": at(1, 8, 3), "amount": 90}
+        assert starter_guesses(change, POWER)[0]["label"] == "kettle"
+        # 50 min at +5 kW.
+        change = {"start": at(1, 15), "end": at(1, 15, 50), "amount": 4167}
+        assert starter_guesses(change, POWER)[0]["label"] == "electric dryer"
+
+    def it_has_nothing_for_other_sensors_or_without_an_amount(self):
+        change = {"start": at(1, 8), "end": at(1, 9), "amount": 3}
+        assert starter_guesses(change, {"unit_of_measurement": "°C"}) == []
+        assert starter_guesses({**change, "amount": None}, GAS) == []
+
+
+class DescribeSuggest:
+    def it_prefers_your_own_known_changes(self):
+        change = {"start": at(9, 7, 10), "end": at(9, 7, 22), "amount": 13}
+        out = suggest(change, "sensor.gas", SHOWERS + DRYER, GAS, UTC, set())
+        assert out[0]["label"] == "shower"
+        assert out[0]["source"] == "yours"
+        assert out[0]["why"].startswith("like your shower ×6 (usually ")
+        assert "mornings" in out[0]["why"]
+
+    def it_falls_back_to_starters_with_no_examples(self):
+        change = {"start": at(9, 7, 10), "end": at(9, 7, 25), "amount": 18}
+        out = suggest(change, "sensor.gas", [], GAS, UTC, set())
+        assert out and all(s["source"] == "typical" for s in out)
+        assert "shower (water heater)" in [s["label"] for s in out]
+
+    def it_never_suggests_a_forgotten_label(self):
+        change = {"start": at(9, 7, 10), "end": at(9, 7, 22), "amount": 13}
+        forgotten = {forget_key("sensor.gas", "Shower")}
+        out = suggest(change, "sensor.gas", SHOWERS, GAS, UTC, forgotten)
+        assert "shower" not in [s["label"] for s in out]
+
+
+class DescribeBuildLibrary:
+    def it_summarizes_each_label_on_each_entity(self):
+        states = {"sensor.gas": GAS, "sensor.power": POWER}
+        library = build_library(SHOWERS + DRYER, states, UTC, set())
+        shower, dryer = library["known"]
+        assert shower["label"] == "shower"
+        assert shower["count"] == 6
+        assert shower["amount"] == {"low": 12.25, "median": 13.0, "high": 13.75}
+        assert shower["minutes"]["median"] == 12
+        assert shower["when"] == "mornings"
+        assert shower["typical"] == "12–14 ft³, 12 min, mornings"
+        assert shower["examples"][0] == "e5"
+        assert dryer["label"] == "Dryer"
+        assert dryer["when"] == "evenings"
+        families = {s["family"] for s in library["starters"]}
+        assert families == {"gas", "electricity"}
+
+    def it_marks_forgotten_ones(self):
+        library = build_library(DRYER, {}, UTC, {forget_key("sensor.gas", "dryer")})
+        assert library["known"][0]["forgotten"] is True
+
+
+class DescribeMeasure:
+    def it_measures_meter_usage(self):
+        points = [(at(1, 7), 100.0), (at(1, 7, 4), 106.0), (at(1, 7, 10), 112.0)]
+        assert measure(points, GAS, at(1, 7, 1), at(1, 7, 12)) == 12
+
+    def it_measures_energy_above_baseline_on_power(self):
+        points = [(at(1, 14), 300.0), (at(1, 15), 5300.0), (at(1, 16), 300.0)]
+        assert measure(points, POWER, at(1, 14, 50), at(1, 16, 10)) == 5000
+
+    def it_measures_how_far_a_level_moved(self):
+        temp = {"unit_of_measurement": "°C"}
+        points = [(at(1, 8), 21.0), (at(1, 8, 10), 19.0), (at(1, 8, 20), 17.5)]
+        assert measure(points, temp, at(1, 8), at(1, 8, 25)) == -3.5
+
+    def it_is_none_for_a_moment_or_no_history(self):
+        assert measure([], GAS, at(1, 7), at(1, 8)) is None
+        assert measure([(at(1, 7), 1.0)], GAS, at(1, 7), None) is None
+
+
+@pytest.fixture
+def store(tmp_path):
+    return AnnotationStore(str(tmp_path / "a.db"))
+
+
+class DescribeStoreLibrary:
+    def it_renames_and_merges_labels_per_entity(self, store):
+        a = store.create(
+            {"start_ms": 1, "end_ms": 2, "label": "Shower", "entity_ids": ["sensor.a"]}
+        )
+        b = store.create(
+            {"start_ms": 3, "end_ms": 4, "label": "shower", "entity_ids": ["sensor.b"]}
+        )
+        store.set_forgotten("sensor.a", "shower", True)
+        assert store.rename_label("SHOWER", "bath", "sensor.a") == [a["id"]]
+        assert store.get(a["id"])["label"] == "bath"
+        assert store.get(b["id"])["label"] == "shower"
+        assert store.forgotten() == {"sensor.a|bath"}
+        assert len(store.rename_label("shower", "bath")) == 1
+
+    def it_forgets_and_remembers(self, store):
+        store.set_forgotten("sensor.a", "Furnace  cycle", True)
+        assert store.forgotten() == {"sensor.a|furnace cycle"}
+        store.set_forgotten("sensor.a", "furnace cycle", False)
+        assert store.forgotten() == set()
+
+    def it_lists_and_fills_missing_amounts(self, store):
+        a = store.create(
+            {"start_ms": 1, "end_ms": 2, "label": "x", "entity_ids": ["sensor.a"]}
+        )
+        store.create({"start_ms": 1, "label": "moment", "entity_ids": ["sensor.a"]})
+        store.create({"start_ms": 1, "end_ms": 2, "label": "none", "entity_ids": []})
+        assert [m["id"] for m in store.missing_amounts()] == [a["id"]]
+        store.set_amount(a["id"], 4.5)
+        assert store.missing_amounts() == []
+        assert store.get(a["id"])["amount"] == 4.5
+
+
+def it_shows_power_changes_by_their_draw():
+    dryer = [example(i, "dryer", at(i + 1, 18), 50, 4200, "sensor.p") for i in range(2)]
+    library = build_library(dryer, {"sensor.p": POWER}, UTC, set())
+    assert library["known"][0]["typical"].startswith("5 kW, 50 min")

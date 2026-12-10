@@ -1,0 +1,219 @@
+"""The library of known changes: what each label looks like on each entity,
+learned from your annotations, and suggestions for what a new change was.
+
+A known change is a label on an entity with its examples summarised: how
+many, the typical amount and length, and the usual time of day. Suggestions
+combine your own examples (nearest neighbours) with the starter library for
+common meters. Labels you tell it to forget are never suggested. Pure.
+"""
+
+from __future__ import annotations
+
+from collections import defaultdict
+from datetime import datetime
+from statistics import median
+from typing import Any
+
+from .priors import family, starter_guesses, starters_for
+from .suggest import rank_labels
+
+_PARTS = (
+    (0, 5, "nights"),
+    (5, 12, "mornings"),
+    (12, 17, "afternoons"),
+    (17, 22, "evenings"),
+    (22, 24, "nights"),
+)
+
+
+def forget_key(entity_id: str, label: str) -> str:
+    return f"{entity_id}|{' '.join(label.split()).lower()}"
+
+
+def _quartiles(values: list[float]) -> dict[str, float] | None:
+    if not values:
+        return None
+    values = sorted(values)
+
+    def at(fraction: float) -> float:
+        index = fraction * (len(values) - 1)
+        lo = int(index)
+        hi = min(lo + 1, len(values) - 1)
+        return values[lo] + (values[hi] - values[lo]) * (index - lo)
+
+    return {
+        "low": round(at(0.25), 3),
+        "median": round(median(values), 3),
+        "high": round(at(0.75), 3),
+    }
+
+
+def _when(starts: list[float], zone) -> str:
+    """Usual part of day: the parts holding at least 30% of the examples."""
+    counts: dict[str, int] = defaultdict(int)
+    for ms in starts:
+        hour = datetime.fromtimestamp(ms / 1000, zone).hour
+        for lo, hi, name in _PARTS:
+            if lo <= hour < hi:
+                counts[name] += 1
+    if not starts:
+        return ""
+    usual = [
+        name
+        for name in ("mornings", "afternoons", "evenings", "nights")
+        if counts[name] >= 0.3 * len(starts)
+    ]
+    if not usual or len(usual) >= 3:
+        return "any time"
+    return " and ".join(usual)
+
+
+def _power_unit(attributes: dict[str, Any]) -> str:
+    unit = str(attributes.get("unit_of_measurement") or "")
+    return unit if unit.lower() in ("w", "kw") else ""
+
+
+def _unit(attributes: dict[str, Any]) -> str:
+    """Display unit for amounts: on a power sensor they are energy (W → Wh)."""
+    unit = str(attributes.get("unit_of_measurement") or "")
+    return unit + "h" if unit.lower() in ("w", "kw") else unit
+
+
+def _range(stats: dict[str, float] | None, unit: str) -> str:
+    if not stats:
+        return ""
+    lo, hi = stats["low"], stats["high"]
+    fmt = lambda v: f"{round(v)}" if abs(v) >= 10 else f"{v:.2g}"  # noqa: E731
+    text = fmt(lo) if lo == hi else f"{fmt(lo)}–{fmt(hi)}"
+    return f"{text} {unit}".strip()
+
+
+def _draw_range(stats: dict[str, float] | None, unit: str) -> str:
+    """Power draw, in kW once it reaches 1000 W."""
+    if not stats:
+        return ""
+    if unit.lower() == "w" and stats["low"] >= 1000:
+        stats = {k: v / 1000 for k, v in stats.items()}
+        unit = "kW"
+    lo, hi = stats["low"], stats["high"]
+    fmt = lambda v: f"{round(v)}" if abs(v) >= 100 else f"{v:.2g}"  # noqa: E731
+    return f"{fmt(lo) if fmt(lo) == fmt(hi) else f'{fmt(lo)}–{fmt(hi)}'} {unit}"
+
+
+def summarize(
+    entries: list[dict[str, Any]], zone, unit: str = "", power_unit: str = ""
+) -> dict[str, Any]:
+    """Signature of one known change from its examples. On a power sensor
+    (`power_unit` W or kW) it is described by its draw, not its energy."""
+    amounts = [abs(e["amount"]) for e in entries if e.get("amount") is not None]
+    minutes = [
+        (e["end"] - e["start"]) / 60_000 for e in entries if e.get("end") is not None
+    ]
+    amount = _quartiles(amounts)
+    length = _quartiles(minutes)
+    draw = None
+    if power_unit:
+        draw = _quartiles(
+            [
+                abs(e["amount"]) / ((e["end"] - e["start"]) / 3_600_000)
+                for e in entries
+                if e.get("amount") is not None
+                and e.get("end") is not None
+                and e["end"] > e["start"]
+            ]
+        )
+    when = _when([e["start"] for e in entries], zone)
+    size = _draw_range(draw, power_unit) if draw else _range(amount, unit)
+    parts = [size, _range(length, "min"), when]
+    return {
+        "count": len(entries),
+        "amount": amount,
+        "draw": draw,
+        "minutes": length,
+        "when": when,
+        "typical": ", ".join(p for p in parts if p),
+        "last": max(e["start"] for e in entries),
+        "examples": [e["id"] for e in sorted(entries, key=lambda e: -e["start"])[:10]],
+    }
+
+
+def build_library(
+    annotations: list[dict[str, Any]],
+    states: dict[str, dict[str, Any]],
+    zone,
+    forgotten: set[str],
+) -> dict[str, Any]:
+    """Known changes, grouped by entity then label, most examples first;
+    plus the starter library for the kinds of meter you have."""
+    groups: dict[tuple[str, str], list[dict]] = defaultdict(list)
+    names: dict[tuple[str, str], str] = {}
+    for annotation in annotations:
+        for entity_id in annotation["entity_ids"]:
+            key = (entity_id, annotation["label"].lower())
+            groups[key].append(annotation)
+            # The most recent spelling wins.
+            if key not in names or annotation["start"] >= max(
+                a["start"] for a in groups[key]
+            ):
+                names[key] = annotation["label"]
+    known = []
+    for (entity_id, key), entries in groups.items():
+        attrs = states.get(entity_id, {})
+        known.append(
+            {
+                "entity_id": entity_id,
+                "label": names[(entity_id, key)],
+                "forgotten": forget_key(entity_id, key) in forgotten,
+                **summarize(entries, zone, _unit(attrs), _power_unit(attrs)),
+            }
+        )
+    known.sort(key=lambda k: (k["entity_id"], -k["count"], k["label"].lower()))
+    families = {
+        fam[0] for attrs in states.values() if (fam := family(attrs)) is not None
+    }
+    return {"known": known, "starters": starters_for(families)}
+
+
+def suggest(
+    change: dict[str, Any],
+    entity_id: str,
+    examples: list[dict[str, Any]],
+    attributes: dict[str, Any],
+    zone,
+    forgotten: set[str],
+    limit: int = 3,
+) -> list[dict[str, Any]]:
+    """What `change` ({start, end, amount}) most looks like on `entity_id`:
+    [{label, confidence, source: "yours" | "typical", why, examples}]."""
+    usable = [
+        e
+        for e in examples
+        if entity_id in e.get("entity_ids", [entity_id])
+        and forget_key(entity_id, e["label"]) not in forgotten
+    ]
+    unit = _unit(attributes)
+    by_label: dict[str, list[dict]] = defaultdict(list)
+    for e in usable:
+        by_label[e["label"].lower()].append(e)
+    out: list[dict[str, Any]] = []
+    for item in rank_labels(change, usable, zone, limit=limit):
+        entries = by_label[item["label"].lower()]
+        signature = summarize(entries, zone, unit, _power_unit(attributes))
+        count = len(entries)
+        noun = item["label"] if count == 1 else f"{item['label']} ×{count}"
+        why = f"like your {noun}"
+        if signature["typical"]:
+            why += f" (usually {signature['typical']})"
+        out.append({**item, "source": "yours", "why": why})
+    have = {s["label"].lower() for s in out} | set(by_label)
+    for guess in starter_guesses(change, attributes):
+        if guess["label"].lower() in have:
+            continue
+        if forget_key(entity_id, guess["label"]) in forgotten:
+            continue
+        # Once you have your own known changes here, starters are a fallback.
+        if usable:
+            guess = {**guess, "confidence": round(guess["confidence"] * 0.5, 2)}
+        out.append({**guess, "examples": []})
+    out.sort(key=lambda s: -s["confidence"])
+    return out[:limit]

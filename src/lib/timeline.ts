@@ -96,6 +96,36 @@ export function colorFor(annotation: Pick<Annotation, "label" | "color">) {
 }
 
 /** Step-line path of a series in a width × height box. */
+function shownPoints(points: HistoryPoint[], range: Range): HistoryPoint[] {
+  const visible: HistoryPoint[] = [];
+  for (const point of points) {
+    if (point[0] <= range.to) visible.push(point);
+  }
+  const inView = visible.filter(([t]) => t >= range.from);
+  const before = visible.filter(([t]) => t < range.from).pop();
+  return before ? [before, ...inView] : inView;
+}
+
+/** The value → y mapping linePath uses, or null with no history. */
+export function valueScale(
+  points: HistoryPoint[],
+  range: Range,
+  height: number,
+  pad = 4
+): ((v: number) => number) | null {
+  const shown = shownPoints(points, range);
+  if (!shown.length) return null;
+  const values = shown.map(([, v]) => v);
+  const lo = Math.min(...values);
+  const hi = Math.max(...values);
+  return (v: number) =>
+    hi === lo
+      ? height / 2
+      : Math.round(
+          (pad + (1 - (v - lo) / (hi - lo)) * (height - 2 * pad)) * 10
+        ) / 10;
+}
+
 export function linePath(
   points: HistoryPoint[],
   range: Range,
@@ -103,23 +133,9 @@ export function linePath(
   height: number,
   pad = 4
 ): string {
-  const visible: HistoryPoint[] = [];
-  for (const point of points) {
-    if (point[0] <= range.to) visible.push(point);
-  }
-  if (!visible.length) return "";
-  const inView = visible.filter(([t]) => t >= range.from);
-  const before = visible.filter(([t]) => t < range.from).pop();
-  const shown = before ? [before, ...inView] : inView;
-  const values = shown.map(([, v]) => v);
-  const lo = Math.min(...values);
-  const hi = Math.max(...values);
-  const y = (v: number) =>
-    hi === lo
-      ? height / 2
-      : Math.round(
-          (pad + (1 - (v - lo) / (hi - lo)) * (height - 2 * pad)) * 10
-        ) / 10;
+  const shown = shownPoints(points, range);
+  const y = valueScale(points, range, height, pad);
+  if (!shown.length || !y) return "";
   let path = "";
   for (const [t, v] of shown) {
     const px = Math.round(Math.max(0, xOf(t, range, width)) * 10) / 10;

@@ -16,7 +16,8 @@ PROMPT = (
     "Annotations record what happened on the user's sensors. Never save one the "
     "user has not confirmed.\n"
     "- 'What was that?': call annotations__pending, read the newest change back "
-    "(its description), and when the user says what it was call "
+    "(its description) with its best guess from looks_like when there is one "
+    "('Looks like your shower'; for source 'typical' say 'maybe'), and when the user says what it was call "
     "annotations__answer with its id and their label.\n"
     "- When the user explains a change they noticed ('the gas just now was my "
     "shower', 'that power spike at 3 was the dryer', 'the temperature drop this "
@@ -26,7 +27,11 @@ PROMPT = (
     "annotations__create with that span.\n"
     "- 'What did I annotate today?': annotations__list. 'Change that to "
     "laundry' or 'delete that': annotations__update or annotations__delete; "
-    "'that' is the most recent annotation (annotation_id 'last')."
+    "'that' is the most recent annotation (annotation_id 'last').\n"
+    "- 'What was that at 3 on the gas?' without saying what it was: "
+    "annotations__find_change, then offer its looks_like guess and ask.\n"
+    "- 'What do you know about my gas meter?' or 'what uses water?': "
+    "annotations__known_changes."
 )
 
 

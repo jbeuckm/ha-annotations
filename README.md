@@ -13,23 +13,63 @@ it only saves what you answer.
 
 ## Where annotations appear
 
-- **Annotations panel** (sidebar). Opens on a timeline graph of the last 24
-  hours, with 6 h / 24 h / 7 d / 30 d periods, zoom and pan. It shows every
-  annotation in the period as bands. Each entity that has annotations in view
-  gets its own chart automatically. **+ Add entity** plots another one, and
-  ✕ hides a row.
-  - **Drag across a chart** (mouse or touch) to annotate a span, or tap it
-    to annotate a moment. Tap a band to edit or delete it.
+Annotations works in Home Assistant's own screens, and you can run it
+without its sidebar panel.
+
+| Home Assistant screen                                                 | View                                                        | Create / edit                                                     |
+| --------------------------------------------------------------------- | ----------------------------------------------------------- | ----------------------------------------------------------------- |
+| **Calendar** (`calendar.annotations`): Calendar panel, calendar cards | every annotation, at the time it happened                   | create, edit, delete                                              |
+| **To-do** (`todo.what_was_that`): To-do panel, to-do cards            | open "What was that?" prompts with best guesses             | rename an item to what it was to save it; check it off to dismiss |
+| **Logbook** and each entity's more-info logbook                       | an entry when an annotation is made                         | —                                                                 |
+| **History**, Logbook, automations (`event.annotation`)                | created / updated / deleted, with label, entities and times | trigger automations on them                                       |
+| **Assist** (voice or chat)                                            | "what did I annotate today?"                                | "the gas just now was my shower", "what was that?"                |
+| **Notifications** (mobile app)                                        | "What was that?" with the best guess                        | quick-label buttons, or type an answer on iOS                     |
+| **Actions** for scripts, automations, dashboard buttons, NFC tags     | —                                                           | `annotations.annotate_change`, `create`, `update`, `delete`       |
+
+Calendar is the only one of these that shows annotations at the time they
+happened. Logbook and History show them when they were made, because Home
+Assistant doesn't allow writing into the past there.
+
+`annotations.annotate_change` labels the nearest change on an entity. On a
+dashboard, a tile or button card can call it, so one tap says "that was the
+shower":
+
+```yaml
+type: button
+name: That was the shower
+icon: mdi:shower
+tap_action:
+  action: perform-action
+  perform_action: annotations.annotate_change
+  data:
+    entity_id: sensor.gas_meter
+    label: shower
+    when: just now
+```
+
+If there's no change to label, it saves nothing and says so.
+
+### The Annotations panel and card
+
+These are the one part Home Assistant has no screen for: a timeline graph
+with every annotation in the period drawn on the entities' history. Home
+Assistant has no supported way to draw bands on its own History or Energy
+charts, and Annotations doesn't patch them.
+
+- **Annotations panel** (sidebar). It opens on a timeline graph of the last
+  24 hours, with 6 h / 24 h / 7 d / 30 d periods, zoom and pan. Every
+  annotation in the period is a band. Each entity that has annotations in
+  view gets its own chart; **+ Add entity** plots another one, and ✕ hides
+  one.
+  - **Drag across a chart** (mouse or touch) to annotate a span, or tap to
+    annotate a moment. Tap a band to edit or delete it.
   - **Snap to change** narrows a rough selection to the change inside it.
-  - The panel also has a filterable **List** and a **Settings** tab.
-- **Calendar.** `calendar.annotations` shows every annotation in Home
-  Assistant's Calendar panel and calendar cards. You can create, edit and
-  delete them there too. An annotation made in the calendar can have no
-  entity until you link one; add an `Entities: sensor.x` line to the event's
-  description.
-- **Logbook.** Each new annotation adds a logbook entry on its first entity.
-- **Dashboard card.** `custom:annotations-card` shows the same timeline graph
-  for chosen entities, with drag-to-annotate:
+  - The panel also has a filterable **List** tab, the **Library** and
+    **Settings**.
+  - To use only Home Assistant's own screens, turn off **Show Annotations
+    in the sidebar** in the options.
+- **Dashboard card.** `custom:annotations-card` shows the same timeline for
+  chosen entities, with drag-to-annotate:
 
   ```yaml
   type: custom:annotations-card
@@ -40,9 +80,57 @@ it only saves what you answer.
   hours_to_show: 24
   ```
 
-The panel and card are the only parts that aren't built-in Home Assistant
-screens. Home Assistant has no supported way to draw bands on its own History
-or Energy charts, so Annotations doesn't patch them.
+## Library of known changes
+
+Every label you use on an entity becomes a known change. The panel's
+**Library** tab lists them per entity: how many times you've annotated
+each, what they typically look like ("12–14 ft³, 11–13 min, mornings") and
+when you last saw one.
+
+- **Rename** a known change, or **merge** it into another label. This
+  relabels its annotations on that entity.
+- **Don't suggest** stops a label being suggested for that entity. Its
+  annotations are kept.
+- **Show** opens the latest example on the timeline.
+
+New changes are compared with your known changes on the same entity (amount,
+length and time of day). The suggestion appears as "Looks like: shower
+(78%)":
+
+- in the editor when you drag across a change,
+- on the timeline, where changes with no annotation are dashed with their
+  best guess ("shower?"). Tap one to annotate it. Turn this off with **Show
+  unlabeled changes**.
+- in "What was that?" prompts and notifications,
+- and by voice.
+
+### Appliances running at the same time
+
+On a power sensor, each appliance is found by its own on and off: the
+reading steps up by a set amount when it starts and down by about the same
+amount when it stops, even if other things came on and went off in between.
+A kettle boiled while the dryer runs is its own change, "1.8 kW for 3 min",
+not part of the dryer's.
+
+- On the timeline each one is drawn as its own dashed slab, sitting on
+  whatever was already running. Tap a slab to say what it was.
+- "Snap to change", prompts and voice use the same runs. "The kettle at
+  3:20" picks the kettle, not the dryer that started at 3.
+- Its amount is the appliance's own energy, so the library learns
+  "kettle: 1.8 kW, 3 min" and "dryer: 5 kW, 50 min" apart.
+- Steps that last under a minute (glitches) are ignored, as is an appliance
+  that is still on, until it goes off.
+- On power sensors, prompts are about these on/off runs only.
+
+Before you have your own examples, a small **starter library** of typical
+gas, water and electricity changes makes the first guesses: furnace cycle,
+shower, washing machine, kettle, electric dryer, EV charging and so on.
+These are shown as "maybe kettle". Once an entity has known changes of its
+own, starter guesses rank below them. Suggestions only ever fill in a label
+when you pick one.
+
+Spans made without an amount (calendar, services, imports) are measured
+from history when the library is opened, so they count too.
 
 ## Voice and Assist
 
@@ -58,6 +146,9 @@ the Home Assistant API, you can talk to Annotations:
     "around 5:20", "this morning", "last night", "yesterday evening".
 - "What was that?" The assistant reads the latest detected change and its
   best guess, and saves your answer.
+- "What was that at 3 on the gas?" finds the change and offers its best
+  guess from the library.
+- "What do you know about my gas meter?" lists its known changes.
 - "What did I annotate today?", "change that to laundry", "delete that".
 
 ## "What was that?" prompts (optional)
@@ -134,6 +225,10 @@ restart.
   `end_ms`) returns candidate spans and saves nothing.
 - **Prompts:** `annotations/pending`, `annotations/answer` and
   `annotations/dismiss`.
+- **Library:** `annotations/library`, `annotations/suggest` (`entity_id`,
+  `start_ms`, `end_ms`, optional `amount`), `annotations/changes`
+  (unannotated changes in a window, with guesses), `annotations/rename_label`
+  and `annotations/forget`.
 - **Settings:** `annotations/watched` and `annotations/set_watched`, plus
   `annotations/import` (admin).
 

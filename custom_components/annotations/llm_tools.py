@@ -21,8 +21,10 @@ from .entities import resolve_entity
 from .manager import (
     async_create,
     async_delete,
+    async_library,
     async_list,
     async_propose,
+    async_suggest,
     async_update,
 )
 from .when import parse_when
@@ -98,6 +100,23 @@ ANSWER = p.Schema(
     }
 )
 DISMISS = p.Schema({p.Required("pending_id"): str})
+KNOWN = p.Schema(
+    {
+        p.Optional("entity", description="Only this sensor, in the user's words."): str,
+    }
+)
+
+
+def _looks_like(suggestions: list[dict]) -> list[dict]:
+    return [
+        {
+            "label": s["label"],
+            "confidence": s["confidence"],
+            "source": s.get("source", "yours"),
+            "why": s.get("why", ""),
+        }
+        for s in suggestions
+    ]
 
 
 def iso(ms: float | None, zone) -> str | None:
@@ -188,6 +207,18 @@ async def _find_change(hass: HomeAssistant, args: dict) -> dict:
     spans = await async_propose(hass, entity_id, start, end, around)
     state = hass.states.get(entity_id)
     unit = state.attributes.get("unit_of_measurement") if state else None
+    guesses = [
+        _looks_like(
+            await async_suggest(
+                hass,
+                entity_id,
+                span["start_ms"],
+                span["end_ms"],
+                span.get("amount", span.get("change")),
+            )
+        )
+        for span in spans
+    ]
     return {
         "entity_id": entity_id,
         "other_matches": matches[1:],
@@ -204,8 +235,9 @@ async def _find_change(hass: HomeAssistant, args: dict) -> dict:
                 "change": span.get("change"),
                 "save_with_amount": span.get("amount", span.get("change")),
                 "unit": unit,
+                "looks_like": guess,
             }
-            for span in spans
+            for span, guess in zip(spans, guesses, strict=True)
         ],
         "saved": False,
     }
@@ -283,10 +315,7 @@ async def _pending(hass: HomeAssistant, args: dict) -> dict:
             {
                 "pending_id": item["id"],
                 "description": prompter.describe(item),
-                "looks_like": [
-                    {"label": s["label"], "confidence": s["confidence"]}
-                    for s in await prompter.async_suggest(item)
-                ],
+                "looks_like": _looks_like(await prompter.async_suggest(item)),
             }
             for item in items
         ]
@@ -303,11 +332,38 @@ async def _dismiss(hass: HomeAssistant, args: dict) -> dict:
     return {"dismissed": args["pending_id"]}
 
 
+async def _known(hass: HomeAssistant, args: dict) -> dict:
+    library = await async_library(hass)
+    known = [k for k in library["known"] if not k["forgotten"]]
+    if args.get("entity"):
+        matches = _resolve(hass, args["entity"])[:1]
+        known = [k for k in known if k["entity_id"] in matches]
+    return {
+        "known_changes": [
+            {
+                "entity_id": k["entity_id"],
+                "label": k["label"],
+                "times_annotated": k["count"],
+                "typical": k["typical"],
+            }
+            for k in known[:40]
+        ]
+    }
+
+
 def create_tools() -> list[llm.Tool]:
     def tool(name, description, schema, handler, read_only):
         return AnnotationsTool(name, description, schema, handler, read_only)
 
     return [
+        tool(
+            "known_changes",
+            "The library of known changes: what the user has annotated on each "
+            "sensor, how often, and what it typically looks like.",
+            KNOWN,
+            _known,
+            True,
+        ),
         tool(
             "find_change",
             "Find the change the user means on a sensor (usage on a meter, a "

@@ -11,6 +11,7 @@ from __future__ import annotations
 from typing import Any
 
 from .bumps import detect_mode, find_bumps
+from .edges import match_span, near_runs, on_off_runs
 
 _UNUSABLE = {"unknown", "unavailable", "none", ""}
 # Within a rise or drop, a reversal smaller than this fraction of the move
@@ -89,7 +90,9 @@ def _rank(
 
     def distance(c: dict) -> float:
         if c["start_ms"] <= around <= c["end_ms"]:
-            return 0.0
+            # Inside: the one that started nearest the time wins, so "the
+            # kettle at 3:20" beats the dryer that has run since 3.
+            return abs(c["start_ms"] - around) / 10
         return min(abs(c["start_ms"] - around), abs(c["end_ms"] - around))
 
     def size(c: dict) -> float:
@@ -112,10 +115,13 @@ def propose_spans(
 ) -> list[dict[str, Any]]:
     """Candidate spans for an apparent change, best first."""
     mode = detect_mode(attributes)
-    candidates: list[dict[str, Any]] = []
+    runs = on_off_runs(points, attributes) if mode != "counter" else []
+    candidates: list[dict[str, Any]] = [dict(run) for run in runs]
     for bump in find_bumps(
         [list(point) for point in points], mode=mode, gap_minutes=gap_minutes
     ):
+        if runs and near_runs(bump["start"], bump["end"], runs):
+            continue
         candidate = {
             "start_ms": int(bump["start"]),
             "end_ms": int(bump["end"]),
@@ -129,6 +135,8 @@ def propose_spans(
         values = [v for _t, v in points if v is not None]
         spread = (max(values) - min(values)) if values else 0
         for run in change_runs(points):
+            if runs and near_runs(run["start"], run["end"], runs):
+                continue
             # Ignore wiggles: a move must be a tenth of the window's range.
             if spread and abs(run["change"]) >= 0.1 * spread:
                 candidates.append(
@@ -140,3 +148,58 @@ def propose_spans(
                     }
                 )
     return _rank(candidates, window, around_ms)[:limit]
+
+
+_POWER_UNITS = {"w", "kw"}
+
+
+def measure(
+    points: list[tuple[float, float | None]],
+    attributes: dict[str, Any],
+    start_ms: float,
+    end_ms: float | None,
+) -> float | None:
+    """The size of a change over [start, end], in the sensor's terms: the
+    amount used on a cumulative meter, the energy above baseline (value·hours)
+    on a power sensor, or how much the value moved on anything else. None for
+    a moment or when there is no history."""
+    if end_ms is None or end_ms <= start_ms:
+        return None
+    pts = [(t, v) for t, v in points if v is not None]
+    if not pts:
+        return None
+
+    def value_at(ms: float) -> float | None:
+        found = None
+        for t, v in pts:
+            if t > ms:
+                break
+            found = v
+        return found
+
+    before = value_at(start_ms)
+    after = value_at(end_ms)
+    if before is None:
+        inside = [v for t, v in pts if start_ms <= t <= end_ms]
+        if not inside:
+            return None
+        before = inside[0]
+    if after is None:
+        return None
+    if detect_mode(attributes) == "counter":
+        return round(max(0.0, after - before), 3)
+    unit = str(attributes.get("unit_of_measurement") or "").strip().lower()
+    if unit in _POWER_UNITS:
+        # Drawn around one appliance's on and off: its own energy, not
+        # whatever else was running on top.
+        run = match_span(on_off_runs(points, attributes), start_ms, end_ms)
+        if run is not None:
+            return run["amount"]
+        area = 0.0
+        times = [start_ms] + [t for t, _ in pts if start_ms < t < end_ms] + [end_ms]
+        for t0, t1 in zip(times, times[1:], strict=False):
+            v = value_at(t0)
+            if v is not None and v > before:
+                area += (v - before) * (t1 - t0) / 3_600_000
+        return round(area, 3)
+    return round(after - before, 3)

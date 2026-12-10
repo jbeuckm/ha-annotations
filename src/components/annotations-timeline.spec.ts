@@ -136,6 +136,70 @@ describe("annotations-timeline", () => {
   });
 });
 
+describe("unlabeled changes", () => {
+  it("draws them dashed and opens the editor with a guess when tapped", async () => {
+    const change = {
+      start_ms: NOW - 2_400_000,
+      end_ms: NOW - 1_800_000,
+      kind: "usage",
+      amount: 12,
+      suggestions: [
+        { label: "shower", confidence: 0.8, examples: ["a1"], source: "yours" },
+      ],
+    };
+    const { el, sendMessagePromise } = await mount({
+      "annotations/list": () => ({ annotations: [SHOWER] }),
+      "annotations/changes": () => ({ changes: [change] }),
+      "annotations/suggest": () => ({
+        suggestions: [
+          {
+            label: "shower",
+            confidence: 0.8,
+            examples: ["a1"],
+            source: "yours",
+            why: "like your shower",
+          },
+        ],
+      }),
+    });
+    await until(
+      () => !!el.shadowRoot?.querySelector("annotation-chart"),
+      "chart"
+    );
+    const chart = el.shadowRoot!.querySelector("annotation-chart")!;
+    await until(
+      () => !!chart.shadowRoot?.querySelector("[data-change]"),
+      "change"
+    );
+    expect(chart.shadowRoot!.querySelector(".change-label")!.textContent).toBe(
+      "shower?"
+    );
+    chart
+      .shadowRoot!.querySelector("[data-change]")!
+      .dispatchEvent(new Event("click", { bubbles: true }));
+    const editor = el.shadowRoot!.querySelector(
+      "annotation-editor"
+    ) as AnnotationEditor;
+    await until(() => !!editor.shadowRoot?.querySelector(".guess"), "guesses");
+    expect(sendMessagePromise).toHaveBeenCalledWith({
+      type: "annotations/suggest",
+      entity_id: "sensor.gas",
+      start_ms: change.start_ms,
+      end_ms: change.end_ms,
+      amount: 12,
+    });
+    const guess =
+      editor.shadowRoot!.querySelector<HTMLButtonElement>(".guess")!;
+    expect(guess.textContent!.replace(/\s+/g, " ").trim()).toBe("shower 80%");
+    guess.click();
+    await editor.updateComplete;
+    expect(
+      editor.shadowRoot!.querySelector<HTMLInputElement>("input[name=label]")!
+        .value
+    ).toBe("shower");
+  });
+});
+
 describe("annotation-editor", () => {
   it("edits and deletes an existing annotation", async () => {
     const { hass, sendMessagePromise } = fakeHass({
@@ -188,6 +252,10 @@ describe("annotation-editor", () => {
     await editor.save();
     await editor.updateComplete;
     expect(editor.shadowRoot!.textContent).toContain("Add a label first.");
-    expect(sendMessagePromise).not.toHaveBeenCalled();
+    expect(
+      sendMessagePromise.mock.calls.some(
+        ([m]) => m.type === "annotations/create"
+      )
+    ).toBe(false);
   });
 });

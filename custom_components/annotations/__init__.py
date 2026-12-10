@@ -2,6 +2,9 @@
 
 Nothing is created automatically. You pick an entity, mark a span on its
 history (or ask the assistant to find the usage you mean), and save a label.
+Annotations can be made and seen in Home Assistant's own screens: Calendar,
+To-do ("What was that?"), Logbook, History (the event entity), Assist,
+notifications, and services for scripts, automations and dashboard buttons.
 """
 
 from __future__ import annotations
@@ -25,7 +28,9 @@ from homeassistant.helpers import config_validation as cv
 
 from . import websocket_api
 from .const import (
+    CONF_SIDEBAR,
     DB_FILENAME,
+    DEFAULT_SIDEBAR,
     DOMAIN,
     FRONTEND_URL,
     KEY_PROMPTER,
@@ -37,12 +42,12 @@ from .const import (
     PANEL_TITLE,
     PANEL_URL_PATH,
 )
-from .manager import async_create, async_delete, async_update
+from .manager import async_annotate_change, async_create, async_delete, async_update
 from .runtime import Prompter
 from .store import AnnotationStore
 
 CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
-PLATFORMS = [Platform.CALENDAR]
+PLATFORMS = [Platform.CALENDAR, Platform.EVENT, Platform.TODO]
 
 _FIELDS = {
     vol.Optional("end"): cv.datetime,
@@ -68,6 +73,15 @@ UPDATE_SCHEMA = vol.Schema(
     }
 )
 DELETE_SCHEMA = vol.Schema({vol.Required("annotation_id"): cv.string})
+ANNOTATE_CHANGE_SCHEMA = vol.Schema(
+    {
+        vol.Required("entity_id"): cv.entity_id,
+        vol.Required("label"): vol.All(cv.string, vol.Length(min=1, max=MAX_LABEL)),
+        vol.Optional("when", default="just now"): cv.string,
+        vol.Optional("note"): vol.All(cv.string, vol.Length(max=MAX_NOTE)),
+        vol.Optional("tags"): vol.All(cv.ensure_list, [cv.string]),
+    }
+)
 
 
 def _ms(value) -> int:
@@ -104,15 +118,6 @@ async def async_setup(hass: HomeAssistant, config: dict) -> bool:
         ]
     )
     add_extra_js_url(hass, FRONTEND_URL)
-    await panel_custom.async_register_panel(
-        hass,
-        webcomponent_name=PANEL_COMPONENT,
-        frontend_url_path=PANEL_URL_PATH,
-        sidebar_title=PANEL_TITLE,
-        sidebar_icon=PANEL_ICON,
-        module_url=FRONTEND_URL,
-        require_admin=False,
-    )
     websocket_api.async_register(hass)
 
     async def handle_create(call: ServiceCall) -> dict:
@@ -131,6 +136,18 @@ async def async_setup(hass: HomeAssistant, config: dict) -> bool:
     async def handle_delete(call: ServiceCall) -> None:
         await async_delete(hass, call.data["annotation_id"])
 
+    async def handle_annotate_change(call: ServiceCall) -> dict:
+        return {
+            "annotation": await async_annotate_change(
+                hass,
+                call.data["entity_id"],
+                call.data["label"],
+                call.data.get("when", "just now"),
+                note=call.data.get("note", ""),
+                tags=call.data.get("tags", []),
+            )
+        }
+
     hass.services.async_register(
         DOMAIN,
         "create",
@@ -146,7 +163,35 @@ async def async_setup(hass: HomeAssistant, config: dict) -> bool:
         supports_response=SupportsResponse.OPTIONAL,
     )
     hass.services.async_register(DOMAIN, "delete", handle_delete, schema=DELETE_SCHEMA)
+    hass.services.async_register(
+        DOMAIN,
+        "annotate_change",
+        handle_annotate_change,
+        schema=ANNOTATE_CHANGE_SCHEMA,
+        supports_response=SupportsResponse.OPTIONAL,
+    )
     return True
+
+
+async def _async_sidebar(hass: HomeAssistant, entry: ConfigEntry) -> None:
+    """The Annotations panel in the sidebar, unless turned off in options.
+    Everything else works without it."""
+    from homeassistant.components import frontend  # noqa: PLC0415
+
+    if not entry.options.get(CONF_SIDEBAR, DEFAULT_SIDEBAR):
+        return
+    await panel_custom.async_register_panel(
+        hass,
+        webcomponent_name=PANEL_COMPONENT,
+        frontend_url_path=PANEL_URL_PATH,
+        sidebar_title=PANEL_TITLE,
+        sidebar_icon=PANEL_ICON,
+        module_url=FRONTEND_URL,
+        require_admin=False,
+    )
+    entry.async_on_unload(
+        lambda: frontend.async_remove_panel(hass, PANEL_URL_PATH, warn_if_unknown=False)
+    )
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
@@ -168,6 +213,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         start()
     else:
         hass.bus.async_listen_once(EVENT_HOMEASSISTANT_STARTED, start)
+    await _async_sidebar(hass, entry)
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     entry.async_on_unload(entry.add_update_listener(_async_reload))
     return True

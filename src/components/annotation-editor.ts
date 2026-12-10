@@ -1,15 +1,21 @@
 import { LitElement, css, html, nothing } from "lit";
-import { deleteAnnotation, proposeSpans, saveAnnotation } from "../lib/api";
+import {
+  deleteAnnotation,
+  proposeSpans,
+  saveAnnotation,
+  suggestLabels,
+} from "../lib/api";
 import {
   entityName,
   formatAmount,
+  formatDraw,
   entityUnit,
   formatSpan,
   fromLocalInput,
   parseTags,
   toLocalInput,
 } from "../lib/format";
-import type { AnnotationDraft, HassLike } from "../lib/types";
+import type { AnnotationDraft, HassLike, Suggestion } from "../lib/types";
 import { buttonStyles } from "./shared-styles";
 
 /** Create or edit one annotation. Emits `saved`, `deleted` and `cancel`. */
@@ -27,6 +33,7 @@ export class AnnotationEditor extends LitElement {
     _busy: { state: true },
     _error: { state: true },
     _snapped: { state: true },
+    _guesses: { state: true },
   };
 
   declare hass?: HassLike;
@@ -41,6 +48,8 @@ export class AnnotationEditor extends LitElement {
   declare _busy: boolean;
   declare _error: string;
   declare _snapped: string;
+  declare _guesses: Suggestion[];
+  private _guessFor = "";
   private _amount: number | null = null;
   private _loadedFor: AnnotationDraft | null = null;
 
@@ -56,6 +65,7 @@ export class AnnotationEditor extends LitElement {
     this._busy = false;
     this._error = "";
     this._snapped = "";
+    this._guesses = [];
   }
 
   static styles = [
@@ -101,6 +111,14 @@ export class AnnotationEditor extends LitElement {
       textarea {
         min-height: 3em;
       }
+      .guess {
+        border-style: solid;
+        border-color: var(--primary-color, #03a9f4);
+      }
+      .guess .pct {
+        opacity: 0.7;
+        font-size: 0.85em;
+      }
     `,
   ];
 
@@ -117,6 +135,33 @@ export class AnnotationEditor extends LitElement {
       this._amount = this.draft.amount ?? null;
       this._error = "";
       this._snapped = "";
+      this._guesses = [];
+      this._guessFor = "";
+    }
+  }
+
+  protected updated(): void {
+    void this._loadGuesses();
+  }
+
+  /** What this span most looks like, for new annotations only. */
+  private async _loadGuesses(): Promise<void> {
+    if (!this.hass || !this.draft || this.draft.id || !this._entities.length)
+      return;
+    const key = `${this._entities[0]}|${this._start}|${this._end}|${this._amount}`;
+    if (key === this._guessFor) return;
+    this._guessFor = key;
+    try {
+      const guesses = await suggestLabels(
+        this.hass,
+        this._entities[0],
+        this._start,
+        this._end,
+        this._amount
+      );
+      if (key === this._guessFor) this._guesses = guesses;
+    } catch {
+      this._guesses = [];
     }
   }
 
@@ -184,12 +229,17 @@ export class AnnotationEditor extends LitElement {
       const size = best.amount ?? best.change;
       if (best.amount !== undefined) this._amount = best.amount;
       this._snapped =
-        size === undefined
-          ? `Snapped to the ${best.kind}.`
-          : `Snapped to the ${best.kind}: ${formatAmount(
-              size,
+        best.kind === "on_off" && best.step !== undefined
+          ? `Snapped to one appliance's on and off: ${formatDraw(
+              best.step,
               entityUnit(this.hass, entityId)
-            )}.`;
+            )} for ${Math.round((best.end_ms - best.start_ms) / 60_000)} min.`
+          : size === undefined
+            ? `Snapped to the ${best.kind}.`
+            : `Snapped to the ${best.kind}: ${formatAmount(
+                size,
+                entityUnit(this.hass, entityId)
+              )}.`;
     } catch (err) {
       this._snapped = (err as { message?: string })?.message ?? String(err);
     }
@@ -223,6 +273,26 @@ export class AnnotationEditor extends LitElement {
               (this._label = (e.target as HTMLInputElement).value)}
           />
         </label>
+        ${this._guesses.length
+          ? html`<div class="chips wide guesses">
+              <span class="muted">Looks like:</span>
+              ${this._guesses.map(
+                (g) =>
+                  html`<button
+                    type="button"
+                    class="chip guess"
+                    title=${g.why ?? ""}
+                    @click=${() => (this._label = g.label)}
+                  >
+                    ${g.source === "typical" ? "maybe " : ""}${g.label}
+                    <span class="pct">${Math.round(g.confidence * 100)}%</span>
+                  </button>`
+              )}
+              ${this._guesses[0].why
+                ? html`<span class="muted why">${this._guesses[0].why}</span>`
+                : nothing}
+            </div>`
+          : nothing}
         ${this.labels.length
           ? html`<div class="chips wide">
               <span class="muted">Label as:</span>

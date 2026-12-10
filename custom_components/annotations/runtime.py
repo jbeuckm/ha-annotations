@@ -51,9 +51,9 @@ from .detect import (
     meter_step,
     parse_action,
 )
+from .library import suggest
 from .manager import async_create
 from .store import AnnotationStore
-from .suggest import rank_labels
 from .usage import states_to_points
 
 _LOGGER = logging.getLogger(__name__)
@@ -282,11 +282,27 @@ class Prompter:
         )
 
     async def async_suggest(self, item: dict[str, Any]) -> list[dict[str, Any]]:
-        """Labels this change most looks like, from the entity's history."""
+        """What this change most looks like: your own known changes on the
+        entity first, then the starter library for its kind of meter."""
         examples = await self.hass.async_add_executor_job(
             partial(self.store.list, entity_ids=[item["entity_id"]], limit=500)
         )
-        return rank_labels(item, examples, dt_util.get_default_time_zone())
+        forgotten = await self.hass.async_add_executor_job(self.store.forgotten)
+        state = self.hass.states.get(item["entity_id"])
+        attributes = dict(state.attributes) if state else {}
+        change = {
+            "start": item["start"],
+            "end": item.get("end"),
+            "amount": item.get("amount"),
+        }
+        return suggest(
+            change,
+            item["entity_id"],
+            examples,
+            attributes,
+            dt_util.get_default_time_zone(),
+            forgotten,
+        )
 
     async def async_quick_labels(self, item: dict[str, Any]) -> list[str]:
         """Best guesses first, then the entity's recent labels."""
@@ -308,7 +324,10 @@ class Prompter:
         message = self.describe(item)
         best = await self.async_suggest(item)
         if best and best[0]["confidence"] >= 0.5:
-            message += f". Looks like {best[0]['label']}?"
+            if best[0].get("source") == "typical":
+                message += f". Maybe {best[0]['label']}?"
+            else:
+                message += f". Looks like {best[0]['label']}?"
         if self.notify_services:
             labels = await self.async_quick_labels(item) if self.quick_labels else []
             actions = [

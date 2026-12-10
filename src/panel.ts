@@ -2,12 +2,13 @@ import { LitElement, css, html } from "lit";
 import "./components/annotations-list";
 import "./components/annotations-prompts";
 import "./components/annotations-settings";
+import "./components/annotations-library";
 import "./components/annotations-timeline";
 import type { AnnotationsTimeline } from "./components/annotations-timeline";
 import { HOUR } from "./lib/timeline";
 import type { Annotation, HassLike } from "./lib/types";
 
-type Tab = "timeline" | "prompts" | "list" | "settings";
+type Tab = "timeline" | "prompts" | "list" | "library" | "settings";
 
 /** The sidebar panel. Opens on the timeline graph. */
 export class AnnotationsPanel extends LitElement {
@@ -127,6 +128,12 @@ export class AnnotationsPanel extends LitElement {
           @show-annotation=${(e: CustomEvent) =>
             this._show((e.detail as { annotation: Annotation }).annotation)}
         ></annotations-list>`;
+      case "library":
+        return html`<annotations-library
+          .hass=${this.hass}
+          @show-annotation=${(e: CustomEvent) =>
+            this._show((e.detail as { annotation: Annotation }).annotation)}
+        ></annotations-library>`;
       case "settings":
         return html`<annotations-settings
           .hass=${this.hass}
@@ -145,6 +152,7 @@ export class AnnotationsPanel extends LitElement {
           ${this._tabButton("timeline", "Timeline")}
           ${this._tabButton("prompts", "What was that?", this._pending)}
           ${this._tabButton("list", "List")}
+          ${this._tabButton("library", "Library")}
           ${this._tabButton("settings", "Settings")}
         </div>
       </header>
