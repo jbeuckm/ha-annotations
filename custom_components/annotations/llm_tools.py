@@ -17,6 +17,7 @@ from homeassistant.helpers import llm
 from homeassistant.util import dt as dt_util
 
 from .const import DOMAIN, KEY_PROMPTER, MAX_LABEL, MAX_NOTE
+from .detect import describe
 from .entities import resolve_entity
 from .manager import (
     async_create,
@@ -197,6 +198,33 @@ class AnnotationsTool(llm.Tool):
         return llm.ToolResult(data=await self._handler(hass, args))
 
 
+def candidate(span: dict, name: str, unit: str, zone) -> dict:
+    """A proposed span for the model to read back. An appliance's on and off
+    (on a power sensor) has its energy as the amount, so it also gets the
+    power it drew, and a description that says so."""
+    item = {
+        "start": span["start_ms"],
+        "end": span["end_ms"],
+        "kind": span["kind"],
+        "amount": span.get("amount", span.get("change")),
+    }
+    out = {
+        "start": iso(span["start_ms"], zone),
+        "end": iso(span["end_ms"], zone),
+        "kind": span["kind"],
+        "description": describe(item, name, unit, zone),
+        "amount": span.get("amount"),
+        "change": span.get("change"),
+        "save_with_amount": span.get("amount", span.get("change")),
+        "unit": unit or None,
+    }
+    if span["kind"] == "on_off":
+        out["amount_unit"] = f"{unit}h" if unit in ("W", "kW") else unit or None
+        if span.get("step") is not None:
+            out["draw"] = span["step"]
+    return out
+
+
 async def _find_change(hass: HomeAssistant, args: dict) -> dict:
     zone = dt_util.get_default_time_zone()
     matches = _resolve(hass, args["entity"])
@@ -206,7 +234,8 @@ async def _find_change(hass: HomeAssistant, args: dict) -> dict:
     start, end, around = _window(args["when"])
     spans = await async_propose(hass, entity_id, start, end, around)
     state = hass.states.get(entity_id)
-    unit = state.attributes.get("unit_of_measurement") if state else None
+    unit = str(state.attributes.get("unit_of_measurement") or "") if state else ""
+    name = str(state.attributes.get("friendly_name") or entity_id) if state else ""
     guesses = [
         _looks_like(
             await async_suggest(
@@ -227,16 +256,7 @@ async def _find_change(hass: HomeAssistant, args: dict) -> dict:
             "to": end.isoformat(timespec="minutes"),
         },
         "candidates": [
-            {
-                "start": iso(span["start_ms"], zone),
-                "end": iso(span["end_ms"], zone),
-                "kind": span["kind"],
-                "amount": span.get("amount"),
-                "change": span.get("change"),
-                "save_with_amount": span.get("amount", span.get("change")),
-                "unit": unit,
-                "looks_like": guess,
-            }
+            {**candidate(span, name, unit, zone), "looks_like": guess}
             for span, guess in zip(spans, guesses, strict=True)
         ],
         "saved": False,

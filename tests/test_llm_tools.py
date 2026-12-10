@@ -9,8 +9,11 @@ from custom_components.annotations.llm_tools import (
     CREATE,
     FIND_CHANGE,
     LIST,
+    candidate,
     summarize,
 )
+
+ZONE = ZoneInfo("America/Chicago")
 
 
 def it_summarizes_in_local_time():
@@ -45,3 +48,30 @@ def it_requires_a_confirmed_span_to_create():
         {"entity_ids": ["sensor.gas"], "label": "shower", "start": "2026-01-15T08:00"}
     )
     assert args["label"] == "shower"
+
+
+def it_reads_back_an_appliance_run_as_power_not_energy():
+    start = datetime(2026, 1, 14, 21, 2, tzinfo=UTC).timestamp() * 1000
+    span = {
+        "start_ms": start,
+        "end_ms": start + 50 * 60_000,
+        "kind": "on_off",
+        "step": 5000.0,
+        "amount": 4166.667,
+    }
+    out = candidate(span, "House power", "W", ZONE)
+    assert out["description"] == (
+        "something drew 5.0 kW for 50 min on House power, 15:02–15:52"
+    )
+    assert out["draw"] == 5000.0
+    assert out["amount_unit"] == "Wh"
+    assert out["save_with_amount"] == 4166.667
+
+
+def it_reads_back_meter_usage_with_its_unit():
+    start = datetime(2026, 1, 15, 13, 12, tzinfo=UTC).timestamp() * 1000
+    span = {"start_ms": start, "end_ms": start + 600_000, "kind": "usage", "amount": 12}
+    out = candidate(span, "Gas meter", "ft³", ZONE)
+    assert out["description"] == "12 ft³ on Gas meter, 07:12–07:22"
+    assert "amount_unit" not in out
+    assert out["unit"] == "ft³"
