@@ -109,4 +109,37 @@ describe("annotation-chart", () => {
     ].map((t) => `${t.getAttribute("x")}|${t.getAttribute("y")}`);
     expect(new Set(texts).size).toBe(texts.length);
   });
+
+  it("opens a change tapped anywhere inside its dashed box", async () => {
+    const chart = document.createElement("annotation-chart") as AnnotationChart;
+    chart.entityId = "sensor.water";
+    chart.range = { from: 0, to: 120 * M };
+    chart.points = POINTS;
+    chart.changes = [
+      {
+        start_ms: 30 * M,
+        end_ms: 90 * M,
+        kind: "usage",
+        amount: 4.5,
+        suggestions: [],
+      },
+    ];
+    document.body.appendChild(chart);
+    await chart.updateComplete;
+    let detail: { start: number; end: number | null } | null = null;
+    chart.addEventListener(
+      "annotate",
+      (e) => (detail = (e as CustomEvent).detail)
+    );
+    const svg = chart.shadowRoot!.querySelector("svg")!;
+    svg.getBoundingClientRect = () =>
+      ({ left: 0, width: 600, top: 0, height: 72 }) as DOMRect;
+    const at = (type: string) =>
+      svg.dispatchEvent(
+        new PointerEvent(type, { clientX: 300, clientY: 60, button: 0 })
+      );
+    at("pointerdown");
+    at("pointerup");
+    expect(detail).toMatchObject({ start: 30 * M, end: 90 * M });
+  });
 });

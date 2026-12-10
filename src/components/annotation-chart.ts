@@ -14,6 +14,8 @@ const HEIGHT = 72;
 /** Change labels: about this wide per character, this far apart per line. */
 const CHAR = 5.6;
 const LINE = 12;
+/** Narrow changes can still be tapped across at least this many px. */
+const HIT = 16;
 
 /** One entity's history with its annotations as bands. Drag across it (mouse
  * or touch) to mark a span, tap for a moment, tap a band to edit it, tap a
@@ -192,6 +194,13 @@ export class AnnotationChart extends LitElement {
     const drag = { ...this._drag, x1: this._x(ev) };
     this._drag = null;
     const { start, end } = selection(drag.x0, drag.x1, this.range, this._width);
+    // A tap inside a dashed change (not only on its top strip) is about
+    // that change, not a new moment.
+    const tapped = end === null ? this._changeAt(drag.x1) : undefined;
+    if (tapped) {
+      this._annotateChange(tapped, ev);
+      return;
+    }
     this.dispatchEvent(
       new CustomEvent("annotate", {
         detail: { entityId: this.entityId, start, end },
@@ -199,6 +208,27 @@ export class AnnotationChart extends LitElement {
         composed: true,
       })
     );
+  }
+
+  /** The x range a change can be tapped in: at least HIT px wide. */
+  private _hitBox(c: UnlabeledChange) {
+    const { x, w } = this._band(c.start_ms, c.end_ms);
+    const width = Math.max(HIT, w);
+    return { x: x - (width - w) / 2, w: width };
+  }
+
+  /** The narrowest change drawn at x, if any. */
+  private _changeAt(px: number): UnlabeledChange | undefined {
+    let best: UnlabeledChange | undefined;
+    let bestW = Infinity;
+    for (const c of this.changes) {
+      const { x, w } = this._hitBox(c);
+      if (px >= x && px <= x + w && w < bestW) {
+        best = c;
+        bestW = w;
+      }
+    }
+    return best;
   }
 
   private _edit(annotation: Annotation, ev: Event) {
@@ -317,6 +347,7 @@ export class AnnotationChart extends LitElement {
       })}
       ${labels.changes.map(({ c, text, line, atEnd, x: textX }) => {
         const { x, w } = this._band(c.start_ms, c.end_ms);
+        const hit = this._hitBox(c);
         const best = c.suggestions[0];
         const group = c.group;
         // An appliance's on/off is drawn as its own slab: from the level it
@@ -342,7 +373,7 @@ export class AnnotationChart extends LitElement {
           ev: Event
         ) => this._annotateChange(c, ev)}>
           <rect class="change ${slab ? "" : "outline"} ${tone}" x=${x} y=${top} width=${Math.max(6, w)} height=${height}></rect>
-          <rect class="hit" x=${x} y=${slab ? top : 0} width=${Math.max(6, w)} height=${slab ? height : 16}>
+          <rect class="hit" x=${hit.x} y=${slab ? top : 0} width=${hit.w} height=${slab ? height : 16}>
             <title>What was this? ${best ? `Looks like ${best.label}` : ""}</title>
           </rect>
           ${
