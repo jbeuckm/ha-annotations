@@ -252,6 +252,20 @@ def group_of(house):
     return groups[0]
 
 
+def it_shows_power_by_its_draw_in_a_known_change_together():
+    dishwashers = [
+        annotation(
+            20 + i,
+            "dishwasher",
+            at(i + 1, 19),
+            {"sensor.water": (4.5, 0, 72), "sensor.power": (1700, 3, 85)},
+        )
+        for i in range(3)
+    ]
+    [known] = build_library(dishwashers, STATES, UTC, set())["together"]
+    assert known["typical"] == "water 4.5 gal + power 1.2 kW (from +3 min)"
+
+
 class DescribeSuggesting:
     def it_recognises_your_shower_from_water_and_gas(self):
         out = suggest_group(

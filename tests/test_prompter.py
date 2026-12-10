@@ -301,4 +301,4 @@ class DescribeTogether:
         [item] = await house.async_scan()
         guesses = await house.async_suggest(item)
         dishwasher = next(g for g in guesses if g["label"] == "dishwasher")
-        assert "power 1700 Wh" in dishwasher["why"]
+        assert "power 1.2 kW" in dishwasher["why"]

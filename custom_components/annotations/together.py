@@ -266,6 +266,11 @@ def _name(entity_id: str, attributes: dict[str, Any]) -> str:
     return str(attributes.get("friendly_name") or entity_id.split(".")[-1])
 
 
+def _is_power(attributes: dict[str, Any]) -> bool:
+    fam = family(attributes)
+    return bool(fam) and fam[0] == "electricity"
+
+
 def describe_parts(
     parts: list[dict[str, Any]], states: dict[str, dict[str, Any]]
 ) -> str:
@@ -275,7 +280,13 @@ def describe_parts(
         attrs = states.get(part["entity_id"], {})
         text = _name(part["entity_id"], attrs)
         if part.get("amount") is not None:
-            text += f" {_fmt(part['amount'])} {_unit(attrs)}".rstrip()
+            if _is_power(attrs) and part.get("end_ms"):
+                draw, _ = part_value(
+                    part["amount"], part["start_ms"], part["end_ms"], attrs
+                )
+                text += f" {_fmt(draw)} kW"
+            else:
+                text += f" {_fmt(part['amount'])} {_unit(attrs)}".rstrip()
         out.append(text)
     return " + ".join(out)
 
@@ -303,10 +314,18 @@ def known_groups(
         entity_ids = sorted(key[1])
         summary = []
         for entity_id in entity_ids:
-            amounts, minutes, lags = [], [], []
+            amounts, minutes, lags, draws = [], [], [], []
             for entry in entries:
                 part = parts_of(entry)[entity_id]
                 amounts.append(abs(part["amount"]))
+                draws.append(
+                    part_value(
+                        part["amount"],
+                        part["start"],
+                        part["end"],
+                        states.get(entity_id, {}),
+                    )[0]
+                )
                 minutes.append(_minutes(part["start"], part["end"]))
                 lags.append(
                     (part["start"] - min(p["start"] for p in parts_of(entry).values()))
@@ -320,15 +339,23 @@ def known_groups(
                     "high": round(max(amounts), 3),
                     "minutes": round(median(minutes), 1),
                     "lag": round(median(lags), 1),
+                    # Power is shown by its draw in kW, like the starters.
+                    "draw": (round(min(draws), 3), round(max(draws), 3))
+                    if _is_power(states.get(entity_id, {}))
+                    else None,
                 }
             )
         summary.sort(key=lambda p: (p["lag"], p["entity_id"]))
         typical = []
         for p in summary:
             attrs = states.get(p["entity_id"], {})
+            unit = _unit(attrs)
             low, high = _fmt(p["low"]), _fmt(p["high"])
+            if p["draw"] is not None:
+                low, high = (_fmt(v) for v in p["draw"])
+                unit = "kW"
             size = low if low == high else f"{low}–{high}"
-            text = f"{_name(p['entity_id'], attrs)} {size} {_unit(attrs)}".rstrip()
+            text = f"{_name(p['entity_id'], attrs)} {size} {unit}".rstrip()
             if p["lag"] >= 0.5:
                 text += f" (from +{_fmt(p['lag'])} min)"
             typical.append(text)
