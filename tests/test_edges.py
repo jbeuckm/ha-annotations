@@ -171,3 +171,14 @@ class DescribeUsingRuns:
         assert already_known(kettle, [(80 * M + 30_000, 83 * M)])
         usage = {"kind": "usage", "start_ms": 80 * M, "end_ms": 83 * M}
         assert already_known(usage, [dryer])
+
+
+class DescribeSnapAcrossAWideDrag:
+    def it_prefers_the_change_dragged_over_to_one_reaching_in(self):
+        from custom_components.annotations.usage import _rank
+
+        H = 3_600_000
+        rise = {"start_ms": 0, "end_ms": 3 * H, "kind": "rise", "change": 4}
+        drop = {"start_ms": 4 * H, "end_ms": 5 * H, "kind": "drop", "change": -2}
+        ranked = _rank([rise, drop], window=(2 * H, 6 * H), around=4 * H)
+        assert ranked[0] is drop

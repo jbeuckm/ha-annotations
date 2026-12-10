@@ -98,10 +98,15 @@ def _rank(
     def size(c: dict) -> float:
         return abs(c.get("amount") or c.get("change") or 0)
 
+    def contained(c: dict) -> bool:
+        return start <= c["start_ms"] and c["end_ms"] <= end
+
     if end - start <= NEAREST_WINDOW_MS:
         key = lambda c: (not overlaps(c), distance(c), -size(c))  # noqa: E731
     else:
-        key = lambda c: (not overlaps(c), -size(c), distance(c))  # noqa: E731
+        # Across a wide drag, what you dragged over beats something that
+        # only reaches into it from outside.
+        key = lambda c: (not overlaps(c), not contained(c), -size(c), distance(c))  # noqa: E731
     return sorted(candidates, key=key)
 
 
