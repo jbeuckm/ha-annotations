@@ -1171,11 +1171,12 @@ var Et = class extends R {
 			_watched: { state: !0 },
 			_sync: { state: !0 },
 			_message: { state: !0 },
+			_syncError: { state: !0 },
 			_busy: { state: !0 }
 		};
 	}
 	constructor() {
-		super(), this._started = !1, this._watched = null, this._sync = null, this._message = "", this._busy = !1;
+		super(), this._started = !1, this._watched = null, this._sync = null, this._message = "", this._syncError = "", this._busy = !1;
 	}
 	static {
 		this.styles = [X, o`
@@ -1206,8 +1207,8 @@ var Et = class extends R {
 	}
 	async refresh() {
 		if (!this.hass) return;
-		let e = this.hass, [t, n] = await Promise.all([Le(e), ze(e).catch(() => null)]);
-		this._watched = t, this._sync = n;
+		let e = this.hass, [t, n] = await Promise.all([Le(e), ze(e).catch((e) => (this._syncError = `Could not check sync with Data Points: ${Dt(e)}`, null))]);
+		this._watched = t, this._sync = n, n && (this._syncError = "");
 	}
 	async _set(e, t) {
 		this.hass && (this._watched = await Re(this.hass, e, t));
@@ -1216,9 +1217,9 @@ var Et = class extends R {
 		if (this.hass) {
 			this._busy = !0;
 			try {
-				this._sync = await Be(this.hass);
+				this._sync = await Be(this.hass), this._syncError = "";
 			} catch (e) {
-				this._message = e?.message ?? String(e);
+				this._syncError = `Could not sync with Data Points: ${Dt(e)}`;
 			} finally {
 				this._busy = !1;
 			}
@@ -1231,13 +1232,13 @@ var Et = class extends R {
 	}
 	_syncLine() {
 		let e = this._sync;
-		if (!e?.installed) return j;
-		let t = e.last_checked ? ` · last checked ${Dt(e.last_checked)}` : "";
+		if (!e?.installed && !this._syncError) return j;
+		let t = e?.last_checked ? ` · last checked ${Ot(e.last_checked)}` : "";
 		return O`<section class="datapoints">
       <h3>Data Points</h3>
       <p class="sync-status" role="status">
-        ${e.state === "paused" ? "Sync with Data Points paused: Data Points isn't loaded" : e.state === "limited" ? `New notes sync with Data Points; edits and deletes can't (see the log) · ${e.notes} notes${t}` : `In sync with Data Points · ${e.notes} notes${t}`}
-        ${e.state === "paused" ? j : O`<button
+        ${this._syncError ? this._syncError : e?.state === "paused" ? "Sync with Data Points paused: Data Points isn't loaded" : e?.state === "limited" ? `New notes sync with Data Points; edits and deletes can't (see the log) · ${e.notes} notes${t}` : `In sync with Data Points · ${e?.notes ?? 0} notes${t}`}
+        ${e?.state === "paused" && !this._syncError ? j : O`<button
               class="quiet sync-now"
               ?disabled=${this._busy}
               @click=${() => this.syncNow()}
@@ -1245,7 +1246,7 @@ var Et = class extends R {
               Sync now
             </button>`}
       </p>
-      ${e.last_error ? O`<p class="muted">Last problem: ${e.last_error}</p>` : j}
+      ${e?.last_error ? O`<p class="muted">Last problem: ${e.last_error}</p>` : j}
     </section>`;
 	}
 	render() {
@@ -1277,7 +1278,7 @@ var Et = class extends R {
                         />
                       </td>
                       <td>
-                        ${Ot(e, n.entity_id) ? O`<input
+                        ${kt(e, n.entity_id) ? O`<input
                                 type="number"
                                 min="0"
                                 step="10"
@@ -1328,23 +1329,26 @@ var Et = class extends R {
 	}
 };
 function Dt(e) {
+	return e?.message ?? String(e);
+}
+function Ot(e) {
 	let t = Math.round((Date.now() - e) / 6e4);
 	if (t < 1) return "just now";
 	if (t < 60) return `${t} min ago`;
 	let n = Math.round(t / 60);
 	return n < 24 ? `${n} h ago` : `${Math.round(n / 24)} d ago`;
 }
-function Ot(e, t) {
+function kt(e, t) {
 	let n = e.states[t]?.attributes ?? {}, r = String(n.unit_of_measurement ?? "").toLowerCase();
 	return n.device_class === "power" || r === "w" || r === "kw";
 }
 customElements.get("annotations-settings") || customElements.define("annotations-settings", Et);
 // src/components/annotations-library.ts
-var kt = {
+var At = {
 	gas: "Gas",
 	water: "Water",
 	electricity: "Electricity"
-}, At = class extends R {
+}, jt = class extends R {
 	static {
 		this.properties = {
 			hass: { attribute: !1 },
@@ -1608,7 +1612,7 @@ var kt = {
             <div class="muted">
               Typical changes suggested as “maybe …” until you have your own.
             </div>
-            ${r.map((e) => O`<h3>${kt[e]}</h3>
+            ${r.map((e) => O`<h3>${At[e]}</h3>
                   <ul>
                     ${t.starters.filter((t) => t.family === e).map((e) => O`<li>
                             ${e.label} <span class="muted">${e.typical}</span>
@@ -1624,9 +1628,9 @@ var kt = {
     `;
 	}
 };
-customElements.get("annotations-library") || customElements.define("annotations-library", At);
+customElements.get("annotations-library") || customElements.define("annotations-library", jt);
 // src/components/annotation-chart.ts
-var Z = 72, jt = 36, Mt = 6.2, Nt = 12, Pt = 16, Ft = class extends R {
+var Z = 72, Mt = 36, Nt = 6.2, Pt = 12, Ft = 16, It = class extends R {
 	static {
 		this.properties = {
 			entityId: { attribute: "entity-id" },
@@ -1687,7 +1691,7 @@ var Z = 72, jt = 36, Mt = 6.2, Nt = 12, Pt = 16, Ft = class extends R {
       outline: none;
     }
     :host([lane]) svg {
-      height: ${jt}px;
+      height: ${Mt}px;
     }
     .band-label {
       font-size: 11px;
@@ -1812,7 +1816,7 @@ var Z = 72, jt = 36, Mt = 6.2, Nt = 12, Pt = 16, Ft = class extends R {
 		}));
 	}
 	_hitBox(e) {
-		let { x: t, w: n } = this._band(e.start_ms, e.end_ms), r = Math.max(Pt, n);
+		let { x: t, w: n } = this._band(e.start_ms, e.end_ms), r = Math.max(Ft, n);
 		return {
 			x: t - (r - n) / 2,
 			w: r
@@ -1855,7 +1859,7 @@ var Z = 72, jt = 36, Mt = 6.2, Nt = 12, Pt = 16, Ft = class extends R {
 		};
 	}
 	_labelSpan(e, t, n) {
-		let r = this._band(e, t), i = Math.max(0, r.x), a = Math.min(this._width, r.x + r.w) - i, o = n.length * Mt, s = i + Math.max(6, a), c = i + 3 + o > this._width && i > this._width / 2;
+		let r = this._band(e, t), i = Math.max(0, r.x), a = Math.min(this._width, r.x + r.w) - i, o = n.length * Nt, s = i + Math.max(6, a), c = i + 3 + o > this._width && i > this._width / 2;
 		return {
 			atEnd: c,
 			span: c ? [s - 3 - o, s - 3] : [i + 3, i + 3 + o],
@@ -1904,7 +1908,7 @@ var Z = 72, jt = 36, Mt = 6.2, Nt = 12, Pt = 16, Ft = class extends R {
 		});
 	}
 	render() {
-		let e = this._width, t = this.lane ? jt : Z;
+		let e = this._width, t = this.lane ? Mt : Z;
 		if (this.lane) return this._renderLane(e, t);
 		let n = St(this.points, this.range, e, Z), r = xt(this.points, this.range, Z), i = this._drag, a = this._labels();
 		return O`<svg
@@ -1943,11 +1947,11 @@ var Z = 72, jt = 36, Mt = 6.2, Nt = 12, Pt = 16, Ft = class extends R {
             <title>What was this? ${l ? `Looks like ${l.label}` : ""}</title>
           </rect>
           ${n < 0 ? j : k`<text class="change-label" x=${a}
-            text-anchor=${i ? "end" : "start"} y=${11 + Nt * n}>${t}</text>`}
+            text-anchor=${i ? "end" : "start"} y=${11 + Pt * n}>${t}</text>`}
         </g>`;
 		})}
       ${a.bands.map(({ a: e, line: t, atEnd: n, x: r }) => t < 0 ? j : k`<text class="band-label" x=${r} text-anchor=${n ? "end" : "start"}
-              y=${11 + Nt * t}>${e.label}</text>`)}
+              y=${11 + Pt * t}>${e.label}</text>`)}
       ${this.highlight ? (() => {
 			let { x: e, w: t } = this._band(this.highlight.start, this.highlight.end);
 			return k`<rect class="selection" x=${e} y="0" width=${t} height=${Z}></rect>`;
@@ -1978,7 +1982,7 @@ var Z = 72, jt = 36, Mt = 6.2, Nt = 12, Pt = 16, Ft = class extends R {
             @click=${(t) => this._edit(e, t)}
             @keydown=${(t) => Q(t, () => this._edit(e, t))}
             ><title>${e.label}</title></rect>
-          ${e.end === null ? k`<text class="band-label" x=${n + 6} y=${t / 2 + 4}>${e.label}</text>` : r > e.label.length * Mt + 6 ? k`<text class="band-label" x=${n + 4} y=${t / 2 + 4}>${e.label}</text>` : j}
+          ${e.end === null ? k`<text class="band-label" x=${n + 6} y=${t / 2 + 4}>${e.label}</text>` : r > e.label.length * Nt + 6 ? k`<text class="band-label" x=${n + 4} y=${t / 2 + 4}>${e.label}</text>` : j}
         </g>`;
 		})}
       ${this.highlight ? (() => {
@@ -1993,9 +1997,9 @@ var Z = 72, jt = 36, Mt = 6.2, Nt = 12, Pt = 16, Ft = class extends R {
 function Q(e, t) {
 	(e.key === "Enter" || e.key === " ") && (e.preventDefault(), t());
 }
-customElements.get("annotation-chart") || customElements.define("annotation-chart", Ft);
+customElements.get("annotation-chart") || customElements.define("annotation-chart", It);
 // src/components/annotation-editor.ts
-var It = class extends R {
+var Lt = class extends R {
 	static {
 		this.properties = {
 			hass: { attribute: !1 },
@@ -2336,9 +2340,9 @@ var It = class extends R {
     </form>`;
 	}
 };
-customElements.get("annotation-editor") || customElements.define("annotation-editor", It);
+customElements.get("annotation-editor") || customElements.define("annotation-editor", Lt);
 // src/components/annotations-timeline.ts
-var Lt = class extends R {
+var Rt = class extends R {
 	static {
 		this.properties = {
 			hass: { attribute: !1 },
@@ -2480,14 +2484,14 @@ var Lt = class extends R {
 	}
 	_loadRows() {
 		try {
-			let e = JSON.parse(window.localStorage.getItem(Bt) ?? "null");
+			let e = JSON.parse(window.localStorage.getItem(Vt) ?? "null");
 			if (!e) return;
 			this._added = e.added ?? [], this._removed = e.removed ?? [], this._order = e.order ?? [];
 		} catch {}
 	}
 	_saveRows() {
 		if (!this.entities) try {
-			window.localStorage.setItem(Bt, JSON.stringify({
+			window.localStorage.setItem(Vt, JSON.stringify({
 				added: this._added,
 				removed: this._removed,
 				order: this._order.slice(-50)
@@ -2557,7 +2561,7 @@ var Lt = class extends R {
 			return;
 		}
 		let r = this.rows(), i = Math.min(n, Date.now()), [a, o] = await Promise.all([Promise.all(r.map((n) => Ge(e, n, t, i).catch(() => []))), qe(e, r, t, i).catch(() => [])]);
-		this._changes = Vt(Object.fromEntries(r.map((e, t) => [e, a[t]])), o);
+		this._changes = Ht(Object.fromEntries(r.map((e, t) => [e, a[t]])), o);
 	}
 	_labelsFor(e) {
 		if (!e) return this._labels;
@@ -2658,7 +2662,7 @@ var Lt = class extends R {
 	_addEntity(e) {
 		let t = e.trim();
 		if (!t || !this.hass) return;
-		let n = Rt(this.hass, t);
+		let n = zt(this.hass, t);
 		n ? (this._addError = "", this._removed = this._removed.filter((e) => e !== n), this._added.includes(n) || (this._added = [...this._added, n]), this._adding = !1, this._saveRows()) : this._addError = `No sensor called “${t}”. Pick one from the list.`;
 	}
 	_removeEntity(e) {
@@ -2859,15 +2863,15 @@ var Lt = class extends R {
           </div>`}`;
 	}
 };
-function Rt(e, t) {
+function zt(e, t) {
 	if (e.states[t]) return t;
 	let n = t.toLowerCase(), r = Qe(e), i = r.filter((t) => U(e, t).toLowerCase() === n);
 	if (i.length === 1) return i[0];
 	let a = r.filter((t) => t.toLowerCase().includes(n) || U(e, t).toLowerCase().includes(n));
 	return a.length === 1 ? a[0] : null;
 }
-var zt = 6, Bt = "annotations.timeline.rows";
-function Vt(e, t) {
+var Bt = 6, Vt = "annotations.timeline.rows";
+function Ht(e, t) {
 	let n = {};
 	for (let [t, r] of Object.entries(e)) n[t] = [...r];
 	return t.forEach((e, t) => {
@@ -2882,7 +2886,7 @@ function Vt(e, t) {
 				amount: r.amount ?? void 0,
 				suggestions: e.suggestions,
 				group: {
-					index: t % zt,
+					index: t % Bt,
 					parts: e.parts,
 					start_ms: e.start_ms,
 					end_ms: e.end_ms
@@ -2891,9 +2895,9 @@ function Vt(e, t) {
 		}
 	}), n;
 }
-customElements.get("annotations-timeline") || customElements.define("annotations-timeline", Lt);
+customElements.get("annotations-timeline") || customElements.define("annotations-timeline", Rt);
 // src/panel.ts
-var Ht = class extends R {
+var Ut = class extends R {
 	static {
 		this.properties = {
 			hass: { attribute: !1 },
@@ -3036,9 +3040,9 @@ var Ht = class extends R {
       </main>`;
 	}
 };
-customElements.get("annotations-panel") || customElements.define("annotations-panel", Ht);
+customElements.get("annotations-panel") || customElements.define("annotations-panel", Ut);
 // src/card.ts
-var Ut = class extends R {
+var Wt = class extends R {
 	static {
 		this.properties = {
 			hass: { attribute: !1 },
@@ -3081,7 +3085,7 @@ var Ut = class extends R {
     </ha-card>`;
 	}
 };
-customElements.get("annotations-card") || customElements.define("annotations-card", Ut);
+customElements.get("annotations-card") || customElements.define("annotations-card", Wt);
 var $ = window;
 $.customCards = $.customCards ?? [], $.customCards.some((e) => e.type === "annotations-card") || $.customCards.push({
 	type: "annotations-card",

@@ -18,6 +18,7 @@ export class AnnotationsSettings extends LitElement {
     _watched: { state: true },
     _sync: { state: true },
     _message: { state: true },
+    _syncError: { state: true },
     _busy: { state: true },
   };
 
@@ -25,6 +26,8 @@ export class AnnotationsSettings extends LitElement {
   declare _watched: Watched[] | null;
   declare _sync: DatapointsStatus | null;
   declare _message: string;
+  /** Why Data Points' sync status or Sync now failed, if it did. */
+  declare _syncError: string;
   declare _busy: boolean;
   private _started = false;
 
@@ -33,6 +36,7 @@ export class AnnotationsSettings extends LitElement {
     this._watched = null;
     this._sync = null;
     this._message = "";
+    this._syncError = "";
     this._busy = false;
   }
 
@@ -74,10 +78,14 @@ export class AnnotationsSettings extends LitElement {
     const hass = this.hass;
     const [watched, sync] = await Promise.all([
       fetchWatched(hass),
-      datapointsStatus(hass).catch(() => null),
+      datapointsStatus(hass).catch((err: unknown) => {
+        this._syncError = `Could not check sync with Data Points: ${errorText(err)}`;
+        return null;
+      }),
     ]);
     this._watched = watched;
     this._sync = sync;
+    if (sync) this._syncError = "";
   }
 
   private async _set(
@@ -97,8 +105,9 @@ export class AnnotationsSettings extends LitElement {
     this._busy = true;
     try {
       this._sync = await syncDatapoints(this.hass);
+      this._syncError = "";
     } catch (err) {
-      this._message = (err as { message?: string })?.message ?? String(err);
+      this._syncError = `Could not sync with Data Points: ${errorText(err)}`;
     } finally {
       this._busy = false;
     }
@@ -123,21 +132,23 @@ export class AnnotationsSettings extends LitElement {
 
   private _syncLine() {
     const sync = this._sync;
-    if (!sync?.installed) return nothing;
-    const when = sync.last_checked
+    // An error is shown, not taken to mean Data Points isn't installed.
+    if (!sync?.installed && !this._syncError) return nothing;
+    const when = sync?.last_checked
       ? ` · last checked ${ago(sync.last_checked)}`
       : "";
-    const text =
-      sync.state === "paused"
+    const text = this._syncError
+      ? this._syncError
+      : sync?.state === "paused"
         ? "Sync with Data Points paused: Data Points isn't loaded"
-        : sync.state === "limited"
+        : sync?.state === "limited"
           ? `New notes sync with Data Points; edits and deletes can't (see the log) · ${sync.notes} notes${when}`
-          : `In sync with Data Points · ${sync.notes} notes${when}`;
+          : `In sync with Data Points · ${sync?.notes ?? 0} notes${when}`;
     return html`<section class="datapoints">
       <h3>Data Points</h3>
       <p class="sync-status" role="status">
         ${text}
-        ${sync.state === "paused"
+        ${sync?.state === "paused" && !this._syncError
           ? nothing
           : html`<button
               class="quiet sync-now"
@@ -147,7 +158,7 @@ export class AnnotationsSettings extends LitElement {
               Sync now
             </button>`}
       </p>
-      ${sync.last_error
+      ${sync?.last_error
         ? html`<p class="muted">Last problem: ${sync.last_error}</p>`
         : nothing}
     </section>`;
@@ -262,6 +273,10 @@ export class AnnotationsSettings extends LitElement {
         ${this._message ? html`<p role="status">${this._message}</p>` : nothing}
       </section>`;
   }
+}
+
+function errorText(err: unknown): string {
+  return (err as { message?: string })?.message ?? String(err);
 }
 
 /** "1 min ago", "just now". */

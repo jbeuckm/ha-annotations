@@ -26,6 +26,54 @@ describe("annotations-settings", () => {
     expect(el.shadowRoot!.textContent).not.toContain("Import");
   });
 
+  it("says so when it can't ask about Data Points, rather than hiding it", async () => {
+    let fail = true;
+    const { hass } = fakeHass({
+      "annotations/watched": () => ({ watched: [] }),
+      "annotations/datapoints_status": () => {
+        throw new Error("Connection lost");
+      },
+      "annotations/datapoints_sync": () => {
+        if (fail) throw new Error("Timed out");
+        return { status: { installed: true, state: "syncing", notes: 3 } };
+      },
+    });
+    const el = document.createElement(
+      "annotations-settings"
+    ) as AnnotationsSettings;
+    el.hass = hass;
+    document.body.appendChild(el);
+    await until(
+      () => !!el.shadowRoot?.querySelector(".sync-status"),
+      "status line"
+    );
+    expect(el.shadowRoot!.querySelector(".sync-status")!.textContent).toMatch(
+      /Could not check sync with Data Points: Connection lost/
+    );
+    el.shadowRoot!.querySelector<HTMLButtonElement>("button.sync-now")!.click();
+    await until(
+      () =>
+        !!el.shadowRoot
+          ?.querySelector(".sync-status")
+          ?.textContent?.includes("Timed out"),
+      "sync error"
+    );
+    // Shown with the sync status, not under the export.
+    expect(el.shadowRoot!.querySelector(".datapoints")!.textContent).toContain(
+      "Could not sync with Data Points: Timed out"
+    );
+    fail = false;
+    el.shadowRoot!.querySelector<HTMLButtonElement>("button.sync-now")!.click();
+    await until(
+      () =>
+        !!el.shadowRoot
+          ?.querySelector(".sync-status")
+          ?.textContent?.includes("In sync with Data Points · 3 notes"),
+      "synced"
+    );
+    expect(el.shadowRoot!.textContent).not.toContain("Timed out");
+  });
+
   it("says how sync with Data Points is going, and syncs now", async () => {
     const { hass, sendMessagePromise } = fakeHass({
       "annotations/watched": () => ({ watched: [] }),
