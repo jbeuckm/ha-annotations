@@ -174,6 +174,10 @@ def build_library(
     return {"known": known, "starters": starters_for(families)}
 
 
+# Your own known change is only suggested when it is at least this alike.
+MIN_CONFIDENCE = 0.05
+
+
 def suggest(
     change: dict[str, Any],
     entity_id: str,
@@ -197,6 +201,8 @@ def suggest(
         by_label[e["label"].lower()].append(e)
     out: list[dict[str, Any]] = []
     for item in rank_labels(change, usable, zone, limit=limit):
+        if item["confidence"] < MIN_CONFIDENCE:
+            continue  # nothing like it; a starter guess says more
         entries = by_label[item["label"].lower()]
         signature = summarize(entries, zone, unit, _power_unit(attributes))
         count = len(entries)
@@ -215,5 +221,6 @@ def suggest(
         if usable:
             guess = {**guess, "confidence": round(guess["confidence"] * 0.5, 2)}
         out.append({**guess, "examples": []})
-    out.sort(key=lambda s: -s["confidence"])
+    # Your own known changes rank first, as the starters are only a fallback.
+    out.sort(key=lambda s: (s["source"] != "yours", -s["confidence"]))
     return out[:limit]

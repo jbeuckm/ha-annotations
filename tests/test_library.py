@@ -85,6 +85,22 @@ class DescribeSuggest:
         assert out[0]["why"].startswith("like your shower ×6 (usually ")
         assert "mornings" in out[0]["why"]
 
+    def it_ranks_one_own_example_above_starters_at_another_time_of_day(self):
+        # One 7:12 am shower of 12 ft³; a 12 ft³ change at 12:32 pm.
+        shower = [example(1, "shower", at(10, 7, 12), 10, 12)]
+        change = {"start": at(10, 12, 32), "end": at(10, 12, 42), "amount": 12}
+        out = suggest(change, "sensor.gas", shower, GAS, UTC, set())
+        assert out[0]["label"] == "shower"
+        assert out[0]["source"] == "yours"
+        assert [s["source"] for s in out[1:]] == ["typical", "typical"]
+
+    def it_leaves_out_own_labels_that_are_nothing_alike(self):
+        shower = [example(1, "shower", at(10, 7, 12), 10, 12)]
+        serviced = [example(2, "furnace serviced", at(10, 13), 60, 0)]
+        change = {"start": at(10, 12, 32), "end": at(10, 12, 42), "amount": 12}
+        out = suggest(change, "sensor.gas", shower + serviced, GAS, UTC, set())
+        assert [s["label"] for s in out][:2] == ["shower", "furnace cycle"]
+
     def it_falls_back_to_starters_with_no_examples(self):
         change = {"start": at(9, 7, 10), "end": at(9, 7, 25), "amount": 18}
         out = suggest(change, "sensor.gas", [], GAS, UTC, set())
