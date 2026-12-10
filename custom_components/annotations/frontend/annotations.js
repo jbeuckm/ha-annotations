@@ -2349,9 +2349,13 @@ var Pt = class extends R {
       }
       .add {
         display: flex;
+        flex-wrap: wrap;
         gap: 6px;
         padding: 8px 16px;
         align-items: center;
+      }
+      .add button {
+        white-space: nowrap;
       }
       .add input {
         flex: 1;
