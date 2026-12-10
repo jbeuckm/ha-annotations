@@ -140,3 +140,53 @@ def propose_spans(
                     }
                 )
     return _rank(candidates, window, around_ms)[:limit]
+
+
+_POWER_UNITS = {"w", "kw"}
+
+
+def measure(
+    points: list[tuple[float, float | None]],
+    attributes: dict[str, Any],
+    start_ms: float,
+    end_ms: float | None,
+) -> float | None:
+    """The size of a change over [start, end], in the sensor's terms: the
+    amount used on a cumulative meter, the energy above baseline (value·hours)
+    on a power sensor, or how much the value moved on anything else. None for
+    a moment or when there is no history."""
+    if end_ms is None or end_ms <= start_ms:
+        return None
+    pts = [(t, v) for t, v in points if v is not None]
+    if not pts:
+        return None
+
+    def value_at(ms: float) -> float | None:
+        found = None
+        for t, v in pts:
+            if t > ms:
+                break
+            found = v
+        return found
+
+    before = value_at(start_ms)
+    after = value_at(end_ms)
+    if before is None:
+        inside = [v for t, v in pts if start_ms <= t <= end_ms]
+        if not inside:
+            return None
+        before = inside[0]
+    if after is None:
+        return None
+    if detect_mode(attributes) == "counter":
+        return round(max(0.0, after - before), 3)
+    unit = str(attributes.get("unit_of_measurement") or "").strip().lower()
+    if unit in _POWER_UNITS:
+        area = 0.0
+        times = [start_ms] + [t for t, _ in pts if start_ms < t < end_ms] + [end_ms]
+        for t0, t1 in zip(times, times[1:], strict=False):
+            v = value_at(t0)
+            if v is not None and v > before:
+                area += (v - before) * (t1 - t0) / 3_600_000
+        return round(area, 3)
+    return round(after - before, 3)

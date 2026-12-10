@@ -6,13 +6,14 @@ import {
   xOf,
   type Range,
 } from "../lib/timeline";
-import type { Annotation, HistoryPoint } from "../lib/types";
+import type { Annotation, HistoryPoint, UnlabeledChange } from "../lib/types";
 
 const HEIGHT = 72;
 
 /** One entity's history with its annotations as bands. Drag across it (mouse
- * or touch) to mark a span, tap for a moment, tap a band to edit it. Emits
- * `annotate` {entityId, start, end} and `edit-annotation` {annotation}. */
+ * or touch) to mark a span, tap for a moment, tap a band to edit it, tap a
+ * dashed unlabeled change to annotate it. Emits `annotate` {entityId, start,
+ * end, amount?} and `edit-annotation` {annotation}. */
 export class AnnotationChart extends LitElement {
   static properties = {
     entityId: { attribute: "entity-id" },
@@ -20,6 +21,7 @@ export class AnnotationChart extends LitElement {
     points: { attribute: false },
     annotations: { attribute: false },
     highlight: { attribute: false },
+    changes: { attribute: false },
     _drag: { state: true },
     _width: { state: true },
   };
@@ -29,6 +31,8 @@ export class AnnotationChart extends LitElement {
   declare points: HistoryPoint[];
   declare annotations: Annotation[];
   declare highlight: { start: number; end: number | null } | null;
+  /** Changes with no annotation yet, drawn dashed; tap one to annotate it. */
+  declare changes: UnlabeledChange[];
   declare _drag: { x0: number; x1: number } | null;
   declare _width: number;
 
@@ -41,6 +45,7 @@ export class AnnotationChart extends LitElement {
     this.points = [];
     this.annotations = [];
     this.highlight = null;
+    this.changes = [];
     this._drag = null;
     this._width = 600;
   }
@@ -67,6 +72,18 @@ export class AnnotationChart extends LitElement {
     }
     .band {
       cursor: pointer;
+    }
+    .change {
+      cursor: pointer;
+      fill: var(--warning-color, #ff9800);
+      fill-opacity: 0.08;
+      stroke: var(--warning-color, #ff9800);
+      stroke-dasharray: 4 3;
+    }
+    .change-label {
+      fill: var(--secondary-text-color, #666);
+      font-size: 11px;
+      pointer-events: none;
     }
     .selection {
       fill: var(--primary-color, #03a9f4);
@@ -103,7 +120,9 @@ export class AnnotationChart extends LitElement {
 
   private _down(ev: PointerEvent) {
     if (ev.button !== 0) return;
-    const band = (ev.target as Element).closest?.("[data-annotation]");
+    const band = (ev.target as Element).closest?.(
+      "[data-annotation], [data-change]"
+    );
     if (band) return;
     (ev.currentTarget as Element).setPointerCapture?.(ev.pointerId);
     const x = this._x(ev);
@@ -140,6 +159,22 @@ export class AnnotationChart extends LitElement {
     );
   }
 
+  private _annotateChange(change: UnlabeledChange, ev: Event) {
+    ev.stopPropagation();
+    this.dispatchEvent(
+      new CustomEvent("annotate", {
+        detail: {
+          entityId: this.entityId,
+          start: change.start_ms,
+          end: change.end_ms > change.start_ms ? change.end_ms : null,
+          amount: change.amount ?? change.change ?? null,
+        },
+        bubbles: true,
+        composed: true,
+      })
+    );
+  }
+
   private _band(start: number, end: number | null) {
     const x0 = xOf(start, this.range, this._width);
     const x1 = end === null ? x0 : xOf(end, this.range, this._width);
@@ -165,6 +200,21 @@ export class AnnotationChart extends LitElement {
         return svg`<rect class="band" data-annotation=${a.id} x=${x} y="0" width=${w} height=${HEIGHT}
           fill=${colorFor(a)} fill-opacity="0.22" stroke=${colorFor(a)} stroke-opacity="0.6"
           @click=${(ev: Event) => this._edit(a, ev)}><title>${a.label}</title></rect>`;
+      })}
+      ${this.changes.map((c) => {
+        const { x, w } = this._band(c.start_ms, c.end_ms);
+        const best = c.suggestions[0];
+        const text = best
+          ? `${best.source === "typical" ? "maybe " : ""}${best.label}?`
+          : "?";
+        return svg`<g data-change=${c.start_ms} @click=${(ev: Event) =>
+          this._annotateChange(c, ev)}>
+          <rect class="change" x=${x} y="1" width=${Math.max(6, w)} height=${HEIGHT - 2}>
+            <title>What was this? ${best ? `Looks like ${best.label}` : ""}</title>
+          </rect>
+          <text class="change-label" x=${x > this._width - 90 ? x + Math.max(6, w) - 3 : x + 3}
+            text-anchor=${x > this._width - 90 ? "end" : "start"} y="12">${text}</text>
+        </g>`;
       })}
       ${this.highlight
         ? (() => {

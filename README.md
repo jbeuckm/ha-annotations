@@ -44,6 +44,40 @@ The panel and card are the only parts that aren't built-in Home Assistant
 screens. Home Assistant has no supported way to draw bands on its own History
 or Energy charts, so Annotations doesn't patch them.
 
+## Library of known changes
+
+Every label you use on an entity becomes a known change. The panel's
+**Library** tab lists them per entity: how many times you've annotated
+each, what they typically look like ("12–14 ft³, 11–13 min, mornings") and
+when you last saw one.
+
+- **Rename** a known change, or **merge** it into another label. This
+  relabels its annotations on that entity.
+- **Don't suggest** stops a label being suggested for that entity. Its
+  annotations are kept.
+- **Show** opens the latest example on the timeline.
+
+New changes are compared with your known changes on the same entity (amount,
+length and time of day). The suggestion appears as "Looks like: shower
+(78%)":
+
+- in the editor when you drag across a change,
+- on the timeline, where changes with no annotation are dashed with their
+  best guess ("shower?"). Tap one to annotate it. Turn this off with **Show
+  unlabeled changes**.
+- in "What was that?" prompts and notifications,
+- and by voice.
+
+Before you have your own examples, a small **starter library** of typical
+gas, water and electricity changes makes the first guesses: furnace cycle,
+shower, washing machine, kettle, electric dryer, EV charging and so on.
+These are shown as "maybe kettle". Once an entity has known changes of its
+own, starter guesses rank below them. Suggestions only ever fill in a label
+when you pick one.
+
+Spans made without an amount (calendar, services, imports) are measured
+from history when the library is opened, so they count too.
+
 ## Voice and Assist
 
 With Home Assistant 2026.11 or newer and an LLM conversation agent that has
@@ -58,6 +92,9 @@ the Home Assistant API, you can talk to Annotations:
     "around 5:20", "this morning", "last night", "yesterday evening".
 - "What was that?" The assistant reads the latest detected change and its
   best guess, and saves your answer.
+- "What was that at 3 on the gas?" finds the change and offers its best
+  guess from the library.
+- "What do you know about my gas meter?" lists its known changes.
 - "What did I annotate today?", "change that to laundry", "delete that".
 
 ## "What was that?" prompts (optional)
@@ -134,6 +171,10 @@ restart.
   `end_ms`) returns candidate spans and saves nothing.
 - **Prompts:** `annotations/pending`, `annotations/answer` and
   `annotations/dismiss`.
+- **Library:** `annotations/library`, `annotations/suggest` (`entity_id`,
+  `start_ms`, `end_ms`, optional `amount`), `annotations/changes`
+  (unannotated changes in a window, with guesses), `annotations/rename_label`
+  and `annotations/forget`.
 - **Settings:** `annotations/watched` and `annotations/set_watched`, plus
   `annotations/import` (admin).
 

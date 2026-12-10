@@ -11,13 +11,19 @@ from homeassistant.components import websocket_api
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError
 
-from .const import DOMAIN, KEY_PROMPTER, MAX_LABEL, MAX_NOTE
+from .const import DEFAULT_MIN_STEPS, DOMAIN, KEY_PROMPTER, MAX_LABEL, MAX_NOTE
 from .manager import (
+    async_changes,
     async_create,
     async_delete,
+    async_fill_amounts,
     async_import,
+    async_library,
     async_list,
     async_propose,
+    async_rename_label,
+    async_set_forgotten,
+    async_suggest,
     async_update,
     get_store,
 )
@@ -38,6 +44,11 @@ def async_register(hass: HomeAssistant) -> None:
         ws_dismiss,
         ws_watched,
         ws_set_watched,
+        ws_library,
+        ws_suggest,
+        ws_changes,
+        ws_rename_label,
+        ws_forget,
     ):
         websocket_api.async_register_command(hass, command)
 
@@ -274,3 +285,114 @@ async def _set_watched(hass: HomeAssistant, msg: dict) -> list[dict]:
 @websocket_api.async_response
 async def ws_set_watched(hass: HomeAssistant, connection, msg: dict[str, Any]) -> None:
     await _run(connection, msg, _set_watched(hass, msg), "watched")
+
+
+# ── library of known changes ─────────────────────────────────────────────
+
+
+async def _library(hass: HomeAssistant) -> dict[str, Any]:
+    # Learn from annotations made without an amount (imports, calendar).
+    await async_fill_amounts(hass)
+    return await async_library(hass)
+
+
+@websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/library"})
+@websocket_api.async_response
+async def ws_library(hass: HomeAssistant, connection, msg: dict[str, Any]) -> None:
+    """Known changes per entity and label, and the starter library."""
+    await _run(connection, msg, _library(hass), "library")
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{DOMAIN}/suggest",
+        vol.Required("entity_id"): str,
+        vol.Required("start_ms"): int,
+        vol.Optional("end_ms"): vol.Any(None, int),
+        vol.Optional("amount"): vol.Any(None, vol.Coerce(float)),
+    }
+)
+@websocket_api.async_response
+async def ws_suggest(hass: HomeAssistant, connection, msg: dict[str, Any]) -> None:
+    """What a change most looks like. Saves nothing."""
+    await _run(
+        connection,
+        msg,
+        async_suggest(
+            hass,
+            msg["entity_id"],
+            msg["start_ms"],
+            msg.get("end_ms"),
+            msg.get("amount"),
+        ),
+        "suggestions",
+    )
+
+
+async def _min_steps(hass: HomeAssistant, entity_id: str) -> float:
+    prompter = hass.data.get(DOMAIN, {}).get(KEY_PROMPTER)
+    default = prompter.min_steps if prompter else DEFAULT_MIN_STEPS
+    watched = await hass.async_add_executor_job(get_store(hass).watched)
+    for row in watched:
+        if row["entity_id"] == entity_id and row.get("min_steps"):
+            return float(row["min_steps"])
+    return float(default)
+
+
+async def _changes(hass: HomeAssistant, msg: dict) -> list[dict]:
+    steps = await _min_steps(hass, msg["entity_id"])
+    return await async_changes(
+        hass, msg["entity_id"], msg["start_ms"], msg["end_ms"], steps
+    )
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{DOMAIN}/changes",
+        vol.Required("entity_id"): str,
+        vol.Required("start_ms"): int,
+        vol.Required("end_ms"): int,
+    }
+)
+@websocket_api.async_response
+async def ws_changes(hass: HomeAssistant, connection, msg: dict[str, Any]) -> None:
+    """Unannotated changes in a window, with what each looks like."""
+    await _run(connection, msg, _changes(hass, msg), "changes")
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{DOMAIN}/rename_label",
+        vol.Required("label"): vol.All(str, vol.Length(min=1, max=MAX_LABEL)),
+        vol.Required("new_label"): vol.All(str, vol.Length(min=1, max=MAX_LABEL)),
+        vol.Optional("entity_id"): vol.Any(None, str),
+    }
+)
+@websocket_api.async_response
+async def ws_rename_label(hass: HomeAssistant, connection, msg: dict[str, Any]) -> None:
+    """Rename a known change, or merge it into another label."""
+    await _run(
+        connection,
+        msg,
+        async_rename_label(hass, msg["label"], msg["new_label"], msg.get("entity_id")),
+        "renamed",
+    )
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{DOMAIN}/forget",
+        vol.Required("entity_id"): str,
+        vol.Required("label"): vol.All(str, vol.Length(min=1, max=MAX_LABEL)),
+        vol.Optional("forgotten", default=True): bool,
+    }
+)
+@websocket_api.async_response
+async def ws_forget(hass: HomeAssistant, connection, msg: dict[str, Any]) -> None:
+    """Stop (or resume) suggesting a label on an entity. Keeps annotations."""
+    await _run(
+        connection,
+        msg,
+        async_set_forgotten(hass, msg["entity_id"], msg["label"], msg["forgotten"]),
+        None,
+    )

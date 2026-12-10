@@ -140,8 +140,14 @@ export class AnnotationsPrompts extends LitElement {
         ? html`<div class="guess muted">
             Looks like:
             ${item.suggestions
-              .map((s) => `${s.label} (${Math.round(s.confidence * 100)}%)`)
+              .map(
+                (s) =>
+                  `${s.source === "typical" ? "maybe " : ""}${s.label} (${Math.round(
+                    s.confidence * 100
+                  )}%)`
+              )
               .join(", ")}
+            ${best.why ? html`<div class="why">${best.why}</div>` : nothing}
           </div>`
         : nothing}
       <div class="chips">

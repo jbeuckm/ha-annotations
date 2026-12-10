@@ -1,6 +1,7 @@
 import { LitElement, css, html, nothing, svg } from "lit";
 import {
   CHANGED_EVENT,
+  fetchChanges,
   fetchHistory,
   fetchLabels,
   listAnnotations,
@@ -28,6 +29,7 @@ import type {
   AnnotationDraft,
   HassLike,
   HistoryPoint,
+  UnlabeledChange,
 } from "../lib/types";
 import "./annotation-chart";
 import "./annotation-editor";
@@ -50,6 +52,8 @@ export class AnnotationsTimeline extends LitElement {
     _labels: { state: true },
     _adding: { state: true },
     _loading: { state: true },
+    _changes: { state: true },
+    _showChanges: { state: true },
   };
 
   declare hass?: HassLike;
@@ -64,6 +68,8 @@ export class AnnotationsTimeline extends LitElement {
   declare _labels: string[];
   declare _adding: boolean;
   declare _loading: boolean;
+  declare _changes: Record<string, UnlabeledChange[]>;
+  declare _showChanges: boolean;
 
   private _loadedKey = "";
   private _unsubscribe?: () => void;
@@ -82,6 +88,8 @@ export class AnnotationsTimeline extends LitElement {
     this._labels = [];
     this._adding = false;
     this._loading = false;
+    this._changes = {};
+    this._showChanges = true;
   }
 
   static styles = [
@@ -235,6 +243,24 @@ export class AnnotationsTimeline extends LitElement {
     } finally {
       this._loading = false;
     }
+    void this._loadChanges();
+  }
+
+  /** Unlabeled changes on each row, for periods up to a week. */
+  private async _loadChanges(): Promise<void> {
+    const hass = this.hass;
+    const { from, to } = this.range;
+    if (!hass || !this._showChanges || to - from > 8 * 24 * HOUR) {
+      this._changes = {};
+      return;
+    }
+    const rows = this.rows();
+    const found = await Promise.all(
+      rows.map((id) =>
+        fetchChanges(hass, id, from, Math.min(to, Date.now())).catch(() => [])
+      )
+    );
+    this._changes = Object.fromEntries(rows.map((id, i) => [id, found[i]]));
   }
 
   setRange(range: Range): void {
@@ -246,17 +272,24 @@ export class AnnotationsTimeline extends LitElement {
   }
 
   private _onAnnotate(ev: CustomEvent) {
-    const { entityId, start, end } = ev.detail as {
+    const {
+      entityId,
+      start,
+      end,
+      amount: given,
+    } = ev.detail as {
       entityId: string;
       start: number;
       end: number | null;
+      amount?: number | null;
     };
     const hass = this.hass;
     const points = this._history[entityId] ?? [];
     const amount =
-      hass && end !== null && isCumulative(hass, entityId)
+      given ??
+      (hass && end !== null && isCumulative(hass, entityId)
         ? amountOver(points, start, end)
-        : null;
+        : null);
     this._draft = {
       start,
       end,
@@ -448,6 +481,7 @@ export class AnnotationsTimeline extends LitElement {
                   this._draft.entity_ids.includes(id)
                     ? { start: this._draft.start, end: this._draft.end }
                     : null}
+                  .changes=${this._showChanges ? (this._changes[id] ?? []) : []}
                   @annotate=${this._onAnnotate}
                   @edit-annotation=${this._onEdit}
                 ></annotation-chart>
@@ -484,8 +518,20 @@ export class AnnotationsTimeline extends LitElement {
               : html`<button @click=${() => (this._adding = true)}>
                   + Add entity
                 </button>`}
+            <label class="muted toggle">
+              <input
+                type="checkbox"
+                .checked=${this._showChanges}
+                @change=${(e: Event) => {
+                  this._showChanges = (e.target as HTMLInputElement).checked;
+                  void this._loadChanges();
+                }}
+              />
+              Show unlabeled changes
+            </label>
             <span class="muted"
-              >Drag across a chart to annotate a span; tap for a moment.</span
+              >Drag across a chart to annotate a span; tap for a moment; tap a
+              dashed change to say what it was.</span
             >
           </div>`}`;
   }

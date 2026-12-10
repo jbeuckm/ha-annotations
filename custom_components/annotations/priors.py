@@ -1,0 +1,152 @@
+"""A starter library: typical household changes, so Annotations can guess
+what a change was before you have annotated any of your own.
+
+Ranges are deliberately wide. Gas and water are compared on the amount used
+and how long it took; electricity (power or energy sensors) on the average
+draw above baseline and how long it lasted. Pure, no Home Assistant imports.
+"""
+
+from __future__ import annotations
+
+import math
+from typing import Any
+
+# Unit → (family, factor to the family's canonical unit).
+# Canonical: gas ft³, water gal, electricity Wh above baseline.
+_UNITS: dict[str, tuple[str, float]] = {
+    "ft³": ("volume", 1.0),
+    "ft3": ("volume", 1.0),
+    "ccf": ("volume", 100.0),
+    "m³": ("volume_m3", 1.0),
+    "m3": ("volume_m3", 1.0),
+    "gal": ("water", 1.0),
+    "l": ("water", 0.264172),
+    "kwh": ("electricity", 1000.0),
+    "wh": ("electricity", 1.0),
+    # Level power sensors: the bump finder's amount is value·hours.
+    "w": ("electricity", 1.0),
+    "kw": ("electricity", 1000.0),
+}
+_FT3_PER_M3 = 35.3147
+_GAL_PER_FT3 = 7.48052
+_GAL_PER_M3 = 264.172
+
+# (label, low, high, min minutes, max minutes). For electricity low/high are
+# the average draw in kW above baseline; for gas ft³; for water gallons.
+STARTERS: dict[str, list[tuple[str, float, float, float, float]]] = {
+    "gas": [
+        ("furnace cycle", 3, 15, 5, 25),
+        ("shower (water heater)", 8, 30, 15, 60),
+        ("gas dryer", 5, 15, 30, 75),
+        ("cooking", 1, 4, 10, 60),
+    ],
+    "water": [
+        ("toilet flush", 0.8, 2.5, 0.5, 4),
+        ("shower", 10, 30, 5, 20),
+        ("bath", 25, 55, 8, 25),
+        ("washing machine", 12, 40, 30, 70),
+        ("dishwasher", 3, 7, 60, 160),
+        ("irrigation", 40, 600, 15, 120),
+    ],
+    "electricity": [
+        ("kettle", 1.2, 3.0, 1, 6),
+        ("microwave", 0.8, 1.6, 0.5, 12),
+        ("oven", 1.5, 4.0, 20, 120),
+        ("electric dryer", 3.5, 6.0, 35, 80),
+        ("air conditioner", 1.5, 5.0, 8, 45),
+        ("EV charging", 3.0, 11.5, 45, 600),
+    ],
+}
+
+PRIOR_CAP = 0.6  # Starter guesses never outrank a confident guess of your own.
+_MIN_SCORE = 0.15
+
+
+def family(attributes: dict[str, Any]) -> tuple[str, float] | None:
+    """(family, factor to canonical) for a sensor, or None if no starter
+    library applies. Volumes are gas unless the device class says water."""
+    unit = str(attributes.get("unit_of_measurement") or "").strip().lower()
+    device_class = str(attributes.get("device_class") or "").lower()
+    found = _UNITS.get(unit)
+    if found is None:
+        return None
+    name, factor = found
+    if name == "volume_m3":
+        if device_class == "water":
+            return "water", _GAL_PER_M3
+        return "gas", _FT3_PER_M3
+    if name == "volume":
+        if device_class == "water":
+            return "water", _GAL_PER_FT3 * factor
+        return "gas", factor
+    if name == "water" and device_class == "gas":
+        return None
+    return name, factor
+
+
+def _away(value: float, low: float, high: float) -> float:
+    """How far outside [low, high], in doublings; 0 inside."""
+    if value <= 0:
+        return 3.0
+    if value < low:
+        return math.log2(low / value)
+    if value > high:
+        return math.log2(value / high)
+    return 0.0
+
+
+def _fmt(value: float) -> str:
+    return f"{value:g}" if value >= 10 or value == int(value) else f"{value:.1f}"
+
+
+def describe_starter(fam: str, low: float, high: float, lo_m: float, hi_m: float):
+    unit = {"gas": "ft³", "water": "gal", "electricity": "kW"}[fam]
+    return f"{_fmt(low)}–{_fmt(high)} {unit}, {_fmt(lo_m)}–{_fmt(hi_m)} min"
+
+
+def starter_guesses(
+    change: dict[str, Any], attributes: dict[str, Any]
+) -> list[dict[str, Any]]:
+    """Starter labels this change fits, best first, as
+    {label, confidence, source: "typical", why}."""
+    fam = family(attributes)
+    amount = change.get("amount")
+    if fam is None or amount is None:
+        return []
+    name, factor = fam
+    end = change.get("end") if change.get("end") is not None else change["start"]
+    minutes = max(0.5, (end - change["start"]) / 60_000)
+    value = abs(float(amount)) * factor
+    if name == "electricity":
+        value = value / 1000 / (minutes / 60)  # Wh over the span → kW
+    out = []
+    for label, low, high, lo_m, hi_m in STARTERS[name]:
+        d = math.hypot(_away(value, low, high), _away(minutes, lo_m, hi_m))
+        score = PRIOR_CAP * math.exp(-(d**2) / 2)
+        if score >= _MIN_SCORE:
+            out.append(
+                {
+                    "label": label,
+                    "confidence": round(score, 2),
+                    "source": "typical",
+                    "why": "a typical "
+                    + label
+                    + " is "
+                    + describe_starter(name, low, high, lo_m, hi_m),
+                }
+            )
+    out.sort(key=lambda s: -s["confidence"])
+    return out
+
+
+def starters_for(families: set[str]) -> list[dict[str, Any]]:
+    return [
+        {
+            "family": fam,
+            "label": label,
+            "typical": describe_starter(fam, low, high, lo_m, hi_m),
+        }
+        for fam in ("gas", "water", "electricity")
+        if fam in families
+        for label, low, high, lo_m, hi_m in STARTERS[fam]
+    ]
