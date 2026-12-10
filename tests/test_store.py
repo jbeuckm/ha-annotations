@@ -162,6 +162,16 @@ class DescribePending:
         added = store.add_pending("sensor.power", [dryer, kettle], 1, rivals)
         assert [a["start"] for a in added] == [20 * MIN]
 
+    def it_asks_about_a_dryer_after_the_kettle_on_top_of_it(self, store):
+        # The kettle settled first and was asked about; the dryer under it
+        # settles later and is a different change.
+        dryer = {"start_ms": 0, "end_ms": 50 * MIN, "kind": "on_off", "step": 5000}
+        kettle = {"start_ms": 20 * MIN, "end_ms": 23 * MIN, "kind": "on_off"}
+        rivals = {"sensor.power": [dryer, kettle]}
+        store.add_pending("sensor.power", [kettle], 1, {"sensor.power": [kettle]})
+        added = store.add_pending("sensor.power", [dryer, kettle], 2, rivals)
+        assert [a["start"] for a in added] == [0]
+
     def it_closes_prompts_an_annotation_answers(self, store):
         shower = {"start_ms": 0, "end_ms": 12 * MIN, "kind": "usage", "amount": 12}
         dryer = {"start_ms": 60 * MIN, "end_ms": 110 * MIN, "kind": "on_off"}

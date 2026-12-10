@@ -521,9 +521,16 @@ class AnnotationStore:
                     ]
                     if rivals is None:
                         spans += annotated
-                    elif covered(part, annotated, rivals.get(part["entity_id"], [])):
+                    elif covered(
+                        part, annotated + spans, rivals.get(part["entity_id"], [])
+                    ):
+                        # A prompt, like an annotation, covers only the
+                        # change it fits best: asking about the kettle on
+                        # top of the dryer doesn't answer the dryer.
                         known = True
                         break
+                    else:
+                        continue
                     if already_known(part, spans):
                         known = True
                         break
