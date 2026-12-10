@@ -255,6 +255,11 @@ describe("annotations-timeline", () => {
     );
     expect(anchors[0]).toBe("start");
     expect(anchors.at(-1)).toBe("end");
+    // On a phone, fewer times so they don't run together.
+    el["_laneWidth"] = 358;
+    el.requestUpdate();
+    await el.updateComplete;
+    expect(lane.querySelectorAll("text.axis").length).toBe(4);
   });
 
   it("uses fixed entities on a card", async () => {

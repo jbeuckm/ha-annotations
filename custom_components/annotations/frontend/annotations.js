@@ -1624,7 +1624,7 @@ var Et = {
 };
 customElements.get("annotations-library") || customElements.define("annotations-library", Dt);
 // src/components/annotation-chart.ts
-var Q = 72, Ot = 5.6, kt = 12, At = 16, jt = class extends R {
+var Q = 72, Ot = 6.2, kt = 12, At = 16, jt = class extends R {
 	static {
 		this.properties = {
 			entityId: { attribute: "entity-id" },
@@ -2549,15 +2549,15 @@ var Pt = class extends R {
 				a: e,
 				track: n
 			};
-		});
+		}), a = Math.max(2, Math.min(6, Math.floor(e / 110)));
 		return O`<svg
       class="lane"
       viewBox="0 0 ${e} 40"
       role="group"
       aria-label="All annotations in this period"
     >
-      ${Array.from({ length: 7 }, (n, r) => {
-			let i = t.from + (t.to - t.from) * r / 6, a = e * r / 6, o = new Date(i).toLocaleString(this.hass?.locale?.language, {
+      ${Array.from({ length: a + 1 }, (n, r) => {
+			let i = t.from + (t.to - t.from) * r / a, o = e * r / a, s = new Date(i).toLocaleString(this.hass?.locale?.language, {
 				hour: "2-digit",
 				minute: "2-digit",
 				...t.to - t.from > 1296e5 ? {
@@ -2565,7 +2565,7 @@ var Pt = class extends R {
 					month: "short"
 				} : {}
 			});
-			return k`<text class="axis" x=${a} y="39" text-anchor=${r === 0 ? "start" : r === 6 ? "end" : "middle"}>${o}</text>`;
+			return k`<text class="axis" x=${o} y="39" text-anchor=${r === 0 ? "start" : r === a ? "end" : "middle"}>${s}</text>`;
 		})}
       ${i.map(({ a: n, track: r }) => {
 			let i = Math.max(0, Y(n.start, t, e)), a = Math.min(e, Y(n.end ?? n.start, t, e)), o = Math.max(3, a - i), s = 2 + r * 10;
@@ -2576,7 +2576,7 @@ var Pt = class extends R {
 				(e.key === "Enter" || e.key === " ") && (e.preventDefault(), this.edit(n));
 			}}>
           <rect x=${i} y=${s} width=${o} height="9" rx="2" fill=${X(n)} fill-opacity="0.8"><title>${n.label}</title></rect>
-          ${o > n.label.length * 5.6 + 6 ? k`<text x=${i + 3} y=${s + 8}>${n.label}</text>` : j}
+          ${o > n.label.length * 6.2 + 6 ? k`<text x=${i + 3} y=${s + 8}>${n.label}</text>` : j}
         </g>`;
 		})}
     </svg>`;

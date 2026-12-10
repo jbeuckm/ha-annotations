@@ -556,7 +556,8 @@ export class AnnotationsTimeline extends LitElement {
       trackEnds[track] = Math.max(trackEnds[track] ?? 0, end);
       return { a, track };
     });
-    const ticks = 6;
+    // About one time per 110 px, so they don't run together on a phone.
+    const ticks = Math.max(2, Math.min(6, Math.floor(width / 110)));
     return html`<svg
       class="lane"
       viewBox="0 0 ${width} 40"
@@ -591,7 +592,7 @@ export class AnnotationsTimeline extends LitElement {
             }
           }}>
           <rect x=${x0} y=${y} width=${w} height="9" rx="2" fill=${colorFor(a)} fill-opacity="0.8"><title>${a.label}</title></rect>
-          ${w > a.label.length * 5.6 + 6 ? svg`<text x=${x0 + 3} y=${y + 8}>${a.label}</text>` : nothing}
+          ${w > a.label.length * 6.2 + 6 ? svg`<text x=${x0 + 3} y=${y + 8}>${a.label}</text>` : nothing}
         </g>`;
       })}
     </svg>`;

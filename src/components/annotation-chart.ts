@@ -13,7 +13,7 @@ import type { Annotation, HistoryPoint, UnlabeledChange } from "../lib/types";
 
 const HEIGHT = 72;
 /** Change labels: about this wide per character, this far apart per line. */
-const CHAR = 5.6;
+const CHAR = 6.2;
 const LINE = 12;
 /** Narrow changes can still be tapped across at least this many px. */
 const HIT = 16;
