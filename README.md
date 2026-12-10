@@ -231,26 +231,34 @@ have no entities are left out.
 
 From an end-to-end run in a test Home Assistant with demo sensors.
 
-|                                                                                                                    |                                                                                                                         |
-| ------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------- |
-| ![](docs/screenshots/01-panel-timeline-empty.png) The panel opens on the last 24 hours.                            | ![](docs/screenshots/02-gas-drag.png) Dragging across the morning shower on the gas meter.                              |
-| ![](docs/screenshots/03-gas-snapped.png) **Snap to change** narrows it to 12 ft³, 07:12–07:22, with guesses.       | ![](docs/screenshots/04-gas-shower-saved.png) Saved as "shower", tagged "hot water".                                    |
-| ![](docs/screenshots/06-temperature-moment-editor.png) Tapping the temperature drop to note a moment.              | ![](docs/screenshots/07-temperature-window-open-saved.png) "window open", and the other drops and rises still to label. |
-| ![](docs/screenshots/08-assist-read-back.png) Assist: "the power spike at 3 was the dryer" is read back.           | ![](docs/screenshots/09-assist-saved.png) Saved after "yes".                                                            |
-| ![](docs/screenshots/10-power-stacked-slabs.png) The dryer and a kettle during it, each its own dashed slab.       | ![](docs/screenshots/11-kettle-looks-like.png) Tapping the kettle slab: "Looks like: maybe kettle".                     |
-| ![](docs/screenshots/12-kettle-saved.png) Saved as "kettle".                                                       | ![](docs/screenshots/13-calendar-add-event.png) Adding an annotation in the Calendar panel.                             |
-| ![](docs/screenshots/14-calendar-annotations-week.png) `calendar.annotations` in the Calendar panel.               | ![](docs/screenshots/15-logbook-annotations.png) Logbook entries in Activity.                                           |
-| ![](docs/screenshots/16-more-info-annotation-event.png) `event.annotation` and its activity.                       | ![](docs/screenshots/17-panel-list.png) The **List** tab.                                                               |
-| ![](docs/screenshots/18-panel-library.png) The **Library** of known changes.                                       | ![](docs/screenshots/19-panel-settings.png) The **Settings** tab.                                                       |
-| ![](docs/screenshots/20-what-was-that-looks-like-shower.png) A second shower is asked about: "Looks like: shower". | ![](docs/screenshots/21-what-was-that-answered.png) Answered with the "shower" chip.                                    |
-| ![](docs/screenshots/22-todo-what-was-that.png) The same prompts in the To-do panel.                               | ![](docs/screenshots/23-todo-rename-to-shower.png) Renaming one to "shower"…                                            |
-| ![](docs/screenshots/24-todo-answered.png) …takes it off the list…                                                 | ![](docs/screenshots/25-list-after-todo-answer.png) …and saves the annotation.                                          |
-| ![](docs/screenshots/26-history-event-annotation.png) `event.annotation` in History with the sensors.              | ![](docs/screenshots/27-dashboard-button.png) A button card calling `annotations.annotate_change`.                      |
-| ![](docs/screenshots/28-dashboard-button-tapped.png) After a tap, the card shows the new band.                     | ![](docs/screenshots/29-panel-band-from-button.png) The same shower in the panel.                                       |
+|                                                                                                                            |                                                                                                                         |
+| -------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
+| ![](docs/screenshots/01-panel-timeline-empty.png) The panel opens on the last 24 hours.                                    | ![](docs/screenshots/02-gas-drag.png) Dragging across the morning shower on the gas meter.                              |
+| ![](docs/screenshots/03-gas-snapped.png) **Snap to change** narrows it to 12 ft³, 07:12–07:22, with guesses.               | ![](docs/screenshots/04-gas-shower-saved.png) Saved as "shower", tagged "hot water".                                    |
+| ![](docs/screenshots/06-temperature-moment-editor.png) Tapping the temperature drop to note a moment.                      | ![](docs/screenshots/07-temperature-window-open-saved.png) "window open", and the other drops and rises still to label. |
+| ![](docs/screenshots/08-assist-read-back.png) Assist: "the power spike at 3 was the dryer" is read back.                   | ![](docs/screenshots/09-assist-saved.png) Saved after "yes".                                                            |
+| ![](docs/screenshots/10-power-stacked-slabs.png) The dryer and a kettle during it, each its own dashed slab.               | ![](docs/screenshots/11-kettle-looks-like.png) Tapping the kettle slab: "Looks like: maybe kettle".                     |
+| ![](docs/screenshots/12-kettle-saved.png) Saved as "kettle".                                                               | ![](docs/screenshots/13-calendar-add-event.png) Adding an annotation in the Calendar panel.                             |
+| ![](docs/screenshots/14-calendar-annotations-week.png) `calendar.annotations` in the Calendar panel.                       | ![](docs/screenshots/15-logbook-annotations.png) Logbook entries in Activity.                                           |
+| ![](docs/screenshots/16-more-info-annotation-event.png) `event.annotation` and its activity.                               | ![](docs/screenshots/17-panel-list.png) The **List** tab.                                                               |
+| ![](docs/screenshots/18-panel-library.png) The **Library** of known changes.                                               | ![](docs/screenshots/19-panel-settings.png) The **Settings** tab.                                                       |
+| ![](docs/screenshots/20-what-was-that-looks-like-shower.png) A second shower is asked about: "Looks like: shower".         | ![](docs/screenshots/21-what-was-that-answered.png) Answered with the "shower" chip.                                    |
+| ![](docs/screenshots/22-todo-what-was-that.png) The same prompts in the To-do panel.                                       | ![](docs/screenshots/23-todo-rename-to-shower.png) Renaming one to "shower"…                                            |
+| ![](docs/screenshots/24-todo-answered.png) …takes it off the list…                                                         | ![](docs/screenshots/25-list-after-todo-answer.png) …and saves the annotation.                                          |
+| ![](docs/screenshots/26-history-event-annotation.png) `event.annotation` in History with the sensors.                      | ![](docs/screenshots/27-dashboard-button.png) A button card calling `annotations.annotate_change`.                      |
+| ![](docs/screenshots/28-dashboard-button-tapped.png) After a tap, the card shows the new band.                             | ![](docs/screenshots/29-panel-band-from-button.png) The same shower in the panel.                                       |
+| ![](docs/screenshots/30-changes-together-timeline.png) Changes together, each in its own colour on every meter it touches. | ![](docs/screenshots/37-shower-during-dishwasher.png) A shower during the dishwasher run stays its own change.          |
+| ![](docs/screenshots/31-editor-change-together.png) Tapping one opens the editor on water and gas, each with its amount.   | ![](docs/screenshots/32-saved-on-both-meters.png) Saved as "shower": one band on both meters.                           |
+| ![](docs/screenshots/33-dishwasher-editor.png) The dishwasher, on water and power: "Looks like: dishwasher".               | ![](docs/screenshots/34-library-changes-together.png) **Changes together** in the Library.                              |
+| ![](docs/screenshots/35-what-was-that-together.png) "What was that?" asks once about water and gas together.               | ![](docs/screenshots/36-todo-together.png) The same prompt in the To-do panel.                                          |
 
 Drag to annotate:
 
 ![Drag across a change, snap, label and save](docs/screenshots/05-drag-to-annotate.gif)
+
+Tap a change together, pick a guess and save:
+
+![Tap a change together, pick "shower" and save](docs/screenshots/38-tap-change-together.gif)
 
 ## Install
 
