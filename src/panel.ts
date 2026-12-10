@@ -1,4 +1,4 @@
-import { LitElement, css, html } from "lit";
+import { LitElement, css, html, nothing } from "lit";
 import "./components/annotations-list";
 import "./components/annotations-prompts";
 import "./components/annotations-settings";
@@ -147,6 +147,12 @@ export class AnnotationsPanel extends LitElement {
 
   render() {
     return html`<header>
+        ${this.narrow
+          ? html`<ha-menu-button
+              .hass=${this.hass}
+              .narrow=${this.narrow}
+            ></ha-menu-button>`
+          : nothing}
         <h1>Annotations</h1>
         <div role="tablist">
           ${this._tabButton("timeline", "Timeline")}

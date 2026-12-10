@@ -2684,6 +2684,10 @@ var Pt = class extends R {
 	}
 	render() {
 		return O`<header>
+        ${this.narrow ? O`<ha-menu-button
+              .hass=${this.hass}
+              .narrow=${this.narrow}
+            ></ha-menu-button>` : j}
         <h1>Annotations</h1>
         <div role="tablist">
           ${this._tabButton("timeline", "Timeline")}
