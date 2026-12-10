@@ -33,6 +33,14 @@ class DescribeParseWhen:
         assert parse_when("at 3", NOW)[2] == at(15)
         assert parse_when("at 5", NOW)[2] == at(5)
 
+    def it_reads_a_bare_small_hour_as_the_afternoon(self):
+        # Said at 1:37 pm, "at 3" is yesterday's 3 pm, not 3 am today.
+        early = datetime(2026, 1, 15, 13, 37, tzinfo=ZONE)
+        assert parse_when("at 3", early)[2] == at(15, day=14)
+        assert parse_when("the power spike at 3", early)[2] == at(15, day=14)
+        assert parse_when("at 3am", early)[2] == at(3)
+        assert parse_when("at 11", early)[2] == at(11)
+
     def it_reads_clock_times_with_minutes_and_meridiem(self):
         assert parse_when("around 5:20", NOW)[2] == at(5, 20)
         assert parse_when("at 3pm", NOW)[2] == at(15)

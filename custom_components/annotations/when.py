@@ -36,6 +36,8 @@ _NUMBERS = {
 # A clock time the user says can be off by this much either way.
 CLOCK_SLACK = timedelta(minutes=45)
 RECENT = timedelta(hours=1)
+# A bare "at 3" is not taken to mean these hours; say "3 am" for that.
+SMALL_HOURS = range(1, 5)
 
 Window = tuple[datetime, datetime, datetime]
 
@@ -47,10 +49,13 @@ def _clock(hour: int, minute: int, meridiem: str | None, now: datetime) -> datet
         hour = 0
     at = now.replace(hour=hour % 24, minute=minute, second=0, microsecond=0)
     if meridiem is None and hour <= 12:
-        # "at 3" means the most recent 3 o'clock, morning or afternoon.
-        candidates = [at, at + timedelta(hours=12) if hour < 12 else at]
+        # "at 3" means the most recent 3 o'clock, morning or afternoon, but
+        # not one in the small hours: said at 1 pm it is yesterday's 3 pm.
+        base = [at, at + timedelta(hours=12)] if hour < 12 else [at]
+        candidates = [c - timedelta(days=days) for c in base for days in (0, 1)]
         past = [c for c in candidates if c <= now + CLOCK_SLACK]
-        at = max(past) if past else at - timedelta(days=1)
+        awake = [c for c in past if c.hour not in SMALL_HOURS]
+        at = max(awake or past)
     elif at > now + CLOCK_SLACK:
         at -= timedelta(days=1)
     return at
