@@ -62,6 +62,23 @@ PRIOR_CAP = 0.6  # Starter guesses never outrank a confident guess of your own.
 _MIN_SCORE = 0.15
 
 
+# Your own known change ranks above a starter guess unless the starter fits
+# clearly better: by more than this much confidence.
+OWN_MARGIN = 0.25
+
+
+def rank(suggestions: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Best first, on how well each matches. Your own labels win ties and
+    near-ties (within OWN_MARGIN), but a poor match of your own does not
+    hide a starter guess that fits well."""
+
+    def score(s: dict[str, Any]) -> float:
+        bonus = OWN_MARGIN if s.get("source") == "yours" else 0.0
+        return s["confidence"] + bonus
+
+    return sorted(suggestions, key=lambda s: (-score(s), s.get("source") != "yours"))
+
+
 def family(attributes: dict[str, Any]) -> tuple[str, float] | None:
     """(family, factor to canonical) for a sensor, or None if no starter
     library applies. Volumes are gas unless the device class says water."""

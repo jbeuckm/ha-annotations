@@ -191,6 +191,8 @@ export interface Watched {
   entity_id: string;
   enabled: boolean;
   min_steps: number | null;
+  /** Power sensors: the smallest appliance (W) to ask about. */
+  min_power?: number | null;
   last_prompt: number | null;
 }
 

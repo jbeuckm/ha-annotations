@@ -422,3 +422,19 @@ class DescribeEditing:
         updated = store.update(created["id"], {"end_ms": at(9, 7, 30)})
         assert updated["parts"] == {}
         assert updated["amount"] is None
+
+
+class DescribeMinimumPower:
+    def it_drops_small_appliance_runs_on_power_sensors(self):
+        from custom_components.annotations.detect import big_enough
+
+        runs = [
+            {"kind": "on_off", "step": 120, "start_ms": 0, "end_ms": 1},
+            {"kind": "on_off", "step": 1800, "start_ms": 2, "end_ms": 3},
+        ]
+        assert [r["step"] for r in big_enough(runs, POWER, 300)] == [1800]
+        kw = {"device_class": "power", "unit_of_measurement": "kW"}
+        small = [{"kind": "on_off", "step": 0.12, "start_ms": 0, "end_ms": 1}]
+        assert big_enough(small, kw, 300) == []
+        assert big_enough(runs, GAS, 300) == runs
+        assert big_enough(runs, POWER, 0) == runs

@@ -30,6 +30,7 @@ CONF_THROTTLE_MINUTES = "throttle_minutes"
 CONF_QUIET_START = "quiet_start"
 CONF_QUIET_END = "quiet_end"
 CONF_MIN_STEPS = "min_steps"
+CONF_MIN_POWER = "min_power"
 CONF_SIDEBAR = "sidebar"
 
 DEFAULT_DETECT = True
@@ -38,6 +39,8 @@ DEFAULT_THROTTLE_MINUTES = 30
 DEFAULT_QUIET_START = "22:00:00"
 DEFAULT_QUIET_END = "07:00:00"
 DEFAULT_MIN_STEPS = 3
+# On power sensors, appliances drawing less than this (W) never prompt.
+DEFAULT_MIN_POWER = 300
 DEFAULT_SIDEBAR = True
 
 SCAN_MINUTES = 10

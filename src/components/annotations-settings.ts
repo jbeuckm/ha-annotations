@@ -72,7 +72,11 @@ export class AnnotationsSettings extends LitElement {
 
   private async _set(
     entityId: string,
-    changes: { enabled?: boolean; min_steps?: number | null }
+    changes: {
+      enabled?: boolean;
+      min_steps?: number | null;
+      min_power?: number | null;
+    }
   ) {
     if (!this.hass) return;
     this._watched = await setWatched(this.hass, entityId, changes);
@@ -128,7 +132,7 @@ export class AnnotationsSettings extends LitElement {
                 <tr>
                   <th>Entity</th>
                   <th>Ask</th>
-                  <th>Smallest change (steps)</th>
+                  <th>Smallest change</th>
                 </tr>
                 ${this._watched.map(
                   (w) =>
@@ -150,26 +154,51 @@ export class AnnotationsSettings extends LitElement {
                         />
                       </td>
                       <td>
-                        <input
-                          type="number"
-                          min="1"
-                          max="100"
-                          placeholder="default"
-                          aria-label="Smallest change for ${entityName(
-                            hass,
-                            w.entity_id
-                          )}"
-                          .value=${w.min_steps === null
-                            ? ""
-                            : String(w.min_steps)}
-                          ?disabled=${!admin}
-                          @change=${(e: Event) => {
-                            const raw = (e.target as HTMLInputElement).value;
-                            void this._set(w.entity_id, {
-                              min_steps: raw === "" ? null : Number(raw),
-                            });
-                          }}
-                        />
+                        ${isPower(hass, w.entity_id)
+                          ? html`<input
+                                type="number"
+                                min="0"
+                                step="10"
+                                placeholder="300"
+                                aria-label="Smallest appliance to ask about on ${entityName(
+                                  hass,
+                                  w.entity_id
+                                )}"
+                                .value=${w.min_power == null
+                                  ? ""
+                                  : String(w.min_power)}
+                                ?disabled=${!admin}
+                                @change=${(e: Event) => {
+                                  const raw = (e.target as HTMLInputElement)
+                                    .value;
+                                  void this._set(w.entity_id, {
+                                    min_power: raw === "" ? null : Number(raw),
+                                  });
+                                }}
+                              />
+                              W`
+                          : html`<input
+                                type="number"
+                                min="1"
+                                max="100"
+                                placeholder="default"
+                                aria-label="Smallest change for ${entityName(
+                                  hass,
+                                  w.entity_id
+                                )}"
+                                .value=${w.min_steps === null
+                                  ? ""
+                                  : String(w.min_steps)}
+                                ?disabled=${!admin}
+                                @change=${(e: Event) => {
+                                  const raw = (e.target as HTMLInputElement)
+                                    .value;
+                                  void this._set(w.entity_id, {
+                                    min_steps: raw === "" ? null : Number(raw),
+                                  });
+                                }}
+                              />
+                              steps`}
                       </td>
                     </tr>`
                 )}
@@ -192,6 +221,13 @@ export class AnnotationsSettings extends LitElement {
         ${this._import ? html`<p role="status">${this._import}</p>` : nothing}
       </section>`;
   }
+}
+
+/** A power sensor, where the smallest change is an appliance's draw. */
+function isPower(hass: HassLike, entityId: string): boolean {
+  const attrs = hass.states[entityId]?.attributes ?? {};
+  const unit = String(attrs.unit_of_measurement ?? "").toLowerCase();
+  return attrs.device_class === "power" || unit === "w" || unit === "kw";
 }
 
 if (!customElements.get("annotations-settings")) {

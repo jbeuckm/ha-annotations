@@ -302,3 +302,130 @@ class DescribeTogether:
         guesses = await house.async_suggest(item)
         dishwasher = next(g for g in guesses if g["label"] == "dishwasher")
         assert "power 1.2 kW" in dishwasher["why"]
+
+
+POWER = SimpleNamespace(
+    attributes={
+        "device_class": "power",
+        "unit_of_measurement": "W",
+        "friendly_name": "House power",
+    }
+)
+
+
+def _fridge_points():
+    """200 W with a 120 W fridge cycle from 50 to 30 minutes ago."""
+    pts = []
+    t = NOW - timedelta(hours=5)
+    i = 0
+    while t <= NOW:
+        on = NOW - timedelta(minutes=50) <= t < NOW - timedelta(minutes=30)
+        jitter = (i * 7 % 5) - 2  # a real meter wobbles by a few watts
+        pts.append((_ms(t), (320.0 if on else 200.0) + jitter))
+        t += timedelta(minutes=1)
+        i += 1
+    return pts
+
+
+class DescribeSmallAppliances:
+    @pytest.fixture
+    def fridge(self, hass, store):
+        hass.states.get = MagicMock(return_value=POWER)
+        start = _ms(NOW - timedelta(hours=30))
+        store.create(
+            {
+                "label": "kettle",
+                "start_ms": start,
+                "end_ms": start + 3 * MIN,
+                "entity_ids": ["sensor.power"],
+            }
+        )
+
+        def make(**options):
+            prompter = Prompter(
+                hass,
+                store,
+                {"quiet_start": "00:00", "quiet_end": "00:00", **options},
+            )
+            prompter._async_points = AsyncMock(return_value=_fridge_points())
+            prompter._async_prompt = AsyncMock()
+            return prompter
+
+        return make
+
+    async def it_does_not_ask_about_a_fridge_by_default(self, fridge):
+        prompter = fridge()
+        assert await prompter.async_scan() == []
+        prompter._async_prompt.assert_not_awaited()
+
+    async def it_asks_when_the_minimum_is_lowered(self, fridge):
+        [item] = await fridge(min_power=100).async_scan()
+        assert item["kind"] == "on_off"
+
+    async def it_takes_a_per_entity_minimum(self, fridge, store):
+        store.set_watched("sensor.power", min_power=50)
+        [item] = await fridge().async_scan()
+        assert item["kind"] == "on_off"
+
+
+class DescribeOwnLabelsVsStarters:
+    async def it_guesses_a_furnace_cycle_not_your_shower(self, hass, store):
+        for day in range(1, 5):
+            start = _ms(NOW - timedelta(days=day, hours=9))
+            store.create(
+                {
+                    "label": "shower",
+                    "start_ms": start,
+                    "end_ms": start + 12 * MIN,
+                    "entity_ids": ["sensor.gas"],
+                    "amount": 13,
+                }
+            )
+        prompter = Prompter(hass, store, {})
+        item = {
+            "entity_id": "sensor.gas",
+            "entity_ids": ["sensor.gas"],
+            "start": _ms(NOW - timedelta(minutes=30)),
+            "end": _ms(NOW - timedelta(minutes=20)),
+            "amount": 5,
+            "kind": "usage",
+        }
+        [best, *_] = await prompter.async_suggest(item)
+        assert (best["label"], best["source"]) == ("furnace cycle", "typical")
+
+    async def it_doubts_your_shower_on_gas_alone_when_water_stayed_still(
+        self, hass, store
+    ):
+        hass.states.get = MagicMock(
+            side_effect=lambda e: {"sensor.gas": GAS, "sensor.water": WATER}.get(e)
+        )
+        for day in range(1, 5):
+            start = _ms(NOW - timedelta(days=day, hours=9))
+            store.create(
+                {
+                    "label": "shower",
+                    "start_ms": start,
+                    "end_ms": start + 14 * MIN,
+                    "entity_ids": ["sensor.water", "sensor.gas"],
+                    "parts": {
+                        "sensor.water": {"amount": 18},
+                        "sensor.gas": {"amount": 13},
+                    },
+                }
+            )
+        prompter = Prompter(hass, store, {})
+        flat = [(_ms(NOW - timedelta(hours=2)), 5000.0), (_ms(NOW), 5000.0)]
+        prompter._async_points = AsyncMock(return_value=flat)
+        item = {
+            "entity_id": "sensor.gas",
+            "entity_ids": ["sensor.gas"],
+            "start": _ms(NOW - timedelta(minutes=30)),
+            "end": _ms(NOW - timedelta(minutes=16)),
+            "amount": 13,
+            "kind": "usage",
+        }
+        guesses = await prompter.async_suggest(item)
+        shower = next(g for g in guesses if g["label"] == "shower")
+        assert shower["confidence"] < 0.35
+        assert "but water didn't change" in shower["why"]
+        assert guesses[0]["label"] != "shower"

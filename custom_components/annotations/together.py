@@ -20,7 +20,7 @@ from collections import defaultdict
 from statistics import median
 from typing import Any
 
-from .priors import PRIOR_CAP, _away, describe_starter, family, part_value
+from .priors import PRIOR_CAP, _away, describe_starter, family, part_value, rank
 
 LAG_MS = 4 * 60_000  # Starts this close belong together.
 
@@ -544,16 +544,63 @@ def suggest_group(
             }
         )
 
-    out = list(found.values())
-    if any(s["source"] == "yours" for s in out):
-        out = [
-            s
-            if s["source"] == "yours"
-            else {**s, "confidence": round(s["confidence"] * 0.5, 2)}
-            for s in out
-        ]
-    out.sort(key=lambda s: (s["source"] != "yours", -s["confidence"]))
-    return out[:limit]
+    return rank(list(found.values()))[:limit]
+
+
+def partners(entity_id: str, annotations: list[dict[str, Any]]) -> set[str]:
+    """Meters your labels on this one usually go with (known changes across
+    several meters, seen at least twice)."""
+    return {
+        other
+        for g in known_groups(annotations, {}, set())
+        if entity_id in g["entity_ids"] and g["count"] >= 2
+        for other in g["entity_ids"]
+        if other != entity_id
+    }
+
+
+def discount_missing(
+    suggestions: list[dict[str, Any]],
+    entity_id: str,
+    annotations: list[dict[str, Any]],
+    states: dict[str, dict[str, Any]],
+    changed: dict[str, float | None],
+) -> list[dict[str, Any]]:
+    """Make a label of yours less likely on one meter when you know it as a
+    change across several meters and the others did not change this time:
+    gas alone is not your shower if your showers always used water too.
+    `changed` holds each partner meter's amount over the span (0 or None:
+    no change)."""
+    groups = [
+        g
+        for g in known_groups(annotations, states, set())
+        if entity_id in g["entity_ids"] and g["count"] >= 2
+    ]
+    if not groups:
+        return suggestions
+    out = []
+    for s in suggestions:
+        missing = []
+        for g in groups:
+            if g["label"].lower() != s["label"].lower():
+                continue
+            for part in g["parts"]:
+                other = part["entity_id"]
+                if other == entity_id or other not in changed:
+                    continue
+                amount = changed[other]
+                if not amount or abs(amount) < 0.2 * part["low"]:
+                    missing.append(_name(other, states.get(other, {})))
+        if missing:
+            s = {
+                **s,
+                "confidence": round(s["confidence"] * 0.3, 2),
+                "why": f"{s.get('why', '')}; but {' and '.join(missing)} didn't change".lstrip(
+                    "; "
+                ),
+            }
+        out.append(s)
+    return rank(out)
 
 
 def starter_groups_for(families: set[str]) -> list[dict[str, Any]]:

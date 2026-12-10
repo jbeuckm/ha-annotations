@@ -14,7 +14,7 @@ from datetime import datetime
 from statistics import median
 from typing import Any
 
-from .priors import family, starter_guesses, starters_for
+from .priors import family, rank, starter_guesses, starters_for
 from .suggest import rank_labels
 from .together import for_entity, known_groups, starter_groups_for
 
@@ -223,10 +223,5 @@ def suggest(
             continue
         if forget_key(entity_id, guess["label"]) in forgotten:
             continue
-        # Once you have your own known changes here, starters are a fallback.
-        if usable:
-            guess = {**guess, "confidence": round(guess["confidence"] * 0.5, 2)}
         out.append({**guess, "examples": []})
-    # Your own known changes rank first, as the starters are only a fallback.
-    out.sort(key=lambda s: (s["source"] != "yours", -s["confidence"]))
-    return out[:limit]
+    return rank(out)[:limit]

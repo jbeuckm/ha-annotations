@@ -1250,7 +1250,7 @@ var xt = class extends R {
                 <tr>
                   <th>Entity</th>
                   <th>Ask</th>
-                  <th>Smallest change (steps)</th>
+                  <th>Smallest change</th>
                 </tr>
                 ${this._watched.map((n) => O`<tr>
                       <td>${U(e, n.entity_id)}</td>
@@ -1264,19 +1264,33 @@ var xt = class extends R {
                         />
                       </td>
                       <td>
-                        <input
-                          type="number"
-                          min="1"
-                          max="100"
-                          placeholder="default"
-                          aria-label="Smallest change for ${U(e, n.entity_id)}"
-                          .value=${n.min_steps === null ? "" : String(n.min_steps)}
-                          ?disabled=${!t}
-                          @change=${(e) => {
+                        ${St(e, n.entity_id) ? O`<input
+                                type="number"
+                                min="0"
+                                step="10"
+                                placeholder="300"
+                                aria-label="Smallest appliance to ask about on ${U(e, n.entity_id)}"
+                                .value=${n.min_power == null ? "" : String(n.min_power)}
+                                ?disabled=${!t}
+                                @change=${(e) => {
+			let t = e.target.value;
+			this._set(n.entity_id, { min_power: t === "" ? null : Number(t) });
+		}}
+                              />
+                              W` : O`<input
+                                type="number"
+                                min="1"
+                                max="100"
+                                placeholder="default"
+                                aria-label="Smallest change for ${U(e, n.entity_id)}"
+                                .value=${n.min_steps === null ? "" : String(n.min_steps)}
+                                ?disabled=${!t}
+                                @change=${(e) => {
 			let t = e.target.value;
 			this._set(n.entity_id, { min_steps: t === "" ? null : Number(t) });
 		}}
-                        />
+                              />
+                              steps`}
                       </td>
                     </tr>`)}
               </table>` : O`<p class="muted">No entities annotated yet.</p>`}
@@ -1298,13 +1312,17 @@ var xt = class extends R {
       </section>`;
 	}
 };
+function St(e, t) {
+	let n = e.states[t]?.attributes ?? {}, r = String(n.unit_of_measurement ?? "").toLowerCase();
+	return n.device_class === "power" || r === "w" || r === "kw";
+}
 customElements.get("annotations-settings") || customElements.define("annotations-settings", xt);
 // src/components/annotations-library.ts
-var St = {
+var Ct = {
 	gas: "Gas",
 	water: "Water",
 	electricity: "Electricity"
-}, Ct = class extends R {
+}, wt = class extends R {
 	static {
 		this.properties = {
 			hass: { attribute: !1 },
@@ -1556,7 +1574,7 @@ var St = {
             <div class="muted">
               Typical changes suggested as “maybe …” until you have your own.
             </div>
-            ${r.map((e) => O`<h3>${St[e]}</h3>
+            ${r.map((e) => O`<h3>${Ct[e]}</h3>
                   <ul>
                     ${t.starters.filter((t) => t.family === e).map((e) => O`<li>
                             ${e.label} <span class="muted">${e.typical}</span>
@@ -1572,9 +1590,9 @@ var St = {
     `;
 	}
 };
-customElements.get("annotations-library") || customElements.define("annotations-library", Ct);
+customElements.get("annotations-library") || customElements.define("annotations-library", wt);
 // src/components/annotation-chart.ts
-var Q = 72, wt = 5.6, Tt = 12, Et = class extends R {
+var Q = 72, Tt = 5.6, Et = 12, Dt = class extends R {
 	static {
 		this.properties = {
 			entityId: { attribute: "entity-id" },
@@ -1759,9 +1777,9 @@ var Q = 72, wt = 5.6, Tt = 12, Et = class extends R {
 			};
 		}), t = e.map(({ c: e, text: t }) => {
 			let { x: n } = this._band(e.start_ms, e.end_ms);
-			return n + 3 + t.length * wt > this._width && n > this._width / 2;
+			return n + 3 + t.length * Tt > this._width && n > this._width / 2;
 		}), n = vt(e.map(({ c: e, text: n }, r) => {
-			let { x: i, w: a } = this._band(e.start_ms, e.end_ms), o = n.length * wt;
+			let { x: i, w: a } = this._band(e.start_ms, e.end_ms), o = n.length * Tt;
 			return t[r] ? [i + Math.max(6, a) - 3 - o, i + Math.max(6, a) - 3] : [i + 3, i + 3 + o];
 		}));
 		return e.map((e, r) => ({
@@ -1801,7 +1819,7 @@ var Q = 72, wt = 5.6, Tt = 12, Et = class extends R {
             <title>What was this? ${s ? `Looks like ${s.label}` : ""}</title>
           </rect>
           <text class="change-label" x=${i ? a + Math.max(6, o) - 3 : a + 3}
-            text-anchor=${i ? "end" : "start"} y=${Math.max(11, l - 3) + Tt * r}>${t}</text>
+            text-anchor=${i ? "end" : "start"} y=${Math.max(11, l - 3) + Et * r}>${t}</text>
         </g>`;
 		})}
       ${this.highlight ? (() => {
@@ -1814,9 +1832,9 @@ var Q = 72, wt = 5.6, Tt = 12, Et = class extends R {
     </svg>`;
 	}
 };
-customElements.get("annotation-chart") || customElements.define("annotation-chart", Et);
+customElements.get("annotation-chart") || customElements.define("annotation-chart", Dt);
 // src/components/annotation-editor.ts
-var Dt = class extends R {
+var Ot = class extends R {
 	static {
 		this.properties = {
 			hass: { attribute: !1 },
@@ -2131,9 +2149,9 @@ var Dt = class extends R {
     </form>`;
 	}
 };
-customElements.get("annotation-editor") || customElements.define("annotation-editor", Dt);
+customElements.get("annotation-editor") || customElements.define("annotation-editor", Ot);
 // src/components/annotations-timeline.ts
-var Ot = class extends R {
+var kt = class extends R {
 	static {
 		this.properties = {
 			hass: { attribute: !1 },
@@ -2278,7 +2296,7 @@ var Ot = class extends R {
 			return;
 		}
 		let r = this.rows(), i = Math.min(n, Date.now()), [a, o] = await Promise.all([Promise.all(r.map((n) => We(e, n, t, i).catch(() => []))), Ge(e, r, t, i).catch(() => [])]);
-		this._changes = At(Object.fromEntries(r.map((e, t) => [e, a[t]])), o);
+		this._changes = jt(Object.fromEntries(r.map((e, t) => [e, a[t]])), o);
 	}
 	_labelsFor(e) {
 		if (!e) return this._labels;
@@ -2498,8 +2516,8 @@ var Ot = class extends R {
             >
           </div>`}`;
 	}
-}, kt = 6;
-function At(e, t) {
+}, At = 6;
+function jt(e, t) {
 	let n = {};
 	for (let [t, r] of Object.entries(e)) n[t] = [...r];
 	return t.forEach((e, t) => {
@@ -2514,7 +2532,7 @@ function At(e, t) {
 				amount: r.amount ?? void 0,
 				suggestions: e.suggestions,
 				group: {
-					index: t % kt,
+					index: t % At,
 					parts: e.parts,
 					start_ms: e.start_ms,
 					end_ms: e.end_ms
@@ -2523,9 +2541,9 @@ function At(e, t) {
 		}
 	}), n;
 }
-customElements.get("annotations-timeline") || customElements.define("annotations-timeline", Ot);
+customElements.get("annotations-timeline") || customElements.define("annotations-timeline", kt);
 // src/panel.ts
-var jt = class extends R {
+var Mt = class extends R {
 	static {
 		this.properties = {
 			hass: { attribute: !1 },
@@ -2658,9 +2676,9 @@ var jt = class extends R {
       </main>`;
 	}
 };
-customElements.get("annotations-panel") || customElements.define("annotations-panel", jt);
+customElements.get("annotations-panel") || customElements.define("annotations-panel", Mt);
 // src/card.ts
-var Mt = class extends R {
+var Nt = class extends R {
 	static {
 		this.properties = {
 			hass: { attribute: !1 },
@@ -2700,7 +2718,7 @@ var Mt = class extends R {
     </ha-card>`;
 	}
 };
-customElements.get("annotations-card") || customElements.define("annotations-card", Mt);
+customElements.get("annotations-card") || customElements.define("annotations-card", Nt);
 var $ = window;
 $.customCards = $.customCards ?? [], $.customCards.some((e) => e.type === "annotations-card") || $.customCards.push({
 	type: "annotations-card",

@@ -274,6 +274,8 @@ async def _set_watched(hass: HomeAssistant, msg: dict) -> list[dict]:
             msg.get("enabled"),
             msg.get("min_steps"),
             clear_min_steps="min_steps" in msg and msg["min_steps"] is None,
+            min_power=msg.get("min_power"),
+            clear_min_power="min_power" in msg and msg["min_power"] is None,
         )
     )
     return await hass.async_add_executor_job(store.watched)
@@ -286,6 +288,9 @@ async def _set_watched(hass: HomeAssistant, msg: dict) -> list[dict]:
         vol.Optional("enabled"): bool,
         vol.Optional("min_steps"): vol.Any(
             None, vol.All(vol.Coerce(float), vol.Range(min=1, max=100))
+        ),
+        vol.Optional("min_power"): vol.Any(
+            None, vol.All(vol.Coerce(float), vol.Range(min=0, max=100000))
         ),
     }
 )

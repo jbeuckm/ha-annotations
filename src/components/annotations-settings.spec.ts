@@ -86,4 +86,57 @@ describe("annotations-settings", () => {
       enabled: false,
     });
   });
+
+  it("sets the smallest appliance to ask about on a power sensor, in watts", async () => {
+    const { hass, sendMessagePromise } = fakeHass({
+      "annotations/watched": () => ({
+        watched: [
+          {
+            entity_id: "sensor.power",
+            enabled: true,
+            min_steps: null,
+            min_power: null,
+            last_prompt: null,
+          },
+        ],
+      }),
+      "annotations/set_watched": () => ({ watched: [] }),
+    });
+    hass.states["sensor.power"] = {
+      entity_id: "sensor.power",
+      state: "450",
+      attributes: {
+        friendly_name: "House power",
+        device_class: "power",
+        unit_of_measurement: "W",
+      },
+    };
+    const el = document.createElement(
+      "annotations-settings"
+    ) as AnnotationsSettings;
+    el.hass = hass;
+    document.body.appendChild(el);
+    await until(
+      () => !!el.shadowRoot?.querySelector("input[type=number]"),
+      "row"
+    );
+    const input =
+      el.shadowRoot!.querySelector<HTMLInputElement>("input[type=number]")!;
+    expect(input.placeholder).toBe("300");
+    expect(input.getAttribute("aria-label")).toContain("Smallest appliance");
+    input.value = "150";
+    input.dispatchEvent(new Event("change"));
+    await until(
+      () =>
+        sendMessagePromise.mock.calls.some(
+          ([m]) => m.type === "annotations/set_watched"
+        ),
+      "set_watched"
+    );
+    expect(sendMessagePromise).toHaveBeenCalledWith({
+      type: "annotations/set_watched",
+      entity_id: "sensor.power",
+      min_power: 150,
+    });
+  });
 });

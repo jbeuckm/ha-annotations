@@ -126,6 +126,24 @@ def detect_changes(
     )
 
 
+def big_enough(
+    changes: list[dict[str, Any]], attributes: dict[str, Any], min_watts: float
+) -> list[dict[str, Any]]:
+    """Drop appliance runs on a power sensor that drew less than `min_watts`
+    (W; kW sensors are converted). Other changes pass."""
+    if not min_watts or not applies(attributes):
+        return changes
+    unit = str(attributes.get("unit_of_measurement") or "").strip().lower()
+    factor = 1000.0 if unit == "kw" else 1.0
+    if unit not in ("w", "kw"):
+        return changes  # a current sensor: no watts to compare
+    return [
+        c
+        for c in changes
+        if c.get("kind") != "on_off" or abs(c.get("step", 0)) * factor >= min_watts
+    ]
+
+
 def in_quiet_hours(now: time, start: time, end: time) -> bool:
     """Whether `now` falls in [start, end), which may wrap past midnight."""
     if start == end:

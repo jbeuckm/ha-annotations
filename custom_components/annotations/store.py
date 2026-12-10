@@ -43,7 +43,8 @@ CREATE TABLE IF NOT EXISTS watched (
     entity_id TEXT PRIMARY KEY,
     enabled INTEGER NOT NULL DEFAULT 1,
     min_steps REAL,
-    last_prompt_ms INTEGER
+    last_prompt_ms INTEGER,
+    min_power REAL
 );
 CREATE TABLE IF NOT EXISTS pending (
     id TEXT PRIMARY KEY,
@@ -89,6 +90,9 @@ class AnnotationStore:
         self._path = path
         with closing(self._connect()) as conn, conn:
             conn.executescript(_SCHEMA)
+            watched = {r[1] for r in conn.execute("PRAGMA table_info(watched)")}
+            if "min_power" not in watched:
+                conn.execute("ALTER TABLE watched ADD COLUMN min_power REAL")
             columns = {r[1] for r in conn.execute("PRAGMA table_info(pending)")}
             if "parts" not in columns:
                 conn.execute("ALTER TABLE pending ADD COLUMN parts TEXT")
@@ -370,7 +374,8 @@ class AnnotationStore:
     def watched(self) -> list[dict[str, Any]]:
         with closing(self._connect()) as conn:
             rows = conn.execute(
-                "SELECT entity_id, enabled, min_steps, last_prompt_ms FROM watched "
+                "SELECT entity_id, enabled, min_steps, min_power, last_prompt_ms "
+                "FROM watched "
                 "ORDER BY entity_id"
             ).fetchall()
         return [
@@ -378,6 +383,7 @@ class AnnotationStore:
                 "entity_id": row["entity_id"],
                 "enabled": bool(row["enabled"]),
                 "min_steps": row["min_steps"],
+                "min_power": row["min_power"],
                 "last_prompt": row["last_prompt_ms"],
             }
             for row in rows
@@ -389,6 +395,8 @@ class AnnotationStore:
         enabled: bool | None = None,
         min_steps: float | None = None,
         clear_min_steps: bool = False,
+        min_power: float | None = None,
+        clear_min_power: bool = False,
     ) -> None:
         """Turn prompts for an entity on or off, or set its own minimum size."""
         with closing(self._connect()) as conn, conn:
@@ -404,6 +412,11 @@ class AnnotationStore:
                 conn.execute(
                     "UPDATE watched SET min_steps = ? WHERE entity_id = ?",
                     (min_steps, entity_id),
+                )
+            if min_power is not None or clear_min_power:
+                conn.execute(
+                    "UPDATE watched SET min_power = ? WHERE entity_id = ?",
+                    (min_power, entity_id),
                 )
 
     def mark_prompted(self, entity_id: str, when_ms: int) -> None:

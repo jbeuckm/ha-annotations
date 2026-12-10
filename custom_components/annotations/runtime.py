@@ -8,7 +8,7 @@ creates the annotation, and a dismissal drops it.
 from __future__ import annotations
 
 import logging
-from datetime import datetime, time, timedelta
+from datetime import UTC, datetime, time, timedelta
 from functools import partial
 from typing import Any
 
@@ -20,6 +20,7 @@ from homeassistant.util import dt as dt_util
 from .const import (
     CONF_ANNOUNCE_ENTITY,
     CONF_DETECT,
+    CONF_MIN_POWER,
     CONF_MIN_STEPS,
     CONF_NOTIFY_TARGETS,
     CONF_QUICK_LABELS,
@@ -27,6 +28,7 @@ from .const import (
     CONF_QUIET_START,
     CONF_THROTTLE_MINUTES,
     DEFAULT_DETECT,
+    DEFAULT_MIN_POWER,
     DEFAULT_MIN_STEPS,
     DEFAULT_QUICK_LABELS,
     DEFAULT_QUIET_END,
@@ -44,6 +46,7 @@ from .const import (
     SETTLE_MINUTES,
 )
 from .detect import (
+    big_enough,
     describe,
     detect_changes,
     encode_action,
@@ -54,8 +57,14 @@ from .detect import (
 from .library import suggest
 from .manager import async_create
 from .store import AnnotationStore
-from .together import describe_parts, group_changes, suggest_group
-from .usage import states_to_points
+from .together import (
+    describe_parts,
+    discount_missing,
+    group_changes,
+    partners,
+    suggest_group,
+)
+from .usage import measure, states_to_points
 
 _LOGGER = logging.getLogger(__name__)
 META_STEP = "step:"
@@ -111,6 +120,10 @@ class Prompter:
     def min_steps(self) -> float:
         return float(self.options.get(CONF_MIN_STEPS, DEFAULT_MIN_STEPS))
 
+    @property
+    def min_power(self) -> float:
+        return float(self.options.get(CONF_MIN_POWER, DEFAULT_MIN_POWER))
+
     def quiet(self, now: datetime) -> bool:
         local = dt_util.as_local(now).time()
         return in_quiet_hours(
@@ -164,7 +177,7 @@ class Prompter:
                 continue
             points = await self._async_points(entity_id, start, now)
             step = await self._async_step(entity_id, points)
-            found[entity_id] = detect_changes(
+            changes = detect_changes(
                 points,
                 dict(state.attributes),
                 since_ms=start.timestamp() * 1000,
@@ -174,6 +187,14 @@ class Prompter:
                 gap_minutes=GAP_MINUTES,
                 min_share=LEVEL_MIN_SHARE,
                 step=step,
+            )
+            # Small appliances (a fridge) are shown on the timeline but are
+            # not worth asking about.
+            minimum = watch.get("min_power")
+            found[entity_id] = big_enough(
+                changes,
+                dict(state.attributes),
+                self.min_power if minimum is None else minimum,
             )
             watches[entity_id] = watch
         # Meters that changed together are asked about once, as one change.
@@ -325,13 +346,44 @@ class Prompter:
             "end": item.get("end"),
             "amount": item.get("amount"),
         }
-        return suggest(
+        out = suggest(
             change,
             item["entity_id"],
             examples,
             attributes,
             dt_util.get_default_time_zone(),
             forgotten,
+        )
+        return await self._async_discount(item, out)
+
+    async def _async_discount(
+        self, item: dict[str, Any], out: list[dict[str, Any]]
+    ) -> list[dict[str, Any]]:
+        """Less likely if the meters this label usually goes with did not
+        change (gas alone is not your shower if it always used water)."""
+        entity_id = item["entity_id"]
+        others = await self.hass.async_add_executor_job(
+            partial(self.store.list, entity_ids=[entity_id], limit=1000)
+        )
+        mates = partners(entity_id, others)
+        if not mates or item.get("end") is None:
+            return out
+        changed: dict[str, float | None] = {}
+        start = datetime.fromtimestamp(item["start"] / 1000 - 3600, UTC)
+        end = datetime.fromtimestamp(item["end"] / 1000 + 60, UTC)
+        for other in mates:
+            state = self.hass.states.get(other)
+            if state is None:
+                continue
+            try:
+                points = await self._async_points(other, start, end)
+            except HomeAssistantError:
+                continue
+            changed[other] = measure(
+                points, dict(state.attributes), item["start"], item["end"]
+            )
+        return discount_missing(
+            out, entity_id, others, self._states([entity_id, *mates]), changed
         )
 
     async def _async_suggest_group(self, item: dict[str, Any]) -> list[dict[str, Any]]:

@@ -125,7 +125,10 @@ not part of the dryer's.
   "kettle: 1.8 kW, 3 min" and "dryer: 5 kW, 50 min" apart.
 - Steps that last under a minute (glitches) are ignored, as is an appliance
   that is still on, until it goes off.
-- On power sensors, prompts are about these on/off runs only.
+- On power sensors, prompts are about these on/off runs only, and only
+  for appliances drawing at least 300 W (set in Configure, or per entity in
+  the panel's Settings). A fridge cycle still shows on the timeline but
+  never asks.
 
 ### Meters that change together
 
@@ -162,7 +165,11 @@ Before you have your own examples, a small **starter library** of typical
 gas, water and electricity changes makes the first guesses: furnace cycle,
 shower, washing machine, kettle, electric dryer, EV charging and so on.
 These are shown as "maybe kettle". Once an entity has known changes of its
-own, starter guesses rank below them. Suggestions only ever fill in a label
+own, those rank first unless a starter guess fits clearly better: a 5 ft³
+furnace cycle is "maybe furnace cycle", not a poor match to your shower.
+A label you know across several meters is less likely when the others
+didn't change: gas alone is not your shower if your showers always used
+water too ("… but water didn't change"). Suggestions only ever fill in a label
 when you pick one.
 
 Spans made without an amount (calendar, services, imports) are measured
@@ -212,6 +219,7 @@ Configure it under Settings → Devices & services → Annotations → **Configu
 | At most one prompt per entity every                         | 30 min                              |
 | Quiet hours                                                 | 22:00–07:00                         |
 | Smallest change, in meter steps                             | 3                                   |
+| Smallest appliance to ask about on power sensors            | 300 W                               |
 
 In the panel's **Settings** tab you can turn prompts off for one entity or
 give it its own minimum.

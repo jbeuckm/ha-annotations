@@ -16,7 +16,7 @@ from .detect import detect_changes
 from .library import build_library, suggest
 from .model import InvalidAnnotation
 from .store import AnnotationStore
-from .together import group_changes, suggest_group
+from .together import discount_missing, group_changes, partners, suggest_group
 from .usage import measure, propose_spans, states_to_points
 from .when import parse_when
 
@@ -249,7 +249,7 @@ async def async_suggest(
     )
     forgotten = await hass.async_add_executor_job(store.forgotten)
     change = {"start": start_ms, "end": end_ms, "amount": amount}
-    return suggest(
+    out = suggest(
         change,
         entity_id,
         examples,
@@ -258,6 +258,28 @@ async def async_suggest(
         forgotten,
         limit,
     )
+    return await _async_discount(hass, entity_id, start_ms, end_ms, out, examples)
+
+
+async def _async_discount(
+    hass: HomeAssistant,
+    entity_id: str,
+    start_ms: float,
+    end_ms: float | None,
+    out: list[dict[str, Any]],
+    examples: list[dict[str, Any]],
+) -> list[dict[str, Any]]:
+    """Less likely if the meters a label usually goes with did not change
+    over the span (gas alone is not your shower if it always used water)."""
+    mates = partners(entity_id, examples)
+    if not mates or end_ms is None:
+        return out
+    changed: dict[str, float | None] = {}
+    for other in mates:
+        with contextlib.suppress(HomeAssistantError, LookupError, ValueError):
+            if hass.states.get(other) is not None:
+                changed[other] = await async_measure(hass, other, start_ms, end_ms)
+    return discount_missing(out, entity_id, examples, _attributes(hass), changed)
 
 
 async def _async_found(
@@ -455,14 +477,11 @@ async def async_changes(
             continue
         amount = item.get("amount", item.get("change"))
         change = {"start": item["start_ms"], "end": item["end_ms"], "amount": amount}
-        out.append(
-            {
-                **item,
-                "suggestions": suggest(
-                    change, entity_id, examples, attributes, zone, forgotten, 2
-                ),
-            }
+        guesses = suggest(change, entity_id, examples, attributes, zone, forgotten, 3)
+        guesses = await _async_discount(
+            hass, entity_id, item["start_ms"], item["end_ms"], guesses, examples
         )
+        out.append({**item, "suggestions": guesses[:2]})
     out.sort(key=lambda c: -abs(c.get("amount", c.get("change")) or 0))
     return sorted(out[:limit], key=lambda c: c["start_ms"])
 

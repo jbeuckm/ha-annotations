@@ -148,7 +148,11 @@ export async function fetchWatched(hass: HassLike): Promise<Watched[]> {
 export async function setWatched(
   hass: HassLike,
   entityId: string,
-  changes: { enabled?: boolean; min_steps?: number | null }
+  changes: {
+    enabled?: boolean;
+    min_steps?: number | null;
+    min_power?: number | null;
+  }
 ): Promise<Watched[]> {
   const result = await send<{ watched: Watched[] }>(hass, {
     type: `${DOMAIN}/set_watched`,

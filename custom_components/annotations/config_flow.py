@@ -20,6 +20,7 @@ from homeassistant.helpers import selector
 from .const import (
     CONF_ANNOUNCE_ENTITY,
     CONF_DETECT,
+    CONF_MIN_POWER,
     CONF_MIN_STEPS,
     CONF_NOTIFY_TARGETS,
     CONF_QUICK_LABELS,
@@ -28,6 +29,7 @@ from .const import (
     CONF_SIDEBAR,
     CONF_THROTTLE_MINUTES,
     DEFAULT_DETECT,
+    DEFAULT_MIN_POWER,
     DEFAULT_MIN_STEPS,
     DEFAULT_QUICK_LABELS,
     DEFAULT_QUIET_END,
@@ -123,6 +125,18 @@ class AnnotationsOptionsFlow(OptionsFlow):
                 ): selector.NumberSelector(
                     selector.NumberSelectorConfig(
                         min=1, max=100, step=1, mode=selector.NumberSelectorMode.BOX
+                    )
+                ),
+                vol.Required(
+                    CONF_MIN_POWER,
+                    default=current.get(CONF_MIN_POWER, DEFAULT_MIN_POWER),
+                ): selector.NumberSelector(
+                    selector.NumberSelectorConfig(
+                        min=0,
+                        max=20000,
+                        step=10,
+                        unit_of_measurement="W",
+                        mode=selector.NumberSelectorMode.BOX,
                     )
                 ),
             }
