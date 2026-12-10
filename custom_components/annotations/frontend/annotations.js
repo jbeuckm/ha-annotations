@@ -2266,7 +2266,7 @@ var Nt = class extends R {
 		};
 	}
 	constructor() {
-		super(), this._loadedKey = "", this._order = [], this._subscribed = !1, this._openedEditor = !1, this.entities = null, this.hours = 24, this.range = q(24 * K, Date.now()), this._annotations = [], this._history = {}, this._added = [], this._removed = [], this._draft = null, this._labels = [], this._adding = !1, this._loading = !1, this._changes = {}, this._showChanges = !0, this._editorAt = null, this._addError = "";
+		super(), this._loadedKey = "", this._order = [], this._subscribed = !1, this._laneWidth = 1e3, this._openedEditor = !1, this.entities = null, this.hours = 24, this.range = q(24 * K, Date.now()), this._annotations = [], this._history = {}, this._added = [], this._removed = [], this._draft = null, this._labels = [], this._adding = !1, this._loading = !1, this._changes = {}, this._showChanges = !0, this._editorAt = null, this._addError = "";
 	}
 	static {
 		this.styles = [Z, o`
@@ -2290,9 +2290,12 @@ var Nt = class extends R {
         color: var(--primary-color);
       }
       .lane {
+        /* Lined up with the charts below, which sit inside 16px padding. */
         display: block;
-        width: 100%;
+        width: calc(100% - 32px);
+        margin: 0 16px;
         height: 40px;
+        overflow: visible;
       }
       .lane text {
         font-size: 11px;
@@ -2348,7 +2351,10 @@ var Nt = class extends R {
     `];
 	}
 	connectedCallback() {
-		super.connectedCallback(), this._subscribed = !1, this.entities || this._loadRows();
+		super.connectedCallback(), this._subscribed = !1, typeof ResizeObserver < "u" && (this._laneObserver = new ResizeObserver((e) => {
+			let t = Math.round((e[0]?.contentRect.width ?? 0) - 32);
+			t > 0 && t !== this._laneWidth && (this._laneWidth = t, this.requestUpdate());
+		}), this._laneObserver.observe(this)), this.entities || this._loadRows();
 	}
 	_loadRows() {
 		try {
@@ -2367,7 +2373,7 @@ var Nt = class extends R {
 		} catch {}
 	}
 	disconnectedCallback() {
-		super.disconnectedCallback(), this._unsubscribe?.(), this._unsubscribe = void 0;
+		super.disconnectedCallback(), this._laneObserver?.disconnect(), this._unsubscribe?.(), this._unsubscribe = void 0;
 	}
 	willUpdate(e) {
 		let t = e.has("range") && e.get("range") !== void 0;
@@ -2515,7 +2521,7 @@ var Nt = class extends R {
 		this._added = this._added.filter((t) => t !== e), this._removed.includes(e) || (this._removed = [...this._removed, e]), this._saveRows();
 	}
 	_renderLane() {
-		let e = 1e3, t = this.range, n = [...this._annotations].sort((e, t) => e.start - t.start), r = [], i = n.map((e) => {
+		let e = Math.max(100, this._laneWidth), t = this.range, n = [...this._annotations].sort((e, t) => e.start - t.start), r = [], i = n.map((e) => {
 			let t = e.end ?? e.start, n = r.findIndex((t) => t < e.start);
 			return n === -1 && (n = Math.min(r.length, 2)), r[n] = Math.max(r[n] ?? 0, t), {
 				a: e,
@@ -2525,7 +2531,6 @@ var Nt = class extends R {
 		return O`<svg
       class="lane"
       viewBox="0 0 ${e} 40"
-      preserveAspectRatio="none"
       role="group"
       aria-label="All annotations in this period"
     >
@@ -2538,7 +2543,7 @@ var Nt = class extends R {
 					month: "short"
 				} : {}
 			});
-			return k`<text class="axis" x=${Math.min(940, a + 2)} y="39">${o}</text>`;
+			return k`<text class="axis" x=${a} y="39" text-anchor=${r === 0 ? "start" : r === 6 ? "end" : "middle"}>${o}</text>`;
 		})}
       ${i.map(({ a: n, track: r }) => {
 			let i = Math.max(0, J(n.start, t, e)), a = Math.min(e, J(n.end ?? n.start, t, e)), o = Math.max(3, a - i), s = 2 + r * 10;
@@ -2549,7 +2554,7 @@ var Nt = class extends R {
 				(e.key === "Enter" || e.key === " ") && (e.preventDefault(), this.edit(n));
 			}}>
           <rect x=${i} y=${s} width=${o} height="9" rx="2" fill=${Y(n)} fill-opacity="0.8"><title>${n.label}</title></rect>
-          ${o > 40 ? k`<text x=${i + 3} y=${s + 8}>${n.label}</text>` : j}
+          ${o > n.label.length * 5.6 + 6 ? k`<text x=${i + 3} y=${s + 8}>${n.label}</text>` : j}
         </g>`;
 		})}
     </svg>`;

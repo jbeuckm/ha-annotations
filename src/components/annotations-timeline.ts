@@ -126,9 +126,12 @@ export class AnnotationsTimeline extends LitElement {
         color: var(--primary-color);
       }
       .lane {
+        /* Lined up with the charts below, which sit inside 16px padding. */
         display: block;
-        width: 100%;
+        width: calc(100% - 32px);
+        margin: 0 16px;
         height: 40px;
+        overflow: visible;
       }
       .lane text {
         font-size: 11px;
@@ -184,9 +187,22 @@ export class AnnotationsTimeline extends LitElement {
     `,
   ];
 
+  private _laneObserver?: ResizeObserver;
+  private _laneWidth = 1000;
+
   connectedCallback(): void {
     super.connectedCallback();
     this._subscribed = false;
+    if (typeof ResizeObserver !== "undefined") {
+      this._laneObserver = new ResizeObserver((entries) => {
+        const width = Math.round((entries[0]?.contentRect.width ?? 0) - 32);
+        if (width > 0 && width !== this._laneWidth) {
+          this._laneWidth = width;
+          this.requestUpdate();
+        }
+      });
+      this._laneObserver.observe(this);
+    }
     if (!this.entities) this._loadRows();
   }
 
@@ -224,6 +240,7 @@ export class AnnotationsTimeline extends LitElement {
 
   disconnectedCallback(): void {
     super.disconnectedCallback();
+    this._laneObserver?.disconnect();
     this._unsubscribe?.();
     this._unsubscribe = undefined;
   }
@@ -507,7 +524,8 @@ export class AnnotationsTimeline extends LitElement {
   }
 
   private _renderLane() {
-    const width = 1000;
+    // Drawn at its real size (not stretched), so text keeps its shape.
+    const width = Math.max(100, this._laneWidth);
     const range = this.range;
     const sorted = [...this._annotations].sort((a, b) => a.start - b.start);
     // Stack overlapping bands into up to three tracks.
@@ -525,7 +543,6 @@ export class AnnotationsTimeline extends LitElement {
     return html`<svg
       class="lane"
       viewBox="0 0 ${width} 40"
-      preserveAspectRatio="none"
       role="group"
       aria-label="All annotations in this period"
     >
@@ -539,7 +556,8 @@ export class AnnotationsTimeline extends LitElement {
             ? { day: "numeric", month: "short" }
             : {}),
         });
-        return svg`<text class="axis" x=${Math.min(width - 60, x + 2)} y="39">${text}</text>`;
+        const anchor = i === 0 ? "start" : i === ticks ? "end" : "middle";
+        return svg`<text class="axis" x=${x} y="39" text-anchor=${anchor}>${text}</text>`;
       })}
       ${placed.map(({ a, track }) => {
         const x0 = Math.max(0, xOf(a.start, range, width));
@@ -556,7 +574,7 @@ export class AnnotationsTimeline extends LitElement {
             }
           }}>
           <rect x=${x0} y=${y} width=${w} height="9" rx="2" fill=${colorFor(a)} fill-opacity="0.8"><title>${a.label}</title></rect>
-          ${w > 40 ? svg`<text x=${x0 + 3} y=${y + 8}>${a.label}</text>` : nothing}
+          ${w > a.label.length * 5.6 + 6 ? svg`<text x=${x0 + 3} y=${y + 8}>${a.label}</text>` : nothing}
         </g>`;
       })}
     </svg>`;

@@ -245,6 +245,18 @@ describe("annotations-timeline", () => {
     );
   });
 
+  it("draws the time axis unstretched, its end labels inside the edges", async () => {
+    const { el } = await mount();
+    await el.updateComplete;
+    const lane = el.shadowRoot!.querySelector("svg.lane")!;
+    expect(lane.getAttribute("preserveAspectRatio")).toBeNull();
+    const anchors = [...lane.querySelectorAll("text.axis")].map((t) =>
+      t.getAttribute("text-anchor")
+    );
+    expect(anchors[0]).toBe("start");
+    expect(anchors.at(-1)).toBe("end");
+  });
+
   it("uses fixed entities on a card", async () => {
     const { hass } = fakeHass();
     const el = document.createElement(
