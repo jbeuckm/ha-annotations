@@ -320,8 +320,9 @@ live. There is nothing to turn on, and without Data Points nothing happens.
   Points suddenly has no notes at all, Annotations deletes nothing.
 - **Settings** shows how it's going ("In sync with Data Points · 42 notes ·
   last checked 1 min ago"), with **Sync now**. It shows nothing when Data
-  Points isn't installed. Sync problems are logged as warnings with the
-  note's id and the reason.
+  Points isn't installed; if the status or a sync can't be had, it says
+  why there, and Sync now tries again. Sync problems are logged as warnings
+  with the note's id and the reason.
 - **Moving back:** Settings → **Export in Data Points' format** downloads
   every annotation as Data Points events (`{"events": [...]}`, the shape
   Data Points stores). Synced ones keep their Data Points id and the rest
@@ -451,8 +452,9 @@ restart.
   several entities. `annotations/create` and `annotations/update` take an
   optional `parts` map of each entity's own `amount`, `start_ms` and
   `end_ms`.
-- **Settings:** `annotations/watched` and `annotations/set_watched`, plus
-  `annotations/import` (admin).
+- **Settings:** `annotations/watched` and `annotations/set_watched`.
+- **Import:** `annotations/import` (admin; `items`) adds annotations in
+  bulk, skipping repeats by `source_id`. The panel no longer uses it.
 - **Data Points:** `annotations/datapoints_status`,
   `annotations/datapoints_sync` (sync now; returns the status) and
   `annotations/datapoints_export` (every annotation as Data Points events).
