@@ -108,6 +108,7 @@ export class AnnotationsTimeline extends LitElement {
     css`
       :host {
         display: block;
+        container-type: inline-size;
       }
       nav {
         display: flex;
@@ -120,6 +121,22 @@ export class AnnotationsTimeline extends LitElement {
         flex: 1 1 12em;
         text-align: center;
         font-weight: 500;
+      }
+      .steps {
+        display: flex;
+        gap: 6px;
+      }
+      /* In a card or on a phone: the period on its own line, the buttons
+       * on one line under it. */
+      @container (max-width: 600px) {
+        nav .range {
+          order: -1;
+          flex-basis: 100%;
+          text-align: left;
+        }
+        .steps {
+          margin-left: auto;
+        }
       }
       nav button[aria-pressed="true"] {
         border-color: var(--primary-color);
@@ -632,30 +649,32 @@ export class AnnotationsTimeline extends LitElement {
             </button>`
         )}
         <span class="range">${label}</span>
-        <button
-          aria-label="Earlier"
-          @click=${() => (this.range = pan(range, -0.5))}
-        >
-          ‹
-        </button>
-        <button
-          aria-label="Zoom out"
-          @click=${() => (this.range = zoom(range, 2))}
-        >
-          −
-        </button>
-        <button
-          aria-label="Zoom in"
-          @click=${() => (this.range = zoom(range, 0.5))}
-        >
-          +
-        </button>
-        <button
-          aria-label="Later"
-          @click=${() => (this.range = pan(range, 0.5))}
-        >
-          ›
-        </button>
+        <span class="steps">
+          <button
+            aria-label="Earlier"
+            @click=${() => (this.range = pan(range, -0.5))}
+          >
+            ‹
+          </button>
+          <button
+            aria-label="Zoom out"
+            @click=${() => (this.range = zoom(range, 2))}
+          >
+            −
+          </button>
+          <button
+            aria-label="Zoom in"
+            @click=${() => (this.range = zoom(range, 0.5))}
+          >
+            +
+          </button>
+          <button
+            aria-label="Later"
+            @click=${() => (this.range = pan(range, 0.5))}
+          >
+            ›
+          </button>
+        </span>
       </nav>
       ${this._renderLane()}
       <div class="rows">

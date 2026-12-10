@@ -2275,6 +2275,7 @@ var Pt = class extends R {
 		this.styles = [Z, o`
       :host {
         display: block;
+        container-type: inline-size;
       }
       nav {
         display: flex;
@@ -2287,6 +2288,22 @@ var Pt = class extends R {
         flex: 1 1 12em;
         text-align: center;
         font-weight: 500;
+      }
+      .steps {
+        display: flex;
+        gap: 6px;
+      }
+      /* In a card or on a phone: the period on its own line, the buttons
+       * on one line under it. */
+      @container (max-width: 600px) {
+        nav .range {
+          order: -1;
+          flex-basis: 100%;
+          text-align: left;
+        }
+        .steps {
+          margin-left: auto;
+        }
       }
       nav button[aria-pressed="true"] {
         border-color: var(--primary-color);
@@ -2596,30 +2613,32 @@ var Pt = class extends R {
               ${e.label}
             </button>`)}
         <span class="range">${i}</span>
-        <button
-          aria-label="Earlier"
-          @click=${() => this.range = dt(t, -.5)}
-        >
-          ‹
-        </button>
-        <button
-          aria-label="Zoom out"
-          @click=${() => this.range = ut(t, 2)}
-        >
-          −
-        </button>
-        <button
-          aria-label="Zoom in"
-          @click=${() => this.range = ut(t, .5)}
-        >
-          +
-        </button>
-        <button
-          aria-label="Later"
-          @click=${() => this.range = dt(t, .5)}
-        >
-          ›
-        </button>
+        <span class="steps">
+          <button
+            aria-label="Earlier"
+            @click=${() => this.range = dt(t, -.5)}
+          >
+            ‹
+          </button>
+          <button
+            aria-label="Zoom out"
+            @click=${() => this.range = ut(t, 2)}
+          >
+            −
+          </button>
+          <button
+            aria-label="Zoom in"
+            @click=${() => this.range = ut(t, .5)}
+          >
+            +
+          </button>
+          <button
+            aria-label="Later"
+            @click=${() => this.range = dt(t, .5)}
+          >
+            ›
+          </button>
+        </span>
       </nav>
       ${this._renderLane()}
       <div class="rows">
