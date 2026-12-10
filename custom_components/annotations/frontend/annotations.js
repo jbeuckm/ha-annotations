@@ -1170,7 +1170,7 @@ var vt = class extends B {
         border-top: 1px solid var(--divider-color, #eee);
       }
       input[type="number"] {
-        width: 5em;
+        width: 7em;
       }
       section {
         margin-top: 20px;
