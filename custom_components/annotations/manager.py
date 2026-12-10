@@ -15,6 +15,7 @@ from .const import (
     DEFAULT_MIN_POWER,
     DOMAIN,
     EVENT_CHANGED,
+    EVENT_LOGGED,
     GAP_MINUTES,
     KEY_PROMPTER,
     KEY_STORE,
@@ -36,8 +37,26 @@ def get_store(hass: HomeAssistant) -> AnnotationStore:
     return store
 
 
-def _changed(hass: HomeAssistant, action: str, annotation_id: str) -> None:
-    hass.bus.async_fire(EVENT_CHANGED, {"action": action, "id": annotation_id})
+def _changed(
+    hass: HomeAssistant,
+    action: str,
+    annotation_id: str,
+    annotation: dict[str, Any] | None = None,
+) -> None:
+    data: dict[str, Any] = {"action": action, "id": annotation_id}
+    if annotation is not None:
+        # Carried so the logbook can say what was annotated.
+        data |= {
+            "label": annotation["label"],
+            "entity_ids": annotation["entity_ids"],
+            "start": annotation["start"],
+            "end": annotation["end"],
+        }
+    hass.bus.async_fire(EVENT_CHANGED, data)
+    if annotation is not None:
+        # Its own event type, so the logbook shows these and not every
+        # library or prompt change.
+        hass.bus.async_fire(EVENT_LOGGED, data)
 
 
 async def async_create(hass: HomeAssistant, data: dict[str, Any]) -> dict[str, Any]:
@@ -50,7 +69,7 @@ async def async_create(hass: HomeAssistant, data: dict[str, Any]) -> dict[str, A
         created.get("parts") or {}
     ):
         created = await _async_fill_amount(hass, created)
-    _changed(hass, "create", created["id"])
+    _changed(hass, "create", created["id"], created)
     await _async_logbook(hass, created)
     await _async_close_answered(hass, created)
     return created
@@ -100,16 +119,17 @@ async def async_update(
         raise ServiceValidationError(f"Unknown annotation: {annotation_id}") from err
     except InvalidAnnotation as err:
         raise ServiceValidationError(str(err)) from err
-    _changed(hass, "update", annotation_id)
+    _changed(hass, "update", annotation_id, updated)
     await _async_close_answered(hass, updated)
     return updated
 
 
 async def async_delete(hass: HomeAssistant, annotation_id: str) -> None:
     store = get_store(hass)
+    gone = await hass.async_add_executor_job(store.get, annotation_id)
     if not await hass.async_add_executor_job(store.delete, annotation_id):
         raise ServiceValidationError(f"Unknown annotation: {annotation_id}")
-    _changed(hass, "delete", annotation_id)
+    _changed(hass, "delete", annotation_id, gone)
 
 
 async def async_list(hass: HomeAssistant, **filters: Any) -> list[dict[str, Any]]:

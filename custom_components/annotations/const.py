@@ -15,6 +15,7 @@ PANEL_TITLE = "Annotations"
 PANEL_ICON = "mdi:tag-text-outline"
 
 EVENT_CHANGED = f"{DOMAIN}_changed"
+EVENT_LOGGED = f"{DOMAIN}_annotation"
 
 MAX_LABEL = 64
 MAX_NOTE = 2000
