@@ -289,7 +289,7 @@ class DescribeTogether:
         [item] = await house.async_scan()
         assert item["entity_ids"] == ["sensor.water", "sensor.gas"]
         house._async_prompt.assert_awaited_once()
-        assert "water 20 gal + gas 14 ft³ changed together" in house.describe(item)
+        assert "Water 20 gal + gas 14 ft³ changed together" in house.describe(item)
         [guess, *_] = await house.async_suggest(item)
         assert guess["label"] == "shower"
         assert await house.async_scan() == []  # not asked again

@@ -161,7 +161,7 @@ class DescribeUsingRuns:
     def it_describes_a_run_by_its_draw(self):
         item = {"kind": "on_off", "start": 0, "end": 3 * M, "amount": 90}
         assert describe(item, "House power", "W", UTC) == (
-            "something drew 1.8 kW for 3 min on House power, 00:00–00:03"
+            "Something drew 1.8 kW for 3 min on House power, 00:00–00:03"
         )
 
     def it_does_not_let_a_long_run_hide_one_on_top(self):

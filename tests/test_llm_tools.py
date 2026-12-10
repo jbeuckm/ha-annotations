@@ -61,7 +61,7 @@ def it_reads_back_an_appliance_run_as_power_not_energy():
     }
     out = candidate(span, "House power", "W", ZONE)
     assert out["description"] == (
-        "something drew 5.0 kW for 50 min on House power, 15:02–15:52"
+        "Something drew 5.0 kW for 50 min on House power, 15:02–15:52"
     )
     assert out["draw"] == 5000.0
     assert out["amount_unit"] == "Wh"

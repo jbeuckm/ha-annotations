@@ -269,4 +269,5 @@ def describe(
     span = clock(item["start"])
     if item["end"] > item["start"]:
         span += f"–{clock(item['end'])}"
-    return f"{what}, {span}"
+    # It starts a notification, a to-do item or a sentence read out.
+    return f"{what[:1].upper()}{what[1:]}, {span}"
