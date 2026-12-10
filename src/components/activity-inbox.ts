@@ -4,8 +4,11 @@ import {
   fetchEvents,
   fetchLabels,
   fetchNotes,
+  fetchSimilar,
   ignoreEvent,
+  ignoreMany,
   labelEvent,
+  labelMany,
 } from "../lib/api";
 import { eventAmounts, formatSpan } from "../lib/format";
 import { mergeLabels } from "../lib/labels";
@@ -13,6 +16,13 @@ import type { ActivityEvent, HassLike } from "../lib/types";
 import "./event-chart";
 
 const LABEL_HISTORY_DAYS = 90;
+
+/** A bulk action waiting for the user's confirmation. */
+export interface BulkOffer {
+  kind: "label" | "ignore";
+  label?: string;
+  ids: string[];
+}
 
 /** Unlabelled events, each with a mini chart, label chips and Ignore. */
 export class ActivityInbox extends LitElement {
@@ -24,6 +34,7 @@ export class ActivityInbox extends LitElement {
     _busy: { state: true },
     _error: { state: true },
     _drafts: { state: true },
+    _offer: { state: true },
   };
 
   declare hass?: HassLike;
@@ -33,6 +44,7 @@ export class ActivityInbox extends LitElement {
   declare _busy: Set<string>;
   declare _error: string;
   declare _drafts: Record<string, string>;
+  declare _offer: BulkOffer | null;
 
   private _unsubscribe?: () => void;
   private _started = false;
@@ -45,6 +57,7 @@ export class ActivityInbox extends LitElement {
     this._busy = new Set();
     this._error = "";
     this._drafts = {};
+    this._offer = null;
   }
 
   static styles = css`
@@ -74,6 +87,27 @@ export class ActivityInbox extends LitElement {
       font-size: 0.9em;
       margin: 2px 0 6px;
     }
+    .offer {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+      padding: 12px 16px;
+      background: var(--secondary-background-color, #f5f5f5);
+      border-bottom: 1px solid var(--divider-color, #e0e0e0);
+    }
+    .offer span {
+      flex: 1 1 14em;
+    }
+    button.primary {
+      background: var(--primary-color, #03a9f4);
+      border-color: var(--primary-color, #03a9f4);
+      color: var(--text-primary-color, #fff);
+    }
+    .suggest {
+      color: var(--secondary-text-color);
+      font-size: 0.9em;
+    }
     .chips {
       display: flex;
       flex-wrap: wrap;
@@ -89,6 +123,9 @@ export class ActivityInbox extends LitElement {
       background: var(--card-background-color, #fff);
       color: var(--primary-text-color);
       padding: 4px 12px;
+    }
+    button.chip {
+      border-style: dashed;
     }
     button.chip:hover,
     button.chip:focus-visible {
@@ -189,15 +226,91 @@ export class ActivityInbox extends LitElement {
     }
   }
 
-  label(eventId: string, label: string): Promise<void> {
+  async label(eventId: string, label: string): Promise<void> {
     const clean = label.trim();
-    if (!clean || !this.hass) return Promise.resolve();
-    return this._act(eventId, () => labelEvent(this.hass!, eventId, clean));
+    if (!clean || !this.hass) return;
+    const hass = this.hass;
+    let labelled = false;
+    await this._act(eventId, async () => {
+      await labelEvent(hass, eventId, clean);
+      labelled = true;
+    });
+    if (labelled) await this._offerSimilar(eventId, "label", clean);
   }
 
   ignore(eventId: string): Promise<void> {
     if (!this.hass) return Promise.resolve();
     return this._act(eventId, () => ignoreEvent(this.hass!, eventId));
+  }
+
+  /** Ask before ignoring this event and every one like it. */
+  async ignoreSimilar(eventId: string): Promise<void> {
+    await this._offerSimilar(eventId, "ignore");
+  }
+
+  private async _offerSimilar(
+    eventId: string,
+    kind: BulkOffer["kind"],
+    label?: string
+  ): Promise<void> {
+    if (!this.hass) return;
+    try {
+      const similar = await fetchSimilar(this.hass, eventId);
+      const ids = similar.map((e) => e.id);
+      if (kind === "ignore") ids.unshift(eventId);
+      this._offer = ids.length ? { kind, label, ids } : null;
+    } catch {
+      this._offer = null;
+    }
+  }
+
+  async confirmOffer(): Promise<void> {
+    const offer = this._offer;
+    if (!offer || !this.hass) return;
+    this._offer = null;
+    const hass = this.hass;
+    const ids = new Set(offer.ids);
+    this._busy = new Set([...this._busy, ...ids]);
+    try {
+      if (offer.kind === "label" && offer.label) {
+        await labelMany(hass, offer.ids, offer.label);
+      } else {
+        await ignoreMany(hass, offer.ids);
+      }
+      this._events = (this._events ?? []).filter((e) => !ids.has(e.id));
+      this._error = "";
+    } catch (err) {
+      this._error =
+        (err as { message?: string })?.message ?? String(err ?? "Failed");
+    } finally {
+      this._busy = new Set([...this._busy].filter((id) => !ids.has(id)));
+    }
+    void this.refresh();
+  }
+
+  dismissOffer(): void {
+    this._offer = null;
+  }
+
+  private _renderOffer() {
+    const offer = this._offer;
+    if (!offer) return nothing;
+    const n = offer.ids.length;
+    const events = n === 1 ? "event" : "events";
+    const text =
+      offer.kind === "label"
+        ? `${n} more ${events} look${n === 1 ? "s" : ""} like this. Label ${n === 1 ? "it" : "them"} "${offer.label}" too?`
+        : `Ignore this and ${n - 1} similar ${n - 1 === 1 ? "event" : "events"}?`;
+    const action = offer.kind === "label" ? `Label ${n}` : `Ignore ${n}`;
+    return html`<div class="offer" role="status">
+      <span>${text}</span>
+      <button class="primary confirm" @click=${() => this.confirmOffer()}>
+        ${action}
+      </button>
+      <button class="dismiss" @click=${() => this.dismissOffer()}>
+        No thanks
+      </button>
+    </div>`;
   }
 
   private _onKey(ev: KeyboardEvent, eventId: string) {
@@ -228,6 +341,9 @@ export class ActivityInbox extends LitElement {
           ></household-activity-event-chart>`
       )}
       <div class="chips">
+        ${this._labels.length
+          ? html`<span class="suggest">Label as:</span>`
+          : nothing}
         ${this._labels.map(
           (label) =>
             html`<button
@@ -258,6 +374,13 @@ export class ActivityInbox extends LitElement {
         >
           Ignore
         </button>
+        <button
+          class="ignore ignore-similar"
+          ?disabled=${busy}
+          @click=${() => this.ignoreSimilar(event.id)}
+        >
+          Ignore all like this
+        </button>
       </div>
     </div>`;
   }
@@ -269,6 +392,7 @@ export class ActivityInbox extends LitElement {
     return html`${this._error
       ? html`<div class="error" role="alert">${this._error}</div>`
       : nothing}
+    ${this._renderOffer()}
     ${this._events.length
       ? this._events.map((event) => this._renderEvent(event))
       : html`<div class="empty">

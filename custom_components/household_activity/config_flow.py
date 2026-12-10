@@ -18,9 +18,13 @@ from .bumps import detect_mode
 from .const import (
     CONF_GAP_MINUTES,
     CONF_METERS,
+    CONF_MIN_DURATION,
+    CONF_MIN_STEPS,
     CONF_NOTIFY_SERVICE,
     CONF_SCAN_INTERVAL,
     DEFAULT_GAP_MINUTES,
+    DEFAULT_MIN_DURATION,
+    DEFAULT_MIN_STEPS,
     DEFAULT_SCAN_INTERVAL,
     DOMAIN,
 )
@@ -122,6 +126,22 @@ class HouseholdActivityOptionsFlow(OptionsFlow):
                 ): selector.NumberSelector(
                     selector.NumberSelectorConfig(
                         min=1, max=120, step=1, unit_of_measurement="min"
+                    )
+                ),
+                vol.Required(
+                    CONF_MIN_STEPS,
+                    default=current.get(CONF_MIN_STEPS, DEFAULT_MIN_STEPS),
+                ): selector.NumberSelector(
+                    selector.NumberSelectorConfig(
+                        min=1, max=100, step=1, mode=selector.NumberSelectorMode.BOX
+                    )
+                ),
+                vol.Required(
+                    CONF_MIN_DURATION,
+                    default=current.get(CONF_MIN_DURATION, DEFAULT_MIN_DURATION),
+                ): selector.NumberSelector(
+                    selector.NumberSelectorConfig(
+                        min=0, max=240, step=1, unit_of_measurement="min"
                     )
                 ),
             }

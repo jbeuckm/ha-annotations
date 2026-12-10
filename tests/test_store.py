@@ -115,3 +115,20 @@ class DescribeMeta:
         store.set_meta("k", "1")
         store.set_meta("k", "2")
         assert store.get_meta("k") == "2"
+
+
+class DescribeDelete:
+    def it_removes_only_unlabelled_events(self, tmp_path):
+        store = EventStore(str(tmp_path / "d.db"))
+        group = {
+            "start": 0,
+            "end": 60_000,
+            "meters": {"sensor.x": {"amount": 1, "start": 0, "end": 60_000}},
+        }
+        [a] = store.upsert([group], 0)
+        [b] = store.upsert([{**group, "start": 10**7, "end": 10**7 + 60_000}], 0)
+        store.set_status(b["id"], "labelled", "x")
+        assert store.delete([a["id"], b["id"]]) == 1
+        assert store.get(a["id"]) is None
+        assert store.get(b["id"]) is not None
+        assert store.delete([]) == 0

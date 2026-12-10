@@ -2,7 +2,8 @@ import type { ActivityEvent, HassLike } from "./types";
 
 export function meterName(hass: HassLike, entityId: string): string {
   const name = hass.states[entityId]?.attributes.friendly_name;
-  return typeof name === "string" && name ? name : entityId;
+  // Device-derived names such as "gas_meter Reading" read better with spaces.
+  return typeof name === "string" && name ? name.replace(/_/g, " ") : entityId;
 }
 
 export function meterUnit(hass: HassLike, entityId: string): string {

@@ -115,13 +115,87 @@ class DescribeScan:
         assert start == NOW - timedelta(hours=4)
 
     async def it_notifies_only_for_recent_events(self, hass, store):
-        runtime = _runtime(hass, store, notify_service="notify.mobile_app_phone")
+        runtime = _runtime(
+            hass, store, notify_service="notify.mobile_app_phone", min_steps=1
+        )
         t = NOW - timedelta(hours=5)
         runtime._async_points = AsyncMock(
             return_value=[(_ms(t), 1.0), (_ms(t + timedelta(minutes=1)), 2.0)]
         )
         await runtime.async_scan()
         hass.services.async_call.assert_not_called()
+
+    async def it_drops_events_smaller_than_the_minimum_steps(self, hass, store):
+        runtime = _runtime(hass, store)
+        t = NOW - timedelta(hours=2)
+        points = [
+            (_ms(t), 100.0),
+            # One 2-step tick: below the default of 3 steps.
+            (_ms(t + timedelta(minutes=1)), 102.0),
+            # 30 minutes later, three ticks in a row: 6, kept.
+            (_ms(t + timedelta(minutes=31)), 104.0),
+            (_ms(t + timedelta(minutes=33)), 106.0),
+            (_ms(t + timedelta(minutes=35)), 108.0),
+        ]
+        runtime._async_points = AsyncMock(return_value=points)
+        created = await runtime.async_scan()
+        assert [e["meters"]["sensor.water"]["amount"] for e in created] == [6]
+        assert store.get_meta("step:sensor.water") == "2.0"
+
+    async def it_drops_events_shorter_than_the_minimum_duration(self, hass, store):
+        runtime = _runtime(hass, store, min_steps=1, min_duration_minutes=5)
+        t = NOW - timedelta(hours=2)
+        runtime._async_points = AsyncMock(
+            return_value=[(_ms(t), 1.0), (_ms(t + timedelta(minutes=1)), 9.0)]
+        )
+        assert await runtime.async_scan() == []
+
+    async def it_purges_queued_events_below_a_raised_threshold(self, hass, store):
+        small = _event(store, minutes_ago=300)  # amount 40
+        runtime = _runtime(hass, store, min_steps=5)
+        store.set_meta("step:sensor.water", "10")
+        runtime._async_points = AsyncMock(return_value=[])
+        await runtime.async_scan()
+        assert store.get(small["id"]) is None
+        hass.bus.async_fire.assert_called_with(EVENT_CHANGED)
+
+    async def it_keeps_queued_events_that_still_qualify(self, hass, store):
+        kept = _event(store, minutes_ago=300)
+        runtime = _runtime(hass, store)
+        store.set_meta("step:sensor.water", "10")
+        runtime._async_points = AsyncMock(return_value=[])
+        await runtime.async_scan()
+        assert store.get(kept["id"]) is not None
+
+
+class DescribeSimilar:
+    async def it_finds_unlabelled_events_with_similar_amount_and_length(
+        self, hass, store
+    ):
+        runtime = _runtime(hass, store)
+        first = _event(store, minutes_ago=30)
+        twin = _event(store, minutes_ago=300)
+        longer = _event(store, minutes_ago=600, length=40)
+        done = _event(store, minutes_ago=900)
+        store.set_status(done["id"], "ignored")
+        similar = await runtime.async_similar(first["id"])
+        assert [e["id"] for e in similar] == [twin["id"]]
+        assert longer["id"] not in [e["id"] for e in similar]
+
+    async def it_labels_many_and_skips_ones_already_handled(self, hass, store):
+        runtime = _runtime(hass, store)
+        a = _event(store, minutes_ago=30)
+        b = _event(store, minutes_ago=300)
+        store.set_status(b["id"], "ignored")
+        assert await runtime.async_label_many([a["id"], b["id"]], "shower") == 1
+        assert store.get(a["id"])["label"] == "shower"
+        assert hass.services.async_call.await_count >= 1
+
+    async def it_ignores_many(self, hass, store):
+        runtime = _runtime(hass, store)
+        ids = [_event(store, minutes_ago=m)["id"] for m in (30, 300)]
+        assert await runtime.async_ignore_many([*ids, "missing"]) == 2
+        assert store.count("new") == 0
 
 
 class DescribeLabel:

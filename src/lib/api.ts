@@ -40,6 +40,38 @@ export function ignoreEvent(hass: HassLike, eventId: string): Promise<unknown> {
   });
 }
 
+/** Unlabelled events like this one: same meters, similar amount and length. */
+export async function fetchSimilar(
+  hass: HassLike,
+  eventId: string
+): Promise<ActivityEvent[]> {
+  const result = await hass.connection.sendMessagePromise<{
+    events: ActivityEvent[];
+  }>({ type: `${DOMAIN}/similar`, event_id: eventId });
+  return result.events ?? [];
+}
+
+export async function labelMany(
+  hass: HassLike,
+  eventIds: string[],
+  label: string
+): Promise<number> {
+  const result = await hass.connection.sendMessagePromise<{
+    labelled: number;
+  }>({ type: `${DOMAIN}/label_many`, event_ids: eventIds, label });
+  return result.labelled ?? 0;
+}
+
+export async function ignoreMany(
+  hass: HassLike,
+  eventIds: string[]
+): Promise<number> {
+  const result = await hass.connection.sendMessagePromise<{
+    ignored: number;
+  }>({ type: `${DOMAIN}/ignore_many`, event_ids: eventIds });
+  return result.ignored ?? 0;
+}
+
 /** Data Points notes overlapping a range. Empty when Data Points is missing. */
 export async function fetchNotes(
   hass: HassLike,

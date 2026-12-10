@@ -15,12 +15,19 @@ each one uses and costs.
   with state class `total` or `total_increasing`). Every 15 minutes it looks
   at recorder history and finds usage bumps: runs of increases with no gap
   longer than 10 minutes.
+- **Skips noise**: an event must use at least 3 of the meter's smallest
+  increments (a gas meter that counts in 2 ft³ steps needs 6 ft³), so a lone
+  furnace tick never reaches the inbox. Both this and a minimum duration are
+  options; raising them also clears queued events that no longer qualify.
 - **Groups bumps that overlap on different meters** into one event. Hot water
   shows up on both the gas and the water meter, for example.
 - **Inbox panel** (sidebar: _Activity_): each unlabelled event shows its time
   span, the amount per meter, a small chart of each meter around it, and chips
   for labels you have used before. Tap a chip, or type a new label and press
   Enter. **Ignore** removes an event without labelling it.
+- **Bulk actions**: after you label an event, the inbox offers to give the same
+  label to unlabelled events with the same meters and a similar amount and
+  length. **Ignore all like this** does the same for ignoring. Both ask first.
 - **Lovelace card** `custom:household-activity-inbox-card`, the same inbox for
   a dashboard.
 - **Phone notifications (optional)**: for each new event, a notification asks
@@ -79,6 +86,8 @@ inbox without a notification.
 `household_activity/events` (`status`: `new`, `labelled`, `ignored` or null;
 `limit`; optional `start_ms`, `end_ms`), `household_activity/labels`,
 `household_activity/label`, `household_activity/ignore`,
+`household_activity/similar` (`event_id`), `household_activity/label_many`
+(`event_ids`, `label`), `household_activity/ignore_many` (`event_ids`),
 `household_activity/scan` (admin) and `household_activity/config`.
 
 The event `household_activity_events_changed` fires whenever the inbox changes.

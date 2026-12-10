@@ -1,6 +1,6 @@
 {
   "name": "ha-household-activity",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "private": true,
   "description": "Build and development entrypoints for the Household Activity Home Assistant integration.",
   "license": "Apache-2.0",

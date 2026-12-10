@@ -233,6 +233,18 @@ class EventStore:
         assert event is not None
         return event
 
+    def delete(self, event_ids: list[str]) -> int:
+        """Remove unlabelled events; labelled and ignored ones are kept."""
+        if not event_ids:
+            return 0
+        marks = ",".join("?" * len(event_ids))
+        with closing(self._connect()) as conn, conn:
+            cursor = conn.execute(
+                f"DELETE FROM events WHERE status = ? AND id IN ({marks})",  # noqa: S608
+                (STATUS_NEW, *event_ids),
+            )
+        return cursor.rowcount
+
     def recent_labels(self, limit: int = 20) -> list[str]:
         """Distinct labels, most recently used first (case-insensitive)."""
         with closing(self._connect()) as conn:

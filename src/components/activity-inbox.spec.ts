@@ -12,7 +12,14 @@ const EVENT: ActivityEvent = {
   label: null,
 };
 
-function fakeHass(events: ActivityEvent[]) {
+const TWIN: ActivityEvent = {
+  ...EVENT,
+  id: "e2",
+  start: EVENT.start - 86_400_000,
+  end: EVENT.end - 86_400_000,
+};
+
+function fakeHass(events: ActivityEvent[], similar: ActivityEvent[] = []) {
   const sendMessagePromise = vi.fn(async (msg: Record<string, unknown>) => {
     switch (msg.type) {
       case "household_activity/events":
@@ -27,6 +34,12 @@ function fakeHass(events: ActivityEvent[]) {
         };
       case "history/history_during_period":
         return {};
+      case "household_activity/similar":
+        return { events: similar };
+      case "household_activity/label_many":
+        return { labelled: (msg.event_ids as string[]).length };
+      case "household_activity/ignore_many":
+        return { ignored: (msg.event_ids as string[]).length };
       default:
         return {};
     }
@@ -118,6 +131,82 @@ describe("household-activity-inbox", () => {
       type: "household_activity/ignore",
       event_id: "e1",
     });
+  });
+
+  it("marks the chips as suggestions", async () => {
+    const { hass } = fakeHass([EVENT]);
+    const el = await mount(hass);
+    expect(el.shadowRoot!.querySelector(".suggest")?.textContent).toBe(
+      "Label as:"
+    );
+  });
+
+  it("offers to label similar events after labelling one", async () => {
+    const { hass, sendMessagePromise } = fakeHass([EVENT, TWIN], [TWIN]);
+    const el = await mount(hass);
+    el.shadowRoot!.querySelector<HTMLButtonElement>("button.chip")!.click();
+    await vi.waitFor(() => {
+      if (!el.shadowRoot!.querySelector(".offer")) throw new Error("no offer");
+    });
+    expect(el.shadowRoot!.querySelector(".offer")?.textContent).toContain(
+      'Label it "dishwasher" too?'
+    );
+    el.shadowRoot!.querySelector<HTMLButtonElement>("button.confirm")!.click();
+    await vi.waitFor(() => {
+      if (el.shadowRoot!.querySelector(".offer"))
+        throw new Error("still offered");
+    });
+    expect(sendMessagePromise).toHaveBeenCalledWith({
+      type: "household_activity/label_many",
+      event_ids: ["e2"],
+      label: "dishwasher",
+    });
+  });
+
+  it("asks before ignoring all events like this one", async () => {
+    const { hass, sendMessagePromise } = fakeHass([EVENT, TWIN], [TWIN]);
+    const el = await mount(hass);
+    el.shadowRoot!.querySelector<HTMLButtonElement>(
+      "button.ignore-similar"
+    )!.click();
+    await vi.waitFor(() => {
+      if (!el.shadowRoot!.querySelector(".offer")) throw new Error("no offer");
+    });
+    expect(el.shadowRoot!.querySelector(".offer")?.textContent).toContain(
+      "Ignore this and 1 similar event?"
+    );
+    el.shadowRoot!.querySelector<HTMLButtonElement>("button.confirm")!.click();
+    await vi.waitFor(() => {
+      if (
+        !sendMessagePromise.mock.calls.some(
+          ([m]) => m.type === "household_activity/ignore_many"
+        )
+      )
+        throw new Error("not sent");
+    });
+    expect(sendMessagePromise).toHaveBeenCalledWith({
+      type: "household_activity/ignore_many",
+      event_ids: ["e1", "e2"],
+    });
+  });
+
+  it("does not ignore anything when the offer is declined", async () => {
+    const { hass, sendMessagePromise } = fakeHass([EVENT], [TWIN]);
+    const el = await mount(hass);
+    el.shadowRoot!.querySelector<HTMLButtonElement>(
+      "button.ignore-similar"
+    )!.click();
+    await vi.waitFor(() => {
+      if (!el.shadowRoot!.querySelector(".offer")) throw new Error("no offer");
+    });
+    el.shadowRoot!.querySelector<HTMLButtonElement>("button.dismiss")!.click();
+    await el.updateComplete;
+    expect(el.shadowRoot!.querySelector(".offer")).toBeNull();
+    expect(
+      sendMessagePromise.mock.calls.some(([m]) =>
+        String(m.type).endsWith("ignore_many")
+      )
+    ).toBe(false);
   });
 
   it("shows an empty state", async () => {

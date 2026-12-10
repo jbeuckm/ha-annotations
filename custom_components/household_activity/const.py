@@ -10,10 +10,21 @@ CONF_NOTIFY_SERVICE = "notify_service"
 CONF_SCAN_INTERVAL = "scan_interval_minutes"
 CONF_GAP_MINUTES = "gap_minutes"
 CONF_LOOKBACK_HOURS = "lookback_hours"
+CONF_MIN_STEPS = "min_steps"
+CONF_MIN_DURATION = "min_duration_minutes"
 
 DEFAULT_SCAN_INTERVAL = 15
 DEFAULT_GAP_MINUTES = 10
 DEFAULT_LOOKBACK_HOURS = 48
+# An event must use at least this many of the meter's smallest increments on
+# some meter. A gas meter that counts in 2 ft³ steps needs 6 ft³, so a lone
+# furnace tick never reaches the inbox.
+DEFAULT_MIN_STEPS = 3
+DEFAULT_MIN_DURATION = 0
+# Events count as similar when every shared meter's amount, and the duration,
+# are within this fraction of each other.
+SIMILAR_TOLERANCE = 0.35
+SIMILAR_DURATION_SLACK_MINUTES = 3
 # Bumps that ended less than this long ago may still be running; the next scan
 # picks them up once they have settled.
 SETTLE_MINUTES = 10

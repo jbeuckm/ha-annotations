@@ -17,17 +17,23 @@ from .const import (
     CONF_GAP_MINUTES,
     CONF_LOOKBACK_HOURS,
     CONF_METERS,
+    CONF_MIN_DURATION,
+    CONF_MIN_STEPS,
     CONF_NOTIFY_SERVICE,
     CONF_SCAN_INTERVAL,
     DATAPOINTS_DOMAIN,
     DEFAULT_GAP_MINUTES,
     DEFAULT_LOOKBACK_HOURS,
+    DEFAULT_MIN_DURATION,
+    DEFAULT_MIN_STEPS,
     DEFAULT_SCAN_INTERVAL,
     DOMAIN,
     GROUP_SLACK_MINUTES,
     NOTIFY_LABEL_COUNT,
     PANEL_URL_PATH,
     SETTLE_MINUTES,
+    SIMILAR_DURATION_SLACK_MINUTES,
+    SIMILAR_TOLERANCE,
     STATUS_IGNORED,
     STATUS_LABELLED,
     STATUS_NEW,
@@ -36,6 +42,9 @@ from .events import (
     describe_event,
     encode_action,
     group_bumps,
+    is_significant,
+    is_similar,
+    meter_step,
     parse_action,
     record_payload,
     settled,
@@ -47,6 +56,9 @@ _LOGGER = logging.getLogger(__name__)
 
 EVENT_CHANGED = f"{DOMAIN}_events_changed"
 META_LAST_SCAN = "last_scan_ms"
+META_STEP = "step:"
+# Enough to hold every unlabelled event when re-checking them.
+MAX_INBOX = 5000
 # Each scan re-reads this much history before the last scan, so a bump that
 # straddled the previous scan is seen whole.
 RESCAN_OVERLAP = timedelta(hours=3)
@@ -73,6 +85,15 @@ class Runtime:
     @property
     def gap_minutes(self) -> float:
         return float(self.options.get(CONF_GAP_MINUTES, DEFAULT_GAP_MINUTES))
+
+    @property
+    def min_steps(self) -> float:
+        return float(self.options.get(CONF_MIN_STEPS, DEFAULT_MIN_STEPS))
+
+    @property
+    def min_duration_ms(self) -> float:
+        minutes = float(self.options.get(CONF_MIN_DURATION, DEFAULT_MIN_DURATION))
+        return minutes * 60_000
 
     @property
     def notify_service(self) -> str | None:
@@ -123,6 +144,7 @@ class Runtime:
         now_ms = now.timestamp() * 1000
         settle_ms = SETTLE_MINUTES * 60_000
         bumps_by_meter: dict[str, list] = {}
+        steps: dict[str, float] = {}
         for entity_id in self.meters:
             points = await self._async_points(entity_id, start, now)
             state = self.hass.states.get(entity_id)
@@ -130,24 +152,59 @@ class Runtime:
             if mode != "counter":
                 _LOGGER.warning("%s is not a cumulative meter; skipping", entity_id)
                 continue
+            step = await self._async_step(entity_id, points)
+            if step:
+                steps[entity_id] = step
             bumps = await self.hass.async_add_executor_job(
                 partial(find_bumps, mode=mode, gap_minutes=self.gap_minutes),
                 [list(point) for point in points],
             )
             bumps_by_meter[entity_id] = settled(bumps, now_ms, settle_ms)
-        groups = group_bumps(bumps_by_meter, GROUP_SLACK_MINUTES * 60_000)
+        groups = [
+            group
+            for group in group_bumps(bumps_by_meter, GROUP_SLACK_MINUTES * 60_000)
+            if is_significant(group, steps, self.min_steps, self.min_duration_ms)
+        ]
+        purged = await self._async_purge_small(steps)
         created = await self.hass.async_add_executor_job(
             self.store.upsert, groups, GROUP_SLACK_MINUTES * 60_000
         )
         await self.hass.async_add_executor_job(
             self.store.set_meta, META_LAST_SCAN, str(int(now_ms - settle_ms))
         )
-        if groups:
+        if groups or purged:
             self._changed()
         for event in created:
             if now_ms - event["end"] <= NOTIFY_MAX_AGE.total_seconds() * 1000:
                 await self._async_notify(event)
         return created
+
+    async def _async_step(
+        self, entity_id: str, points: list[tuple[float, float | None]]
+    ) -> float | None:
+        """The meter's resolution, remembered across scans (a quiet window may
+        show no single step)."""
+        key = META_STEP + entity_id
+        stored = await self.hass.async_add_executor_job(self.store.get_meta, key)
+        known = float(stored) if stored else None
+        seen = meter_step(points)
+        step = min(x for x in (known, seen) if x) if (known or seen) else None
+        if step and step != known:
+            await self.hass.async_add_executor_job(self.store.set_meta, key, str(step))
+        return step
+
+    async def _async_purge_small(self, steps: dict[str, float]) -> int:
+        """Drop queued events that the current thresholds would not have made,
+        such as the backlog from before a threshold was raised."""
+        events = await self.hass.async_add_executor_job(
+            self.store.list, STATUS_NEW, MAX_INBOX
+        )
+        small = [
+            event["id"]
+            for event in events
+            if not is_significant(event, steps, self.min_steps, self.min_duration_ms)
+        ]
+        return await self.hass.async_add_executor_job(self.store.delete, small)
 
     async def _async_points(
         self, entity_id: str, start: datetime, end: datetime
@@ -205,6 +262,49 @@ class Runtime:
         await self._async_clear_notification(event_id)
         self._changed()
         return updated
+
+    async def async_similar(self, event_id: str) -> list[dict[str, Any]]:
+        """Unlabelled events like this one (any status), newest first."""
+        event = await self.hass.async_add_executor_job(self.store.get, event_id)
+        if event is None:
+            raise ServiceValidationError(f"Unknown event: {event_id}")
+        candidates = await self.hass.async_add_executor_job(
+            self.store.list, STATUS_NEW, MAX_INBOX
+        )
+        return [
+            other
+            for other in candidates
+            if other["id"] != event_id
+            and is_similar(
+                event,
+                other,
+                SIMILAR_TOLERANCE,
+                SIMILAR_DURATION_SLACK_MINUTES * 60_000,
+            )
+        ]
+
+    async def async_label_many(self, event_ids: list[str], label: str) -> int:
+        """Label each event; ones already handled meanwhile are skipped."""
+        done = 0
+        for event_id in event_ids:
+            try:
+                await self.async_label(event_id, label)
+            except ServiceValidationError as err:
+                _LOGGER.debug("Skipping %s: %s", event_id, err)
+                continue
+            done += 1
+        return done
+
+    async def async_ignore_many(self, event_ids: list[str]) -> int:
+        done = 0
+        for event_id in event_ids:
+            try:
+                await self.async_ignore(event_id)
+            except ServiceValidationError as err:
+                _LOGGER.debug("Skipping %s: %s", event_id, err)
+                continue
+            done += 1
+        return done
 
     async def _async_event(self, event_id: str) -> dict[str, Any]:
         event = await self.hass.async_add_executor_job(self.store.get, event_id)

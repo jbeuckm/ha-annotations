@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { eventAmounts, formatAmount, formatSpan } from "./format";
+import { eventAmounts, formatAmount, formatSpan, meterName } from "./format";
 import type { ActivityEvent, HassLike } from "./types";
 
 const hass = {
@@ -9,6 +9,11 @@ const hass = {
       state: "1",
       attributes: { friendly_name: "Water meter", unit_of_measurement: "L" },
     },
+    "sensor.gas": {
+      entity_id: "sensor.gas",
+      state: "1",
+      attributes: { friendly_name: "gas_meter Reading" },
+    },
   },
   connection: { sendMessagePromise: async () => ({}) },
 } as unknown as HassLike;
@@ -17,6 +22,13 @@ describe("formatAmount", () => {
   it("rounds to two decimals and adds the unit", () => {
     expect(formatAmount(1.256, "kWh")).toBe("1.26 kWh");
     expect(formatAmount(40, "")).toBe("40");
+  });
+});
+
+describe("meterName", () => {
+  it("replaces underscores in device-derived names", () => {
+    expect(meterName(hass, "sensor.gas")).toBe("gas meter Reading");
+    expect(meterName(hass, "sensor.none")).toBe("sensor.none");
   });
 });
 

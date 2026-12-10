@@ -159,3 +159,61 @@ def describe_event(
         amounts.append(f"{text} {unit}".rstrip())
     span = f"{start:%H:%M}–{end:%H:%M}" if end > start else f"{start:%H:%M}"
     return f"{', '.join(amounts)}, {span}"
+
+
+def meter_step(points: list[tuple[float, float | None]]) -> float | None:
+    """The meter's resolution: its smallest positive change between readings."""
+    step: float | None = None
+    previous: float | None = None
+    for _t, value in points:
+        if value is None:
+            continue
+        if previous is not None:
+            diff = round(value - previous, 9)
+            if diff > 0 and (step is None or diff < step):
+                step = diff
+        previous = value
+    return step
+
+
+def is_significant(
+    group: dict[str, Any],
+    steps: dict[str, float],
+    min_steps: float,
+    min_duration_ms: float,
+) -> bool:
+    """Big enough to ask about: long enough, and on some meter at least
+    `min_steps` of that meter's increments. A meter with no known step passes."""
+    if group["end"] - group["start"] < min_duration_ms:
+        return False
+    for entity_id, seen in group["meters"].items():
+        step = steps.get(entity_id)
+        if not step or seen["amount"] >= min_steps * step - 1e-9:
+            return True
+    return False
+
+
+def _close(a: float, b: float, tolerance: float) -> bool:
+    if a == b:
+        return True
+    if a <= 0 or b <= 0:
+        return False
+    return max(a, b) / min(a, b) <= 1 + tolerance
+
+
+def is_similar(
+    a: dict[str, Any],
+    b: dict[str, Any],
+    tolerance: float,
+    duration_slack_ms: float,
+) -> bool:
+    """Same meters, amounts within `tolerance` of each other, and durations
+    within `tolerance` or `duration_slack_ms`, whichever is looser."""
+    if set(a["meters"]) != set(b["meters"]):
+        return False
+    for entity_id, seen in a["meters"].items():
+        if not _close(seen["amount"], b["meters"][entity_id]["amount"], tolerance):
+            return False
+    da = a["end"] - a["start"]
+    db = b["end"] - b["start"]
+    return abs(da - db) <= max(duration_slack_ms, tolerance * max(da, db))

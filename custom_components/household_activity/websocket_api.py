@@ -22,6 +22,9 @@ def async_register(hass: HomeAssistant) -> None:
     websocket_api.async_register_command(hass, ws_labels)
     websocket_api.async_register_command(hass, ws_label)
     websocket_api.async_register_command(hass, ws_ignore)
+    websocket_api.async_register_command(hass, ws_similar)
+    websocket_api.async_register_command(hass, ws_label_many)
+    websocket_api.async_register_command(hass, ws_ignore_many)
     websocket_api.async_register_command(hass, ws_scan)
     websocket_api.async_register_command(hass, ws_config)
 
@@ -112,6 +115,60 @@ async def ws_ignore(hass: HomeAssistant, connection, msg: dict[str, Any]) -> Non
         connection.send_error(msg["id"], "ignore_failed", str(err))
         return
     connection.send_result(msg["id"], {"event": event})
+
+
+@websocket_api.websocket_command(
+    {vol.Required("type"): f"{DOMAIN}/similar", vol.Required("event_id"): str}
+)
+@websocket_api.async_response
+async def ws_similar(hass: HomeAssistant, connection, msg: dict[str, Any]) -> None:
+    runtime = _runtime(hass)
+    if runtime is None:
+        _not_loaded(connection, msg)
+        return
+    try:
+        events = await runtime.async_similar(msg["event_id"])
+    except HomeAssistantError as err:
+        connection.send_error(msg["id"], "similar_failed", str(err))
+        return
+    connection.send_result(msg["id"], {"events": events})
+
+
+_IDS = vol.All([str], vol.Length(min=1, max=500))
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{DOMAIN}/label_many",
+        vol.Required("event_ids"): _IDS,
+        vol.Required("label"): vol.All(str, vol.Length(min=1, max=64)),
+    }
+)
+@websocket_api.async_response
+async def ws_label_many(hass: HomeAssistant, connection, msg: dict[str, Any]) -> None:
+    runtime = _runtime(hass)
+    if runtime is None:
+        _not_loaded(connection, msg)
+        return
+    try:
+        done = await runtime.async_label_many(msg["event_ids"], msg["label"])
+    except HomeAssistantError as err:
+        connection.send_error(msg["id"], "label_failed", str(err))
+        return
+    connection.send_result(msg["id"], {"labelled": done})
+
+
+@websocket_api.websocket_command(
+    {vol.Required("type"): f"{DOMAIN}/ignore_many", vol.Required("event_ids"): _IDS}
+)
+@websocket_api.async_response
+async def ws_ignore_many(hass: HomeAssistant, connection, msg: dict[str, Any]) -> None:
+    runtime = _runtime(hass)
+    if runtime is None:
+        _not_loaded(connection, msg)
+        return
+    done = await runtime.async_ignore_many(msg["event_ids"])
+    connection.send_result(msg["id"], {"ignored": done})
 
 
 @websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/scan"})

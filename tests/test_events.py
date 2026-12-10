@@ -10,6 +10,9 @@ from custom_components.household_activity.events import (
     describe_event,
     encode_action,
     group_bumps,
+    is_significant,
+    is_similar,
+    meter_step,
     normalize_label,
     parse_action,
     record_payload,
@@ -165,3 +168,53 @@ class DescribeDescribeEvent:
             event, {"sensor.water": "Water meter"}, {"sensor.water": "L"}, BERLIN
         )
         assert text == "Water meter 40 L, 15:00–15:12"
+
+
+def _group(amount, minutes, meter="sensor.gas"):
+    return {
+        "start": 0,
+        "end": minutes * 60_000,
+        "meters": {meter: {"amount": amount, "start": 0, "end": minutes * 60_000}},
+    }
+
+
+class DescribeMeterStep:
+    def it_is_the_smallest_positive_change(self):
+        points = [(0, 100.0), (1, 102.0), (2, 102.0), (3, None), (4, 108.0), (5, 0.0)]
+        assert meter_step(points) == 2.0
+
+    def it_ignores_float_noise(self):
+        assert meter_step([(0, 0.1), (1, 0.3), (2, 0.4)]) == 0.1
+
+    def it_is_none_without_an_increase(self):
+        assert meter_step([(0, 5.0), (1, 5.0)]) is None
+
+
+class DescribeIsSignificant:
+    def it_needs_enough_steps_on_some_meter(self):
+        steps = {"sensor.gas": 2.0}
+        assert not is_significant(_group(4, 5), steps, 3, 0)
+        assert is_significant(_group(6, 5), steps, 3, 0)
+
+    def it_passes_a_meter_with_no_known_step(self):
+        assert is_significant(_group(0.1, 5), {}, 3, 0)
+
+    def it_needs_the_minimum_duration(self):
+        assert not is_significant(_group(60, 2), {}, 1, 5 * 60_000)
+        assert is_significant(_group(60, 5), {}, 1, 5 * 60_000)
+
+
+class DescribeIsSimilar:
+    def it_matches_close_amounts_and_durations(self):
+        assert is_similar(_group(10, 12), _group(12, 10), 0.35, 3 * 60_000)
+
+    def it_rejects_different_amounts_durations_or_meters(self):
+        slack = 3 * 60_000
+        assert not is_similar(_group(10, 12), _group(20, 12), 0.35, slack)
+        assert not is_similar(_group(10, 10), _group(10, 40), 0.35, slack)
+        assert not is_similar(
+            _group(10, 10), _group(10, 10, "sensor.water"), 0.35, slack
+        )
+
+    def it_allows_short_events_a_few_minutes_of_slack(self):
+        assert is_similar(_group(4, 0), _group(4, 2), 0.35, 3 * 60_000)

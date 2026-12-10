@@ -12,7 +12,9 @@
       "user": {
         "title": "Meters to watch",
         "description": "Usage bumps on these meters appear in the Activity inbox, ready to label.",
-        "data": { "meters": "Meters" }
+        "data": {
+          "meters": "Meters"
+        }
       }
     }
   },
@@ -28,11 +30,15 @@
           "meters": "Meters",
           "notify_service": "Ask about new events on this phone",
           "scan_interval_minutes": "Scan every",
-          "gap_minutes": "Split bumps at gaps longer than"
+          "gap_minutes": "Split bumps at gaps longer than",
+          "min_steps": "Smallest event, in meter steps",
+          "min_duration_minutes": "Shortest event"
         },
         "data_description": {
           "notify_service": "A mobile_app notify service. Leave empty for no notifications.",
-          "gap_minutes": "Readings further apart than this start a new event."
+          "gap_minutes": "Readings further apart than this start a new event.",
+          "min_steps": "Ignore usage smaller than this many of the meter's smallest increments. A gas meter that counts in 2 ft³ steps needs 6 ft³ at the default of 3.",
+          "min_duration_minutes": "Ignore usage shorter than this. 0 keeps single readings."
         }
       }
     }
@@ -46,8 +52,14 @@
           "name": "Event ID",
           "description": "The event's id, as listed in the inbox."
         },
-        "label": { "name": "Label", "description": "What the activity was." },
-        "note": { "name": "Note", "description": "Optional longer note." }
+        "label": {
+          "name": "Label",
+          "description": "What the activity was."
+        },
+        "note": {
+          "name": "Note",
+          "description": "Optional longer note."
+        }
       }
     },
     "ignore_event": {
