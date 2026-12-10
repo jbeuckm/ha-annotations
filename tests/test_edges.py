@@ -96,6 +96,24 @@ class DescribeOnOffRuns:
         assert spans(runs) == [(80, 83, 1800)]
         assert [round(e["delta"], -2) for e in unpaired] == [5000]
 
+    def it_does_not_let_a_missed_off_shift_later_runs(self):
+        # A fridge cycles 20 min every hour; one off is hidden under a
+        # dishwasher's noise. Later cycles still pair with their own ons.
+        rng = random.Random(5)
+        points = []
+        for m in range(8 * 60):
+            v = 290 + rng.uniform(-15, 15)
+            if m % 60 < 20:
+                v += 120 + rng.uniform(-8, 8)
+            if 70 <= m < 150:
+                v += 1200 + rng.uniform(-40, 40)
+            points.append((m * M, v))
+        found = spans(on_off_runs(points, POWER))
+        fridge = [(a, b) for a, b, step in found if step == 100]
+        assert (180, 200) in fridge
+        assert (240, 260) in fridge
+        assert all(b - a <= 25 for a, b in fridge)
+
     def it_pairs_by_size_not_order(self):
         # A on, B on, A off, B off: overlapping, not nested.
         points = [

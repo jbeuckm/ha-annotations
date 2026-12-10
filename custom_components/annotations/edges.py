@@ -19,6 +19,7 @@ POWER_UNITS = {"w", "kw", "a"}
 HOLD_MS = 60_000  # A new level must hold this long to count as a step.
 MERGE_MS = 90_000  # Same-direction steps this close are one (a slow ramp).
 TOLERANCE = 0.2  # An off must be within 20% of its on.
+SAME_SIZE = 0.1  # Ups this much further off than the best fit still count.
 MAX_RUN_MS = 24 * 3_600_000
 
 
@@ -126,15 +127,20 @@ def pair_edges(
             open_ups.append(edge)
             continue
         down = -edge["delta"]
+        fits = [
+            (abs(up["delta"] - down) / max(up["delta"], down), up)
+            for up in open_ups
+            if edge["t"] - up["t"] <= max_ms
+        ]
+        fits = [(err, up) for err, up in fits if err < tolerance]
         best = None
-        best_err = tolerance
-        # Most recent first, so on a tie the inner (later) appliance wins.
-        for up in reversed(open_ups):
-            if edge["t"] - up["t"] > max_ms:
-                continue
-            err = abs(up["delta"] - down) / max(up["delta"], down)
-            if err < best_err - 1e-9:
-                best, best_err = up, err
+        if fits:
+            closest = min(err for err, _up in fits)
+            # The closest size wins, but among ups about as close the most
+            # recent does: an older up of the same size is most likely one
+            # whose off was missed (hidden under a noisy appliance), and
+            # pairing with it would shift every later run of that appliance.
+            best = next(up for err, up in reversed(fits) if err <= closest + SAME_SIZE)
         if best is None:
             unpaired.append(edge)
             continue
