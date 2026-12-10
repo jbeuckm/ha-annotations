@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from "vitest";
 import "./annotations-timeline";
-import type { AnnotationsTimeline } from "./annotations-timeline";
+import { findEntity, type AnnotationsTimeline } from "./annotations-timeline";
 import type { AnnotationEditor } from "./annotation-editor";
 import type { Annotation } from "../lib/types";
 import { fakeHass, until } from "./test-hass";
@@ -224,6 +224,25 @@ describe("annotations-timeline", () => {
     next.el["_addEntity"]("sensor.gas");
     expect(next.el.rows()).toEqual(["sensor.gas", "sensor.water"]);
     window.localStorage.clear();
+  });
+
+  it("adds an entity by its name, and says when there is none", async () => {
+    const { hass } = fakeHass();
+    expect(findEntity(hass, "sensor.gas")).toBe("sensor.gas");
+    expect(findEntity(hass, "Water")).toBe("sensor.water");
+    expect(findEntity(hass, "wat")).toBe("sensor.water");
+    expect(findEntity(hass, "s")).toBeNull();
+    const { el } = await mount();
+    el["_adding"] = true;
+    el["_addEntity"]("gas");
+    await el.updateComplete;
+    expect(el.rows()).toContain("sensor.gas");
+    el["_adding"] = true;
+    el["_addEntity"]("nothing like it");
+    await el.updateComplete;
+    expect(el.shadowRoot!.querySelector("[role=alert]")?.textContent).toMatch(
+      /No sensor called “nothing like it”/
+    );
   });
 
   it("uses fixed entities on a card", async () => {

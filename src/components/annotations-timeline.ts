@@ -58,6 +58,7 @@ export class AnnotationsTimeline extends LitElement {
     _changes: { state: true },
     _showChanges: { state: true },
     _editorAt: { state: true },
+    _addError: { state: true },
   };
 
   declare hass?: HassLike;
@@ -76,6 +77,7 @@ export class AnnotationsTimeline extends LitElement {
   declare _showChanges: boolean;
   /** The row the editor opens under: the chart it was opened from. */
   declare _editorAt: string | null;
+  declare _addError: string;
 
   private _loadedKey = "";
   private _order: string[] = [];
@@ -98,6 +100,7 @@ export class AnnotationsTimeline extends LitElement {
     this._changes = {};
     this._showChanges = true;
     this._editorAt = null;
+    this._addError = "";
   }
 
   static styles = [
@@ -483,8 +486,14 @@ export class AnnotationsTimeline extends LitElement {
   }
 
   private _addEntity(value: string) {
-    const id = value.trim();
-    if (!id || !this.hass?.states[id]) return;
+    const text = value.trim();
+    if (!text || !this.hass) return;
+    const id = findEntity(this.hass, text);
+    if (!id) {
+      this._addError = `No sensor called “${text}”. Pick one from the list.`;
+      return;
+    }
+    this._addError = "";
     this._removed = this._removed.filter((e) => e !== id);
     if (!this._added.includes(id)) this._added = [...this._added, id];
     this._adding = false;
@@ -695,6 +704,11 @@ export class AnnotationsTimeline extends LitElement {
                     @change=${(e: Event) =>
                       this._addEntity((e.target as HTMLInputElement).value)}
                   />
+                  ${this._addError
+                    ? html`<span class="error" role="alert"
+                        >${this._addError}</span
+                      >`
+                    : nothing}
                   <datalist id="annotations-entities">
                     ${numericEntities(hass).map(
                       (id) =>
@@ -728,6 +742,24 @@ export class AnnotationsTimeline extends LitElement {
             >
           </div>`}`;
   }
+}
+
+/** The entity a typed name means: its id, its name, or the one numeric
+ * sensor whose id or name contains it. Exported for tests. */
+export function findEntity(hass: HassLike, text: string): string | null {
+  if (hass.states[text]) return text;
+  const wanted = text.toLowerCase();
+  const ids = numericEntities(hass);
+  const named = ids.filter(
+    (id) => entityName(hass, id).toLowerCase() === wanted
+  );
+  if (named.length === 1) return named[0];
+  const partial = ids.filter(
+    (id) =>
+      id.toLowerCase().includes(wanted) ||
+      entityName(hass, id).toLowerCase().includes(wanted)
+  );
+  return partial.length === 1 ? partial[0] : null;
 }
 
 const GROUP_COLORS = 6;
