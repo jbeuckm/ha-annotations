@@ -20,7 +20,7 @@ from .const import (
     KEY_STORE,
     LEVEL_MIN_SHARE,
 )
-from .detect import covered, detect_changes
+from .detect import big_enough, covered, detect_changes
 from .library import build_library, suggest
 from .model import InvalidAnnotation
 from .store import AnnotationStore
@@ -415,7 +415,20 @@ async def async_changes_together(
         e: await _async_found(hass, e, start_ms, end_ms, min_steps.get(e, 3))
         for e in entity_ids
     }
-    groups, _ = group_changes(found)
+    # Appliances too small to ask about (a fridge cycle) are shown on their
+    # own: one that happens to start with the furnace is not part of it.
+    minimum = await _async_min_power(hass)
+    prompter = hass.data.get(DOMAIN, {}).get(KEY_PROMPTER)
+    default = prompter.min_power if prompter else DEFAULT_MIN_POWER
+    sizable = {
+        e: big_enough(
+            changes,
+            dict(state.attributes) if (state := hass.states.get(e)) else {},
+            minimum.get(e, default),
+        )
+        for e, changes in found.items()
+    }
+    groups, _ = group_changes(sizable)
     store = get_store(hass)
     annotations = await hass.async_add_executor_job(
         partial(store.list, entity_ids=entity_ids, limit=1000)

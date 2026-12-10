@@ -109,3 +109,57 @@ def it_still_counts_a_rough_span_over_separate_changes(timeline):
 def it_still_counts_a_moment_on_a_change(timeline):
     timeline.annotations.append({"start": T0 + 15 * M, "end": None, "label": "x"})
     assert (10, 100) not in timeline.changes()
+
+
+GAS = {"unit_of_measurement": "ft³", "device_class": "gas"}
+
+
+def together(monkeypatch, power_step: float) -> list[dict]:
+    """The furnace on gas and an appliance on power starting together."""
+    found = {
+        "sensor.gas": [
+            {"start_ms": T0, "end_ms": T0 + 8 * M, "kind": "usage", "amount": 5}
+        ],
+        "sensor.power": [
+            {
+                "start_ms": T0 + M,
+                "end_ms": T0 + 21 * M,
+                "kind": "on_off",
+                "step": power_step,
+                "amount": power_step / 3,
+            }
+        ],
+    }
+    attrs = {"sensor.gas": GAS, "sensor.power": POWER}
+
+    async def run(fn, *args):
+        return fn(*args)
+
+    async def found_on(_hass, entity_id, *_a):
+        return found[entity_id]
+
+    async def suggestions(*_a):
+        return []
+
+    store = SimpleNamespace(list=lambda **_kw: [], watched=lambda: [])
+    hass = SimpleNamespace(
+        data={},
+        states=SimpleNamespace(get=lambda e: SimpleNamespace(attributes=attrs[e])),
+        async_add_executor_job=run,
+    )
+    monkeypatch.setattr(manager, "_async_found", found_on)
+    monkeypatch.setattr(manager, "_async_group_suggestions", suggestions)
+    monkeypatch.setattr(manager, "get_store", lambda _h: store)
+    return asyncio.run(
+        manager.async_changes_together(
+            hass, ["sensor.gas", "sensor.power"], T0, T0 + 60 * M, {}
+        )
+    )
+
+
+def it_leaves_a_fridge_cycle_out_of_a_change_together(monkeypatch):
+    assert together(monkeypatch, 120) == []
+
+
+def it_groups_an_appliance_big_enough_to_ask_about(monkeypatch):
+    assert len(together(monkeypatch, 1200)) == 1

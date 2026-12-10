@@ -129,6 +129,8 @@ not part of the dryer's.
   with a 5 kW dryer: it shows as a dashed guess on the timeline, you can
   tap it, snap to it or name it by voice, and once labelled it is learned
   and suggested like anything else ("maybe fridge cycle" before that).
+  It is not joined to a change on another meter that starts at the same
+  time, so a fridge cycle beside the furnace stays its own change.
 - Prompts on power sensors are only for appliances drawing at least 300 W,
   so the phone isn't asking about the fridge all day. Change it in
   Configure, or per sensor in the panel's Settings (down to 0 W: ask about
