@@ -3,6 +3,8 @@ panel: rename an item to what it was to save it, check it off to dismiss."""
 
 from __future__ import annotations
 
+import asyncio
+
 from homeassistant.components.todo import (
     TodoItem,
     TodoItemStatus,
@@ -41,15 +43,23 @@ class WhatWasThatList(TodoListEntity):
         self._attr_unique_id = f"{entry.entry_id}_what_was_that"
         self._attr_todo_items: list[TodoItem] = []
         self._summaries: dict[str, str] = {}
+        self._refresh_lock = asyncio.Lock()
 
     async def async_added_to_hass(self) -> None:
         await super().async_added_to_hass()
+        self.async_on_remove(self.hass.bus.async_listen(EVENT_CHANGED, self._changed))
 
-        @callback
-        def changed(_event: Event) -> None:
-            self.async_schedule_update_ha_state(True)
+    @callback
+    def _changed(self, _event: Event | None) -> None:
+        # Answering fires a change for the new annotation, then one when the
+        # prompt closes. Home Assistant drops an update requested while one is
+        # running, which left answered prompts on the list; refresh in turn.
+        self.hass.async_create_task(self._async_refresh())
 
-        self.async_on_remove(self.hass.bus.async_listen(EVENT_CHANGED, changed))
+    async def _async_refresh(self) -> None:
+        async with self._refresh_lock:
+            await self.async_update()
+            self.async_write_ha_state()
 
     def _prompter(self):
         prompter = self.hass.data.get(DOMAIN, {}).get(KEY_PROMPTER)
