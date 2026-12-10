@@ -13,23 +13,63 @@ it only saves what you answer.
 
 ## Where annotations appear
 
-- **Annotations panel** (sidebar). Opens on a timeline graph of the last 24
-  hours, with 6 h / 24 h / 7 d / 30 d periods, zoom and pan. It shows every
-  annotation in the period as bands. Each entity that has annotations in view
-  gets its own chart automatically. **+ Add entity** plots another one, and
-  ✕ hides a row.
-  - **Drag across a chart** (mouse or touch) to annotate a span, or tap it
-    to annotate a moment. Tap a band to edit or delete it.
+Annotations works in Home Assistant's own screens, and you can run it
+without its sidebar panel.
+
+| Home Assistant screen                                                 | View                                                        | Create / edit                                                     |
+| --------------------------------------------------------------------- | ----------------------------------------------------------- | ----------------------------------------------------------------- |
+| **Calendar** (`calendar.annotations`): Calendar panel, calendar cards | every annotation, at the time it happened                   | create, edit, delete                                              |
+| **To-do** (`todo.what_was_that`): To-do panel, to-do cards            | open "What was that?" prompts with best guesses             | rename an item to what it was to save it; check it off to dismiss |
+| **Logbook** and each entity's more-info logbook                       | an entry when an annotation is made                         | —                                                                 |
+| **History**, Logbook, automations (`event.annotation`)                | created / updated / deleted, with label, entities and times | trigger automations on them                                       |
+| **Assist** (voice or chat)                                            | "what did I annotate today?"                                | "the gas just now was my shower", "what was that?"                |
+| **Notifications** (mobile app)                                        | "What was that?" with the best guess                        | quick-label buttons, or type an answer on iOS                     |
+| **Actions** for scripts, automations, dashboard buttons, NFC tags     | —                                                           | `annotations.annotate_change`, `create`, `update`, `delete`       |
+
+Calendar is the only one of these that shows annotations at the time they
+happened. Logbook and History show them when they were made, because Home
+Assistant doesn't allow writing into the past there.
+
+`annotations.annotate_change` labels the nearest change on an entity. On a
+dashboard, a tile or button card can call it, so one tap says "that was the
+shower":
+
+```yaml
+type: button
+name: That was the shower
+icon: mdi:shower
+tap_action:
+  action: perform-action
+  perform_action: annotations.annotate_change
+  data:
+    entity_id: sensor.gas_meter
+    label: shower
+    when: just now
+```
+
+If there's no change to label, it saves nothing and says so.
+
+### The Annotations panel and card
+
+These are the one part Home Assistant has no screen for: a timeline graph
+with every annotation in the period drawn on the entities' history. Home
+Assistant has no supported way to draw bands on its own History or Energy
+charts, and Annotations doesn't patch them.
+
+- **Annotations panel** (sidebar). It opens on a timeline graph of the last
+  24 hours, with 6 h / 24 h / 7 d / 30 d periods, zoom and pan. Every
+  annotation in the period is a band. Each entity that has annotations in
+  view gets its own chart; **+ Add entity** plots another one, and ✕ hides
+  one.
+  - **Drag across a chart** (mouse or touch) to annotate a span, or tap to
+    annotate a moment. Tap a band to edit or delete it.
   - **Snap to change** narrows a rough selection to the change inside it.
-  - The panel also has a filterable **List** and a **Settings** tab.
-- **Calendar.** `calendar.annotations` shows every annotation in Home
-  Assistant's Calendar panel and calendar cards. You can create, edit and
-  delete them there too. An annotation made in the calendar can have no
-  entity until you link one; add an `Entities: sensor.x` line to the event's
-  description.
-- **Logbook.** Each new annotation adds a logbook entry on its first entity.
-- **Dashboard card.** `custom:annotations-card` shows the same timeline graph
-  for chosen entities, with drag-to-annotate:
+  - The panel also has a filterable **List** tab, the **Library** and
+    **Settings**.
+  - To use only Home Assistant's own screens, turn off **Show Annotations
+    in the sidebar** in the options.
+- **Dashboard card.** `custom:annotations-card` shows the same timeline for
+  chosen entities, with drag-to-annotate:
 
   ```yaml
   type: custom:annotations-card
@@ -39,10 +79,6 @@ it only saves what you answer.
     - sensor.grid_power
   hours_to_show: 24
   ```
-
-The panel and card are the only parts that aren't built-in Home Assistant
-screens. Home Assistant has no supported way to draw bands on its own History
-or Energy charts, so Annotations doesn't patch them.
 
 ## Library of known changes
 

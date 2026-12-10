@@ -67,3 +67,28 @@ delete:
       required: true
       selector:
         text:
+annotate_change:
+  fields:
+    entity_id:
+      required: true
+      selector:
+        entity:
+    label:
+      required: true
+      selector:
+        text:
+    when:
+      required: false
+      default: just now
+      selector:
+        text:
+    note:
+      required: false
+      selector:
+        text:
+          multiline: true
+    tags:
+      required: false
+      selector:
+        text:
+          multiple: true

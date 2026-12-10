@@ -17,6 +17,7 @@ from .library import build_library, suggest
 from .model import InvalidAnnotation
 from .store import AnnotationStore
 from .usage import measure, propose_spans, states_to_points
+from .when import parse_when
 
 
 def get_store(hass: HomeAssistant) -> AnnotationStore:
@@ -324,3 +325,36 @@ async def async_changes(
         )
     out.sort(key=lambda c: -abs(c.get("amount", c.get("change")) or 0))
     return sorted(out[:limit], key=lambda c: c["start_ms"])
+
+
+async def async_annotate_change(
+    hass: HomeAssistant,
+    entity_id: str,
+    label: str,
+    when: str = "just now",
+    note: str = "",
+    tags: list[str] | None = None,
+) -> dict[str, Any]:
+    """Label the change on an entity nearest a time phrase ("just now", "at
+    3", "this morning"): the action behind a dashboard button or NFC tag
+    that says "that was the shower". Fails if there is no change to label."""
+
+    start, end, around = parse_when(when, dt_util.now())
+    spans = await async_propose(hass, entity_id, start, end, around)
+    if not spans:
+        raise ServiceValidationError(
+            f"No change on {entity_id} {when}. Nothing was saved."
+        )
+    best = spans[0]
+    return await async_create(
+        hass,
+        {
+            "entity_ids": [entity_id],
+            "label": label,
+            "start_ms": best["start_ms"],
+            "end_ms": best["end_ms"] if best["end_ms"] > best["start_ms"] else None,
+            "amount": best.get("amount", best.get("change")),
+            "note": note,
+            "tags": tags or [],
+        },
+    )

@@ -25,12 +25,14 @@ from .const import (
     CONF_QUICK_LABELS,
     CONF_QUIET_END,
     CONF_QUIET_START,
+    CONF_SIDEBAR,
     CONF_THROTTLE_MINUTES,
     DEFAULT_DETECT,
     DEFAULT_MIN_STEPS,
     DEFAULT_QUICK_LABELS,
     DEFAULT_QUIET_END,
     DEFAULT_QUIET_START,
+    DEFAULT_SIDEBAR,
     DEFAULT_THROTTLE_MINUTES,
     DOMAIN,
 )
@@ -72,6 +74,9 @@ class AnnotationsOptionsFlow(OptionsFlow):
 
         schema = vol.Schema(
             {
+                vol.Required(
+                    CONF_SIDEBAR, default=current.get(CONF_SIDEBAR, DEFAULT_SIDEBAR)
+                ): selector.BooleanSelector(),
                 vol.Required(
                     CONF_DETECT, default=current.get(CONF_DETECT, DEFAULT_DETECT)
                 ): selector.BooleanSelector(),
