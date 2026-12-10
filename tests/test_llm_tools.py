@@ -75,3 +75,27 @@ def it_reads_back_meter_usage_with_its_unit():
     assert out["description"] == "12 ft³ on Gas meter, 07:12–07:22"
     assert "amount_unit" not in out
     assert out["unit"] == "ft³"
+
+
+def it_creates_on_entities_named_as_the_user_said_them():
+    from types import SimpleNamespace
+
+    from custom_components.annotations.llm_tools import _entity_ids
+
+    states = {
+        "sensor.house_power": SimpleNamespace(
+            entity_id="sensor.house_power",
+            attributes={"friendly_name": "House power", "unit_of_measurement": "W"},
+        ),
+        "sensor.gas_meter": SimpleNamespace(
+            entity_id="sensor.gas_meter",
+            attributes={"friendly_name": "Gas meter", "unit_of_measurement": "ft³"},
+        ),
+    }
+    hass = SimpleNamespace(
+        states=SimpleNamespace(get=states.get, async_all=lambda: list(states.values()))
+    )
+    assert _entity_ids(hass, ["House power", "sensor.gas_meter"]) == [
+        "sensor.house_power",
+        "sensor.gas_meter",
+    ]

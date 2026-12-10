@@ -49,7 +49,10 @@ FIND_CHANGE = p.Schema(
 )
 CREATE = p.Schema(
     {
-        p.Required("entity_ids", description="Entities the annotation is on."): [str],
+        p.Required(
+            "entity_ids",
+            description="Entities the annotation is on: entity ids, or names.",
+        ): [str],
         p.Required("label", description="What happened, in a few words."): p.All(
             str, p.Length(min=1, max=MAX_LABEL)
         ),
@@ -159,6 +162,19 @@ def _resolve(hass: HomeAssistant, phrase: str) -> list[str]:
         for state in hass.states.async_all()
     ]
     return resolve_entity(phrase, candidates)
+
+
+def _entity_ids(hass: HomeAssistant, values: list[str]) -> list[str]:
+    """Entity ids for what the model passed: ids, or names as the user said
+    them ("house power"), each taken as its best match."""
+    out = []
+    for value in values:
+        if hass.states.get(value) is not None:
+            out.append(value)
+            continue
+        matches = _resolve(hass, value)
+        out.append(matches[0] if matches else value)
+    return out
 
 
 def _window(phrase: str):
@@ -309,7 +325,7 @@ async def _together(
 
 async def _create(hass: HomeAssistant, args: dict) -> dict:
     data = {
-        "entity_ids": args["entity_ids"],
+        "entity_ids": _entity_ids(hass, args["entity_ids"]),
         "label": args["label"],
         "start_ms": parse_ms(args["start"]),
         "end_ms": parse_ms(args["end"]) if args.get("end") else None,
