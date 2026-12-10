@@ -2272,7 +2272,8 @@ var jt = class extends R {
 		super.disconnectedCallback(), this._unsubscribe?.(), this._unsubscribe = void 0;
 	}
 	willUpdate(e) {
-		e.has("hours") && !e.has("range") && this.hours && (this.range = q(this.hours * K, Date.now()));
+		let t = e.has("range") && e.get("range") !== void 0;
+		e.has("hours") && !t && this.hours && (this.range = q(this.hours * K, Date.now()));
 	}
 	updated() {
 		if (!this.hass) return;

@@ -30,6 +30,19 @@ async function mount(handlers = {}) {
 afterEach(() => document.body.replaceChildren());
 
 describe("annotations-timeline", () => {
+  it("shows the card's hours_to_show", async () => {
+    const { hass } = fakeHass();
+    const el = document.createElement(
+      "annotations-timeline"
+    ) as AnnotationsTimeline;
+    el.hass = hass;
+    el.entities = ["sensor.gas"];
+    el.hours = 3;
+    document.body.appendChild(el);
+    await el.updateComplete;
+    expect(el.range.to - el.range.from).toBe(3 * 3_600_000);
+  });
+
   it("plots each entity that has annotations in view", async () => {
     const { el, sendMessagePromise } = await mount({
       "annotations/list": () => ({ annotations: [SHOWER] }),

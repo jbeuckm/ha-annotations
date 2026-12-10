@@ -176,7 +176,12 @@ export class AnnotationsTimeline extends LitElement {
   }
 
   protected willUpdate(changed: Map<string, unknown>): void {
-    if (changed.has("hours") && !changed.has("range") && this.hours) {
+    // `hours` (the card's hours_to_show) sets the period, unless the range
+    // itself was changed in the same update. The constructor's default range
+    // shows up as changed on the first update too, with no old value.
+    const rangeMoved =
+      changed.has("range") && changed.get("range") !== undefined;
+    if (changed.has("hours") && !rangeMoved && this.hours) {
       this.range = lastPeriod(this.hours * HOUR, Date.now());
     }
   }
