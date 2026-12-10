@@ -1,0 +1,6 @@
+# Development dependencies — install with: pnpm py:install
+pytest
+pytest-asyncio
+ruff
+voluptuous
+probatio==0.13.0

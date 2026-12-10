@@ -1,0 +1,6 @@
+Household Activity
+Copyright 2026 Household Activity contributors
+
+custom_components/household_activity/bumps.py and tests/test_bumps.py are
+derived from HASS-Data-Points (https://github.com/buggedcom/HASS-Data-Points),
+licensed under the Apache License, Version 2.0.

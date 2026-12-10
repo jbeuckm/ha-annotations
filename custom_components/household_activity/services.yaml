@@ -1,0 +1,23 @@
+label_event:
+  fields:
+    event_id:
+      required: true
+      selector:
+        text:
+    label:
+      required: true
+      example: dishwasher
+      selector:
+        text:
+    note:
+      required: false
+      selector:
+        text:
+          multiline: true
+ignore_event:
+  fields:
+    event_id:
+      required: true
+      selector:
+        text:
+scan:

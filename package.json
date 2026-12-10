@@ -1,0 +1,56 @@
+{
+  "name": "ha-household-activity",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Build and development entrypoints for the Household Activity Home Assistant integration.",
+  "license": "Apache-2.0",
+  "packageManager": "pnpm@9.15.5",
+  "type": "module",
+  "engines": {
+    "node": ">=24.0.0"
+  },
+  "scripts": {
+    "build": "vite build",
+    "test": "vitest run && pnpm test:py",
+    "test:watch": "vitest",
+    "py:install": "python3 -m venv .venv && .venv/bin/pip install -r requirements_dev.txt",
+    "test:py": ".venv/bin/pytest tests/",
+    "lint:eslint": "eslint \"src/**/*.ts\" --max-warnings=0",
+    "lint:prettier": "prettier . --check",
+    "lint:types": "tsc --noEmit",
+    "lint:py": ".venv/bin/ruff check . && .venv/bin/ruff format --check .",
+    "lint": "pnpm run lint:eslint && pnpm run lint:prettier && pnpm run lint:types",
+    "format": "eslint \"src/**/*.ts\" --fix && prettier . --write",
+    "prepare": "husky"
+  },
+  "dependencies": {
+    "lit": "3.3.2"
+  },
+  "devDependencies": {
+    "@eslint/js": "10.0.1",
+    "eslint": "10.4.0",
+    "eslint-config-prettier": "10.1.8",
+    "eslint-plugin-lit": "2.2.1",
+    "happy-dom": "21.0.4",
+    "husky": "9.1.7",
+    "lint-staged": "17.6.0",
+    "prettier": "3.8.1",
+    "typescript": "5.9.3",
+    "typescript-eslint": "8.58.1",
+    "vite": "8.3.3",
+    "vitest": "4.1.11"
+  },
+  "lint-staged": {
+    "src/**/*.ts": [
+      "eslint --fix --max-warnings=0",
+      "prettier --write"
+    ],
+    "*.{json,md,yaml,yml}": [
+      "prettier --write"
+    ],
+    "*.py": [
+      ".venv/bin/ruff check --fix",
+      ".venv/bin/ruff format"
+    ]
+  }
+}
