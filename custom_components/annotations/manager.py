@@ -11,7 +11,15 @@ from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 from homeassistant.util import dt as dt_util
 
-from .const import DOMAIN, EVENT_CHANGED, GAP_MINUTES, KEY_STORE, LEVEL_MIN_SHARE
+from .const import (
+    DEFAULT_MIN_POWER,
+    DOMAIN,
+    EVENT_CHANGED,
+    GAP_MINUTES,
+    KEY_PROMPTER,
+    KEY_STORE,
+    LEVEL_MIN_SHARE,
+)
 from .detect import detect_changes
 from .library import build_library, suggest
 from .model import InvalidAnnotation
@@ -224,9 +232,35 @@ async def async_library(hass: HomeAssistant) -> dict[str, Any]:
     store = get_store(hass)
     annotations = await hass.async_add_executor_job(partial(store.list, limit=5000))
     forgotten = await hass.async_add_executor_job(store.forgotten)
+    modes = await hass.async_add_executor_job(store.prompt_modes)
     return build_library(
-        annotations, _attributes(hass), dt_util.get_default_time_zone(), forgotten
+        annotations,
+        _attributes(hass),
+        dt_util.get_default_time_zone(),
+        forgotten,
+        modes,
+        await _async_min_power(hass),
     )
+
+
+async def _async_min_power(hass: HomeAssistant) -> dict[str, float]:
+    """Each watched sensor's minimum appliance size in W."""
+    prompter = hass.data.get(DOMAIN, {}).get(KEY_PROMPTER)
+    default = prompter.min_power if prompter else DEFAULT_MIN_POWER
+    watched = await hass.async_add_executor_job(get_store(hass).watched)
+    return {
+        w["entity_id"]: default if w.get("min_power") is None else w["min_power"]
+        for w in watched
+    }
+
+
+async def async_set_prompt_mode(
+    hass: HomeAssistant, entity_id: str, label: str, mode: str | None
+) -> None:
+    await hass.async_add_executor_job(
+        get_store(hass).set_prompt_mode, entity_id, label, mode
+    )
+    _changed(hass, "library", "")
 
 
 async def async_suggest(
@@ -307,6 +341,7 @@ async def _async_found(
             gap_minutes=GAP_MINUTES,
             min_share=LEVEL_MIN_SHARE,
             step=None,
+            small=True,
         )
         if c["start_ms"] >= start_ms
     ]

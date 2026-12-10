@@ -143,9 +143,13 @@ def build_library(
     states: dict[str, dict[str, Any]],
     zone,
     forgotten: set[str],
+    modes: dict[str, str] | None = None,
+    min_power: dict[str, float] | None = None,
 ) -> dict[str, Any]:
     """Known changes, grouped by entity then label, most examples first;
-    plus the starter library for the kinds of meter you have."""
+    plus the starter library for the kinds of meter you have. Each known
+    change says whether it prompts ("ask") or is only suggested
+    ("suggest"); `min_power` is each power sensor's minimum in W."""
     groups: dict[tuple[str, str], list[dict]] = defaultdict(list)
     names: dict[tuple[str, str], str] = {}
     for annotation in annotations:
@@ -160,14 +164,16 @@ def build_library(
     known = []
     for (entity_id, key), entries in groups.items():
         attrs = states.get(entity_id, {})
-        known.append(
-            {
-                "entity_id": entity_id,
-                "label": names[(entity_id, key)],
-                "forgotten": forget_key(entity_id, key) in forgotten,
-                **summarize(entries, zone, _unit(attrs), _power_unit(attrs)),
-            }
-        )
+        item = {
+            "entity_id": entity_id,
+            "label": names[(entity_id, key)],
+            "forgotten": forget_key(entity_id, key) in forgotten,
+            **summarize(entries, zone, _unit(attrs), _power_unit(attrs)),
+        }
+        default = default_mode(item, attrs, (min_power or {}).get(entity_id))
+        item["prompt_default"] = default
+        item["prompt"] = (modes or {}).get(forget_key(entity_id, key), default)
+        known.append(item)
     known.sort(key=lambda k: (k["entity_id"], -k["count"], k["label"].lower()))
     families = {
         fam[0] for attrs in states.values() if (fam := family(attrs)) is not None
@@ -178,6 +184,26 @@ def build_library(
         "together": known_groups(annotations, states, forgotten),
         "starters_together": starter_groups_for(families),
     }
+
+
+def draw_watts(known: dict[str, Any], attributes: dict[str, Any]) -> float | None:
+    """A known change's typical draw in W, on a power sensor."""
+    unit = _power_unit(attributes)
+    draw = known.get("draw")
+    if not unit or not draw:
+        return None
+    return draw["median"] * (1000.0 if unit.lower() == "kw" else 1.0)
+
+
+def default_mode(
+    known: dict[str, Any], attributes: dict[str, Any], min_watts: float | None
+) -> str:
+    """Appliances smaller than the sensor's minimum (a fridge) are only
+    suggested by default: they come and go all day. Others prompt."""
+    watts = draw_watts(known, attributes)
+    if watts is not None and min_watts and watts < min_watts:
+        return "suggest"
+    return "ask"
 
 
 # Your own known change is only suggested when it is at least this alike.

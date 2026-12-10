@@ -125,10 +125,19 @@ not part of the dryer's.
   "kettle: 1.8 kW, 3 min" and "dryer: 5 kW, 50 min" apart.
 - Steps that last under a minute (glitches) are ignored, as is an appliance
   that is still on, until it goes off.
-- On power sensors, prompts are about these on/off runs only, and only
-  for appliances drawing at least 300 W (set in Configure, or per entity in
-  the panel's Settings). A fridge cycle still shows on the timeline but
-  never asks.
+- Small appliances count too. A 120 W fridge cycle is found even on a day
+  with a 5 kW dryer: it shows as a dashed guess on the timeline, you can
+  tap it, snap to it or name it by voice, and once labelled it is learned
+  and suggested like anything else ("maybe fridge cycle" before that).
+- Prompts on power sensors are only for appliances drawing at least 300 W,
+  so the phone isn't asking about the fridge all day. Change it in
+  Configure, or per sensor in the panel's Settings (down to 0 W: ask about
+  everything).
+- In the Library each known change is set to **Ask when seen** or **Just
+  suggest**. Ones smaller than the sensor's minimum (your fridge) start as
+  Just suggest: shown and guessed on the timeline, never prompted. Set a
+  small one to Ask when seen to be asked about it, or a big one to Just
+  suggest to stop being asked about something you already know.
 
 ### Meters that change together
 

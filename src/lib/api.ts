@@ -270,6 +270,21 @@ export async function fetchChanges(
   return result.changes ?? [];
 }
 
+/** Whether a known change prompts when seen; null goes back to the default. */
+export function setPromptMode(
+  hass: HassLike,
+  entityId: string,
+  label: string,
+  mode: "ask" | "suggest" | null
+): Promise<unknown> {
+  return send(hass, {
+    type: `${DOMAIN}/set_prompt`,
+    entity_id: entityId,
+    label,
+    mode,
+  });
+}
+
 export async function fetchChangesTogether(
   hass: HassLike,
   entityIds: string[],

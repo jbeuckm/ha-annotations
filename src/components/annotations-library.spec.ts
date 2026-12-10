@@ -107,4 +107,38 @@ describe("annotations-library", () => {
       )
     ).toBe(false);
   });
+
+  it("sets whether a known change asks or is only suggested", async () => {
+    const fridge: KnownChange = {
+      ...SHOWER,
+      entity_id: "sensor.gas",
+      label: "fridge",
+      prompt: "suggest",
+      prompt_default: "suggest",
+    };
+    const { el, sendMessagePromise } = await mount({
+      "annotations/library": () => ({
+        library: { ...LIBRARY, known: [fridge] },
+      }),
+      "annotations/set_prompt": () => ({}),
+    });
+    const select =
+      el.shadowRoot!.querySelector<HTMLSelectElement>("select.prompt")!;
+    expect(select.value).toBe("suggest");
+    expect(select.textContent).toContain("Ask when seen");
+    await el.setPrompt(fridge, "ask");
+    expect(sendMessagePromise).toHaveBeenCalledWith({
+      type: "annotations/set_prompt",
+      entity_id: "sensor.gas",
+      label: "fridge",
+      mode: "ask",
+    });
+    await el.setPrompt(fridge, "suggest");
+    expect(sendMessagePromise).toHaveBeenCalledWith({
+      type: "annotations/set_prompt",
+      entity_id: "sensor.gas",
+      label: "fridge",
+      mode: null,
+    });
+  });
 });

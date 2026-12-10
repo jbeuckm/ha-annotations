@@ -637,6 +637,22 @@ class AnnotationStore:
             self._set_forgotten(moved)
         return ids
 
+    def prompt_modes(self) -> dict[str, str]:
+        """`entity_id|label` → "ask" or "suggest": whether a change that looks
+        like this known change prompts, or is only suggested."""
+        raw = self.get_meta("prompt_modes")
+        return dict(json.loads(raw)) if raw else {}
+
+    def set_prompt_mode(self, entity_id: str, label: str, mode: str | None) -> None:
+        """Set "ask" or "suggest"; None goes back to the default."""
+        key = f"{entity_id}|{' '.join(label.split()).lower()}"
+        modes = self.prompt_modes()
+        if mode is None:
+            modes.pop(key, None)
+        else:
+            modes[key] = mode
+        self.set_meta("prompt_modes", json.dumps(modes, sort_keys=True))
+
     def forgotten(self) -> set[str]:
         """`entity_id|label` pairs never to suggest."""
         raw = self.get_meta("forgotten")

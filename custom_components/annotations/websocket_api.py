@@ -24,6 +24,7 @@ from .manager import (
     async_propose,
     async_rename_label,
     async_set_forgotten,
+    async_set_prompt_mode,
     async_suggest,
     async_suggest_span,
     async_update,
@@ -53,6 +54,7 @@ def async_register(hass: HomeAssistant) -> None:
         ws_suggest_together,
         ws_rename_label,
         ws_forget,
+        ws_set_prompt,
     ):
         websocket_api.async_register_command(hass, command)
 
@@ -451,5 +453,27 @@ async def ws_forget(hass: HomeAssistant, connection, msg: dict[str, Any]) -> Non
         connection,
         msg,
         async_set_forgotten(hass, msg["entity_id"], msg["label"], msg["forgotten"]),
+        None,
+    )
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{DOMAIN}/set_prompt",
+        vol.Required("entity_id"): str,
+        vol.Required("label"): vol.All(str, vol.Length(min=1, max=MAX_LABEL)),
+        # "ask": changes like this prompt; "suggest": only suggested;
+        # None: back to the default.
+        vol.Required("mode"): vol.Any(None, "ask", "suggest"),
+    }
+)
+@websocket_api.require_admin
+@websocket_api.async_response
+async def ws_set_prompt(hass: HomeAssistant, connection, msg: dict[str, Any]) -> None:
+    """Whether a known change prompts when seen, or is only suggested."""
+    await _run(
+        connection,
+        msg,
+        async_set_prompt_mode(hass, msg["entity_id"], msg["label"], msg["mode"]),
         None,
     )

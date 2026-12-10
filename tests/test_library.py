@@ -217,3 +217,29 @@ def it_shows_one_amount_when_the_range_rounds_to_it():
     ]
     library = build_library(showers, {"sensor.gas": GAS}, UTC, set())
     assert library["known"][0]["typical"] == "12 ft³, 14 min, mornings"
+
+
+class DescribePromptModes:
+    def it_only_suggests_appliances_below_the_minimum_by_default(self):
+        fridge = [
+            example(i, "fridge", at(i + 1, 3), 20, 40, "sensor.power") for i in range(3)
+        ]
+        dryer = [
+            example(9, "dryer", at(1, 18), 60, 5000, "sensor.power"),
+        ]
+        library = build_library(
+            fridge + dryer,
+            {"sensor.power": POWER},
+            UTC,
+            set(),
+            {"sensor.power|dryer": "suggest"},
+            {"sensor.power": 300},
+        )
+        modes = {
+            k["label"]: (k["prompt"], k["prompt_default"]) for k in library["known"]
+        }
+        assert modes == {"fridge": ("suggest", "suggest"), "dryer": ("suggest", "ask")}
+
+    def it_has_a_starter_guess_for_a_fridge_cycle(self):
+        change = {"start": at(9, 3), "end": at(9, 3, 20), "amount": 40}
+        assert starter_guesses(change, POWER)[0]["label"] == "fridge cycle"

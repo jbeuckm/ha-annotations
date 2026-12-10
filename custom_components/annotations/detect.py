@@ -63,6 +63,7 @@ def detect_changes(
     gap_minutes: float,
     min_share: float,
     step: float | None = None,
+    small: bool = False,
 ) -> list[dict[str, Any]]:
     """Settled changes that end after `since_ms`, as
     {start_ms, end_ms, kind, amount | change}. A change on a cumulative meter
@@ -99,7 +100,9 @@ def detect_changes(
         pairs = [
             r
             for r in on_off_runs(points, attributes)
-            if r["step"] + 1e-9 >= max(0.1 * spread, min_steps * step)
+            # With `small`, every appliance the edge finder can see, however
+            # small next to the biggest (a fridge on a day with a dryer).
+            if small or r["step"] + 1e-9 >= max(0.1 * spread, min_steps * step)
         ]
         found.extend(dict(r) for r in pairs)
         # On a power sensor appliances are its on/off runs; other rises and

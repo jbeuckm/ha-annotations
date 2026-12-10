@@ -91,6 +91,9 @@ export interface KnownChange {
   last: number;
   examples: string[];
   forgotten: boolean;
+  /** "ask": a change like this prompts; "suggest": it is only suggested. */
+  prompt?: "ask" | "suggest";
+  prompt_default?: "ask" | "suggest";
 }
 
 export interface StarterChange {

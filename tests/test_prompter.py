@@ -362,6 +362,11 @@ class DescribeSmallAppliances:
         [item] = await fridge(min_power=100).async_scan()
         assert item["kind"] == "on_off"
 
+    async def it_asks_about_every_appliance_at_a_minimum_of_0_w(self, fridge, store):
+        store.set_watched("sensor.power", min_power=0)
+        [item] = await fridge().async_scan()
+        assert item["kind"] == "on_off"
+
     async def it_takes_a_per_entity_minimum(self, fridge, store):
         store.set_watched("sensor.power", min_power=50)
         [item] = await fridge().async_scan()
@@ -429,3 +434,111 @@ class DescribeOwnLabelsVsStarters:
         assert shower["confidence"] < 0.35
         assert "but water didn't change" in shower["why"]
         assert guesses[0]["label"] != "shower"
+
+
+def _busy_day_points():
+    """200 W base, a 5 kW dryer 3–2 h ago, and a 120 W fridge cycle 50–30
+    minutes ago, with a few watts of wobble."""
+    pts = []
+    t = NOW - timedelta(hours=5)
+    i = 0
+    while t <= NOW:
+        value = 200.0 + (i * 7 % 5) - 2
+        if NOW - timedelta(hours=3) <= t < NOW - timedelta(hours=2):
+            value += 5000
+        if NOW - timedelta(minutes=50) <= t < NOW - timedelta(minutes=30):
+            value += 120
+        pts.append((_ms(t), value))
+        t += timedelta(minutes=1)
+        i += 1
+    return pts
+
+
+class DescribeSmallSignals:
+    def it_finds_a_fridge_cycle_next_to_a_dryer_for_the_timeline(self):
+        from custom_components.annotations.detect import detect_changes
+
+        args = {
+            "since_ms": _ms(NOW - timedelta(hours=5)),
+            "now_ms": _ms(NOW),
+            "settle_ms": 0,
+            "min_steps": 3,
+            "gap_minutes": 10,
+            "min_share": 0.1,
+        }
+        points = _busy_day_points()
+        attrs = POWER.attributes
+        steps = sorted(
+            round(c["step"], -1)
+            for c in detect_changes(points, attrs, small=True, **args)
+        )
+        assert steps == [120, 5000]
+        assert [c["step"] for c in detect_changes(points, attrs, **args)] == [
+            pytest.approx(5000, abs=10)
+        ]
+
+    def it_snaps_to_the_fridge_cycle_for_voice_and_the_editor(self):
+        from custom_components.annotations.usage import propose_spans
+
+        around = _ms(NOW - timedelta(minutes=40))
+        [best, *_] = propose_spans(
+            _busy_day_points(),
+            POWER.attributes,
+            (around - 15 * MIN, around + 15 * MIN),
+            around,
+        )
+        assert best["kind"] == "on_off"
+        assert best["step"] == pytest.approx(120, abs=10)
+
+    @pytest.fixture
+    def labelled(self, hass, store):
+        """Two fridge cycles you labelled on the power sensor."""
+        hass.states.get = MagicMock(return_value=POWER)
+        for day in (1, 2):
+            start = _ms(NOW - timedelta(days=day, minutes=50))
+            store.create(
+                {
+                    "label": "fridge",
+                    "start_ms": start,
+                    "end_ms": start + 20 * MIN,
+                    "entity_ids": ["sensor.power"],
+                    "amount": 40,  # 120 W for 20 min, in W·h
+                }
+            )
+
+        def make(**options):
+            prompter = Prompter(
+                hass,
+                store,
+                {"quiet_start": "00:00", "quiet_end": "00:00", **options},
+            )
+            prompter._async_points = AsyncMock(return_value=_busy_day_points())
+            prompter._async_prompt = AsyncMock()
+            return prompter
+
+        return make
+
+    async def it_only_suggests_a_labelled_fridge_by_default(self, labelled, store):
+        found = await labelled().async_scan()
+        assert [round(i["amount"] / 1000) for i in found] == [5]  # the dryer only
+
+    async def it_asks_about_the_fridge_when_you_set_it_to_ask(self, labelled, store):
+        store.set_prompt_mode("sensor.power", "fridge", "ask")
+        found = await labelled().async_scan()
+        assert len(found) == 2
+
+    async def it_does_not_ask_about_a_big_one_you_set_to_suggest(self, labelled, store):
+        start = _ms(NOW - timedelta(days=1, hours=3))
+        for day in (1, 2):
+            start = _ms(NOW - timedelta(days=day, hours=3))
+            store.create(
+                {
+                    "label": "dryer",
+                    "start_ms": start,
+                    "end_ms": start + 60 * MIN,
+                    "entity_ids": ["sensor.power"],
+                    "amount": 5000,
+                }
+            )
+        store.set_prompt_mode("sensor.power", "dryer", "suggest")
+        assert await labelled().async_scan() == []

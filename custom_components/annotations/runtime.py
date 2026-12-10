@@ -54,7 +54,8 @@ from .detect import (
     meter_step,
     parse_action,
 )
-from .library import suggest
+from .edges import applies
+from .library import forget_key, suggest
 from .manager import async_create
 from .store import AnnotationStore
 from .together import (
@@ -187,11 +188,11 @@ class Prompter:
                 gap_minutes=GAP_MINUTES,
                 min_share=LEVEL_MIN_SHARE,
                 step=step,
+                small=applies(dict(state.attributes)),
             )
-            # Small appliances (a fridge) are shown on the timeline but are
-            # not worth asking about.
             minimum = watch.get("min_power")
-            found[entity_id] = big_enough(
+            found[entity_id] = await self._async_worth_asking(
+                entity_id,
                 changes,
                 dict(state.attributes),
                 self.min_power if minimum is None else minimum,
@@ -225,6 +226,60 @@ class Prompter:
         if added:
             self._changed()
         return added
+
+    async def _async_worth_asking(
+        self,
+        entity_id: str,
+        changes: list[dict[str, Any]],
+        attributes: dict[str, Any],
+        min_watts: float,
+    ) -> list[dict[str, Any]]:
+        """The changes to ask about. A change that clearly looks like one of
+        your known changes asks or not as that known change is set in the
+        Library ("ask" or "suggest"); by default appliances smaller than the
+        sensor's minimum (a fridge) are only suggested. Anything else asks
+        unless it is a small appliance (below `min_watts`) you have not
+        labelled: those stay on the timeline as guesses."""
+        if not changes:
+            return []
+        run = self.hass.async_add_executor_job
+        examples = await run(
+            partial(self.store.list, entity_ids=[entity_id], limit=500)
+        )
+        forgotten = await run(self.store.forgotten)
+        modes = await run(self.store.prompt_modes)
+        big = big_enough(changes, attributes, min_watts)
+        zone = dt_util.get_default_time_zone()
+        out = []
+        for change in changes:
+            small = not any(c is change for c in big)
+            guesses = (
+                suggest(
+                    {
+                        "start": change["start_ms"],
+                        "end": change["end_ms"],
+                        "amount": change.get("amount", change.get("change")),
+                    },
+                    entity_id,
+                    examples,
+                    attributes,
+                    zone,
+                    forgotten,
+                    1,
+                )
+                if examples
+                else []
+            )
+            best = guesses[0] if guesses else None
+            if best and best.get("source") == "yours" and best["confidence"] >= 0.5:
+                mode = modes.get(forget_key(entity_id, best["label"]))
+                if mode is None:
+                    mode = "suggest" if small else "ask"
+                if mode == "ask":
+                    out.append(change)
+            elif not small:
+                out.append(change)
+        return out
 
     async def _async_step(
         self, entity_id: str, points: list[tuple[float, float | None]]

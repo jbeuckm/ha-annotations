@@ -5,6 +5,7 @@ import {
   forgetLabel,
   listAnnotations,
   renameLabel,
+  setPromptMode,
 } from "../lib/api";
 import { entityName } from "../lib/format";
 import type { HassLike, KnownChange, KnownGroup, Library } from "../lib/types";
@@ -152,6 +153,21 @@ export class AnnotationsLibrary extends LitElement {
     } catch (err) {
       this._error = (err as { message?: string })?.message ?? String(err);
     }
+    await this.reload();
+  }
+
+  async setPrompt(k: KnownChange, mode: "ask" | "suggest"): Promise<void> {
+    if (!this.hass) return;
+    await setPromptMode(
+      this.hass,
+      k.entity_id,
+      k.label,
+      mode === k.prompt_default ? null : mode
+    );
+    this._message =
+      mode === "ask"
+        ? `A change like “${k.label}” will ask “What was that?”.`
+        : `A change like “${k.label}” will only be suggested, without asking.`;
     await this.reload();
   }
 
@@ -310,6 +326,21 @@ export class AnnotationsLibrary extends LitElement {
                 ${others.map(
                   (o) => html`<option value=${o.label}>${o.label}</option>`
                 )}
+              </select>`
+            : nothing}
+          ${k.prompt && !k.forgotten
+            ? html`<select
+                class="prompt"
+                aria-label="When a change looks like ${k.label}"
+                .value=${k.prompt}
+                @change=${(e: Event) =>
+                  void this.setPrompt(
+                    k,
+                    (e.target as HTMLSelectElement).value as "ask" | "suggest"
+                  )}
+              >
+                <option value="ask">Ask when seen</option>
+                <option value="suggest">Just suggest</option>
               </select>`
             : nothing}
           <button

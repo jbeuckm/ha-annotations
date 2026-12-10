@@ -49,6 +49,7 @@ STARTERS: dict[str, list[tuple[str, float, float, float, float]]] = {
         ("irrigation", 40, 600, 15, 120),
     ],
     "electricity": [
+        ("fridge cycle", 0.05, 0.25, 8, 60),
         ("kettle", 1.2, 3.0, 1, 6),
         ("microwave", 0.8, 1.6, 0.5, 12),
         ("oven", 1.5, 4.0, 20, 120),
