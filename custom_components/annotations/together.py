@@ -50,12 +50,13 @@ def group_changes(
     entities. Returns (groups, singles): each group is {start_ms, end_ms,
     kind: "together", amount, parts: [{entity_id, start_ms, end_ms, amount,
     kind, pieces, lag_ms}]} with parts in start order; singles are the
-    (entity_id, change) pairs that changed alone."""
-    items = [
-        (entity_id, change)
-        for entity_id, changes in by_entity.items()
-        for change in changes
-    ]
+    (entity_id, change) pairs that changed alone.
+
+    A change with `runs` (pauses inside it) is split into its runs when a
+    later run starts together with a change on another entity: a shower
+    taken during a dishwasher's fills is one water change on the meter, but
+    its own run starts with the gas."""
+    items, origin = _split(by_entity, lag_ms)
     # Pairs on different entities that start together, closest first.
     links = sorted(
         (abs(a[1]["start_ms"] - b[1]["start_ms"]), i, j)
@@ -102,6 +103,7 @@ def group_changes(
 
     # Further changes on a group's entity inside its span join that part.
     singles: list[tuple[str, dict[str, Any]]] = []
+    left: list[int] = []
     for k, (entity_id, change) in enumerate(items):
         if k in grouped:
             continue
@@ -116,6 +118,7 @@ def group_changes(
                 break
         if home is None:
             singles.append((entity_id, change))
+            left.append(k)
             continue
         part = home[entity_id]
         part["start_ms"] = min(part["start_ms"], change["start_ms"])
@@ -140,7 +143,66 @@ def group_changes(
             }
         )
     out.sort(key=lambda g: g["start_ms"])
-    return out, singles
+    return out, _rejoin(items, origin, left)
+
+
+def _split(
+    by_entity: dict[str, list[dict[str, Any]]], lag_ms: float
+) -> tuple[list[tuple[str, dict[str, Any]]], list[tuple[int, int] | None]]:
+    """Items to group, and for each the (change, run index) it was split
+    from, or None when it is a whole change."""
+    starts = [
+        (entity_id, run["start_ms"])
+        for entity_id, changes in by_entity.items()
+        for change in changes
+        for run in [change, *change.get("runs", [])]
+    ]
+    items: list[tuple[str, dict[str, Any]]] = []
+    origin: list[tuple[int, int] | None] = []
+    n = 0
+    for entity_id, changes in by_entity.items():
+        for change in changes:
+            n += 1
+            runs = change.get("runs") or []
+            split = any(
+                other != entity_id and abs(run["start_ms"] - t) <= lag_ms
+                for run in runs[1:]
+                for other, t in starts
+            )
+            if not split:
+                items.append((entity_id, change))
+                origin.append(None)
+                continue
+            for r, run in enumerate(runs):
+                items.append((entity_id, {**run, "kind": change.get("kind")}))
+                origin.append((n, r))
+    return items, origin
+
+
+def _rejoin(
+    items: list[tuple[str, dict[str, Any]]],
+    origin: list[tuple[int, int] | None],
+    left: list[int],
+) -> list[tuple[str, dict[str, Any]]]:
+    """Singles, with the left-over runs of a split change that follow each
+    other joined back into one change."""
+    out: list[tuple[str, dict[str, Any]]] = []
+    previous: tuple[int, int] | None = None
+    for k in left:
+        entity_id, change = items[k]
+        here = origin[k]
+        if here is None:
+            out.append((entity_id, change))
+            previous = None
+            continue
+        if previous is not None and previous == (here[0], here[1] - 1):
+            merged = out[-1][1]
+            merged["end_ms"] = change["end_ms"]
+            merged["amount"] = round(merged["amount"] + change["amount"], 3)
+        else:
+            out.append((entity_id, dict(change)))
+        previous = here
+    return out
 
 
 # ── the library ───────────────────────────────────────────────────────────

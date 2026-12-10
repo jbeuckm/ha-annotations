@@ -5,6 +5,7 @@ from __future__ import annotations
 
 from datetime import UTC, datetime
 
+from custom_components.annotations.detect import detect_changes
 from custom_components.annotations.library import build_library, suggest
 from custom_components.annotations.store import AnnotationStore
 from custom_components.annotations.together import (
@@ -108,6 +109,80 @@ class DescribeGrouping:
             ]
             == 18
         )
+
+
+def readings(start, flows, step_s=30, value=1000.0):
+    """Cumulative readings, one every `step_s` while something flows;
+    flows are (minute, minutes, amount)."""
+    points = [(start - 60 * MIN, value)]
+    for minute, minutes, amount in flows:
+        n = int(minutes * 60 / step_s)
+        for i in range(n):
+            value += amount / n
+            points.append((start + minute * MIN + (i + 1) * step_s * 1000, value))
+    return sorted(points)
+
+
+def detected(points, attributes):
+    return detect_changes(
+        points,
+        {**attributes, "state_class": "total_increasing"},
+        since_ms=0,
+        now_ms=points[-1][0] + 60 * MIN,
+        settle_ms=10 * MIN,
+        min_steps=3,
+        gap_minutes=10,
+        min_share=0.25,
+    )
+
+
+class DescribeGroupingMeterReadings:
+    """The detector joins a meter's increases less than 10 min apart, so a
+    shower starting during a dishwasher run is one water change with it."""
+
+    def it_tells_a_shower_during_a_dishwasher_run_apart(self):
+        start = at(9, 19, 30)
+        water = readings(start, [(0, 2, 1.5), (10, 10, 18), (30, 2, 1.5), (70, 2, 1.5)])
+        gas = readings(start, [(11, 14, 12)], step_s=60)
+        found = {
+            "sensor.water": detected(water, WATER),
+            "sensor.gas": detected(gas, GAS),
+            "sensor.power": dishwasher_at(start)["sensor.power"],
+        }
+        # The first fill and the shower are one water change, in two runs.
+        assert round(found["sensor.water"][0]["amount"], 3) == 19.5
+        assert len(found["sensor.water"][0]["runs"]) == 2
+        groups, singles = group_changes(found)
+        assert singles == []
+        dishwasher, shower = groups
+        water_of = {
+            g["parts"][0]["start_ms"]: next(
+                p for p in g["parts"] if p["entity_id"] == "sensor.water"
+            )
+            for g in groups
+        }
+        assert {p["entity_id"] for p in dishwasher["parts"]} == {
+            "sensor.water",
+            "sensor.power",
+        }
+        assert {p["entity_id"] for p in shower["parts"]} == {
+            "sensor.water",
+            "sensor.gas",
+        }
+        dish_water = water_of[dishwasher["parts"][0]["start_ms"]]
+        assert round(dish_water["amount"], 3) == 4.5
+        assert dish_water["pieces"] == 3
+        assert round(water_of[shower["parts"][0]["start_ms"]]["amount"], 3) == 18
+
+    def it_keeps_a_lone_change_with_pauses_whole(self):
+        start = at(9, 7)
+        water = readings(start, [(0, 3, 4), (7, 3, 4)])
+        found = {"sensor.water": detected(water, WATER), "sensor.gas": []}
+        assert len(found["sensor.water"][0]["runs"]) == 2
+        groups, singles = group_changes(found)
+        assert groups == []
+        [(_, change)] = singles
+        assert round(change["amount"], 3) == 8
 
 
 def annotation(i, label, start, parts):

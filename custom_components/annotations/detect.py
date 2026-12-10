@@ -12,7 +12,7 @@ from __future__ import annotations
 from datetime import time
 from typing import Any
 
-from .bumps import detect_mode, find_bumps
+from .bumps import counter_bumps, detect_mode, find_bumps
 from .edges import applies, near_runs, on_off_runs
 from .usage import change_runs
 
@@ -32,6 +32,27 @@ def meter_step(points: list[tuple[float, float | None]]) -> float | None:
     return step
 
 
+# A pause this long inside a change on a cumulative meter separates its runs,
+# so a shower that starts during a dishwasher's fills can be told apart.
+RUN_GAP_MINUTES = 3
+
+
+def _runs(short: list[dict], start: float, end: float) -> list[dict[str, Any]]:
+    """The runs of increases (`short` bumps) inside a change."""
+    runs = [
+        {
+            "start_ms": int(b["start"]),
+            "end_ms": int(b["end"]),
+            "amount": round(float(b["amount"]), 3),
+        }
+        for b in short
+        if start <= b["start"] and b["end"] <= end
+    ]
+    if runs:
+        runs[0]["start_ms"] = int(start)
+    return runs
+
+
 def detect_changes(
     points: list[tuple[float, float | None]],
     attributes: dict[str, Any],
@@ -44,25 +65,29 @@ def detect_changes(
     step: float | None = None,
 ) -> list[dict[str, Any]]:
     """Settled changes that end after `since_ms`, as
-    {start_ms, end_ms, kind, amount | change}."""
+    {start_ms, end_ms, kind, amount | change}. A change on a cumulative meter
+    with pauses in it also has `runs`: [{start_ms, end_ms, amount}]."""
     mode = detect_mode(attributes)
     found: list[dict[str, Any]] = []
     if mode == "counter":
         step = step or meter_step(points)
         minimum = min_steps * step if step else 0
+        short = counter_bumps([list(p) for p in points], RUN_GAP_MINUTES)
         for bump in find_bumps(
             [list(p) for p in points], mode=mode, gap_minutes=gap_minutes
         ):
             if bump["amount"] + 1e-9 < minimum or bump["amount"] <= 0:
                 continue
-            found.append(
-                {
-                    "start_ms": int(bump["start"]),
-                    "end_ms": int(bump["end"]),
-                    "kind": "usage",
-                    "amount": round(float(bump["amount"]), 3),
-                }
-            )
+            item = {
+                "start_ms": int(bump["start"]),
+                "end_ms": int(bump["end"]),
+                "kind": "usage",
+                "amount": round(float(bump["amount"]), 3),
+            }
+            runs = _runs(short, bump["start"], bump["end"])
+            if len(runs) > 1:
+                item["runs"] = runs
+            found.append(item)
     else:
         values = [v for _t, v in points if v is not None]
         spread = (max(values) - min(values)) if values else 0
