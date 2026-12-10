@@ -1837,11 +1837,11 @@ var Q = 72, Ot = 5.6, kt = 12, At = 16, jt = class extends R {
 		};
 	}
 	_labelSpan(e, t, n) {
-		let { x: r, w: i } = this._band(e, t), a = n.length * Ot, o = r + Math.max(6, i), s = r + 3 + a > this._width && r > this._width / 2;
+		let r = this._band(e, t), i = Math.max(0, r.x), a = Math.min(this._width, r.x + r.w) - i, o = n.length * Ot, s = i + Math.max(6, a), c = i + 3 + o > this._width && i > this._width / 2;
 		return {
-			atEnd: s,
-			span: s ? [o - 3 - a, o - 3] : [r + 3, r + 3 + a],
-			x: s ? o - 3 : r + 3
+			atEnd: c,
+			span: c ? [s - 3 - o, s - 3] : [i + 3, i + 3 + o],
+			x: c ? s - 3 : i + 3
 		};
 	}
 	_labels() {

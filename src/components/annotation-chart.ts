@@ -281,7 +281,10 @@ export class AnnotationChart extends LitElement {
   /** Where a label of `text` at a span goes: from its start, or ending at
    * its end when it would run off the right edge. */
   private _labelSpan(start: number, end: number | null, text: string) {
-    const { x, w } = this._band(start, end);
+    const band = this._band(start, end);
+    // A band reaching past either edge is labelled within the chart.
+    const x = Math.max(0, band.x);
+    const w = Math.min(this._width, band.x + band.w) - x;
     const width = text.length * CHAR;
     const right = x + Math.max(6, w);
     const atEnd = x + 3 + width > this._width && x > this._width / 2;

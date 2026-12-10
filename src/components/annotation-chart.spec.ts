@@ -142,4 +142,30 @@ describe("annotation-chart", () => {
     at("pointerup");
     expect(detail).toMatchObject({ start: 30 * M, end: 90 * M });
   });
+
+  it("keeps the label of a band running past the right edge inside", async () => {
+    const chart = document.createElement("annotation-chart") as AnnotationChart;
+    chart.entityId = "sensor.gas";
+    chart.range = { from: 0, to: 120 * M };
+    chart.points = POINTS;
+    chart.annotations = [
+      {
+        id: "f",
+        start: 110 * M,
+        end: 180 * M,
+        label: "furnace serviced (annual)",
+        note: "",
+        tags: [],
+        entity_ids: ["sensor.gas"],
+        color: null,
+      },
+    ];
+    document.body.appendChild(chart);
+    await chart.updateComplete;
+    const text = chart.shadowRoot!.querySelector("text.band-label")!;
+    expect(text.getAttribute("text-anchor")).toBe("end");
+    expect(Number(text.getAttribute("x"))).toBeLessThanOrEqual(
+      chart["_width"] as number
+    );
+  });
 });
