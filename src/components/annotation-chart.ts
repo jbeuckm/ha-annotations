@@ -8,6 +8,7 @@ import {
   xOf,
   type Range,
 } from "../lib/timeline";
+import { formatSpan } from "../lib/format";
 import type { Annotation, HistoryPoint, UnlabeledChange } from "../lib/types";
 
 const HEIGHT = 72;
@@ -82,6 +83,17 @@ export class AnnotationChart extends LitElement {
     }
     .band {
       cursor: pointer;
+    }
+    .band:focus-visible,
+    g[data-change]:focus-visible .change {
+      outline: none;
+      stroke: var(--primary-color, #03a9f4);
+      stroke-width: 3;
+      stroke-opacity: 1;
+      stroke-dasharray: none;
+    }
+    g[data-change]:focus-visible {
+      outline: none;
     }
     .change {
       cursor: pointer;
@@ -332,8 +344,8 @@ export class AnnotationChart extends LitElement {
     return html`<svg
       viewBox="0 0 ${width} ${HEIGHT}"
       preserveAspectRatio="none"
-      role="img"
-      aria-label="History. Drag to annotate a span."
+      role="group"
+      aria-label=${`${this.names?.[this.entityId] ?? this.entityId} history. Drag across it to annotate a span, or tap for a moment.`}
       @pointerdown=${this._down}
       @pointermove=${this._move}
       @pointerup=${this._up}
@@ -343,7 +355,10 @@ export class AnnotationChart extends LitElement {
         const { x, w } = this._band(a.start, a.end);
         return svg`<rect class="band" data-annotation=${a.id} x=${x} y="0" width=${w} height=${HEIGHT}
           fill=${colorFor(a)} fill-opacity="0.22" stroke=${colorFor(a)} stroke-opacity="0.6"
-          @click=${(ev: Event) => this._edit(a, ev)}><title>${a.label}</title></rect>`;
+          tabindex="0" role="button" aria-label=${`Edit ${a.label}, ${formatSpan(a.start, a.end)}`}
+          @click=${(ev: Event) => this._edit(a, ev)}
+          @keydown=${(ev: KeyboardEvent) => activate(ev, () => this._edit(a, ev))}
+          ><title>${a.label}</title></rect>`;
       })}
       ${labels.changes.map(({ c, text, line, atEnd, x: textX }) => {
         const { x, w } = this._band(c.start_ms, c.end_ms);
@@ -369,9 +384,14 @@ export class AnnotationChart extends LitElement {
         // there, so only its top strip, with the label, is tappable.
         const slab = c.kind === "on_off";
         const tone = group ? `group g${group.index}` : "";
-        return svg`<g data-change=${c.start_ms} data-group=${group ? group.index : ""} @click=${(
-          ev: Event
-        ) => this._annotateChange(c, ev)}>
+        const spoken = `What was this? ${formatSpan(c.start_ms, c.end_ms > c.start_ms ? c.end_ms : null)}${
+          best ? `, ${text}` : ""
+        }`;
+        return svg`<g data-change=${c.start_ms} data-group=${group ? group.index : ""}
+          tabindex="0" role="button" aria-label=${spoken}
+          @click=${(ev: Event) => this._annotateChange(c, ev)}
+          @keydown=${(ev: KeyboardEvent) =>
+            activate(ev, () => this._annotateChange(c, ev))}>
           <rect class="change ${slab ? "" : "outline"} ${tone}" x=${x} y=${top} width=${Math.max(6, w)} height=${height}></rect>
           <rect class="hit" x=${hit.x} y=${slab ? top : 0} width=${hit.w} height=${slab ? height : 16}>
             <title>What was this? ${best ? `Looks like ${best.label}` : ""}</title>
@@ -408,6 +428,13 @@ export class AnnotationChart extends LitElement {
         : nothing}
     </svg>`;
   }
+}
+
+/** Enter or Space on a focused band or change, like a click. */
+function activate(ev: KeyboardEvent, action: () => void) {
+  if (ev.key !== "Enter" && ev.key !== " ") return;
+  ev.preventDefault();
+  action();
 }
 
 if (!customElements.get("annotation-chart")) {

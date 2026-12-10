@@ -154,6 +154,36 @@ describe("annotations-timeline", () => {
     );
   });
 
+  it("makes annotations and a new one reachable from the keyboard", async () => {
+    const { el } = await mount({
+      "annotations/list": () => ({ annotations: [SHOWER] }),
+    });
+    await until(
+      () => !!el.shadowRoot?.querySelector("annotation-chart"),
+      "chart"
+    );
+    const chart = el.shadowRoot!.querySelector("annotation-chart")!;
+    await (chart as unknown as { updateComplete: Promise<unknown> })
+      .updateComplete;
+    const band = chart.shadowRoot!.querySelector<SVGElement>(".band")!;
+    expect(band.getAttribute("tabindex")).toBe("0");
+    expect(band.getAttribute("aria-label")).toMatch(/^Edit shower, /);
+    band.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Enter", bubbles: true })
+    );
+    await until(() => el["_draft"]?.id === "a1", "editing the shower");
+    el["_draft"] = null;
+    const add = [...el.shadowRoot!.querySelectorAll("button")].find((b) =>
+      b.textContent?.includes("New annotation")
+    )!;
+    add.click();
+    await el.updateComplete;
+    expect(el["_draft"]).toMatchObject({
+      entity_ids: ["sensor.gas"],
+      end: null,
+    });
+  });
+
   it("lets you remove an automatic row and add another entity", async () => {
     const { el } = await mount({
       "annotations/list": () => ({ annotations: [SHOWER] }),

@@ -10,6 +10,7 @@ import {
 import {
   amountOver,
   entityName,
+  formatSpan,
   isCumulative,
   numericEntities,
 } from "../lib/format";
@@ -132,6 +133,13 @@ export class AnnotationsTimeline extends LitElement {
       }
       .lane rect {
         cursor: pointer;
+      }
+      .lane g:focus-visible {
+        outline: none;
+      }
+      .lane g:focus-visible rect {
+        stroke: var(--primary-color, #03a9f4);
+        stroke-width: 2;
       }
       .row {
         padding: 4px 16px 8px;
@@ -380,6 +388,23 @@ export class AnnotationsTimeline extends LitElement {
     };
   }
 
+  /** A new annotation without dragging (keyboard, screen readers): a
+   * moment now, or at the end of the period shown; "Snap to change" then
+   * finds the change around it. */
+  private _newAnnotation(entityId: string) {
+    this._editorAt = entityId;
+    this._openedEditor = true;
+    this._draft = {
+      start: Math.round(Math.min(Date.now(), this.range.to)),
+      end: null,
+      label: "",
+      note: "",
+      tags: [],
+      entity_ids: [entityId],
+      amount: null,
+    };
+  }
+
   private _onEdit(ev: CustomEvent) {
     const chart = ev.target as { entityId?: string } | null;
     this.edit(
@@ -449,7 +474,7 @@ export class AnnotationsTimeline extends LitElement {
       class="lane"
       viewBox="0 0 ${width} 40"
       preserveAspectRatio="none"
-      role="img"
+      role="group"
       aria-label="All annotations in this period"
     >
       ${Array.from({ length: ticks + 1 }, (_, i) => {
@@ -469,7 +494,15 @@ export class AnnotationsTimeline extends LitElement {
         const x1 = Math.min(width, xOf(a.end ?? a.start, range, width));
         const w = Math.max(3, x1 - x0);
         const y = 2 + track * 10;
-        return svg`<g @click=${() => this.edit(a)}>
+        return svg`<g tabindex="0" role="button"
+          aria-label=${`Edit ${a.label}, ${formatSpan(a.start, a.end, this.hass?.locale?.language)}`}
+          @click=${() => this.edit(a)}
+          @keydown=${(ev: KeyboardEvent) => {
+            if (ev.key === "Enter" || ev.key === " ") {
+              ev.preventDefault();
+              this.edit(a);
+            }
+          }}>
           <rect x=${x0} y=${y} width=${w} height="9" rx="2" fill=${colorFor(a)} fill-opacity="0.8"><title>${a.label}</title></rect>
           ${w > 40 ? svg`<text x=${x0 + 3} y=${y + 8}>${a.label}</text>` : nothing}
         </g>`;
@@ -630,6 +663,11 @@ export class AnnotationsTimeline extends LitElement {
               : html`<button @click=${() => (this._adding = true)}>
                   + Add entity
                 </button>`}
+            ${rows.length
+              ? html`<button @click=${() => this._newAnnotation(rows[0])}>
+                  + New annotation
+                </button>`
+              : nothing}
             <label class="muted toggle">
               <input
                 type="checkbox"
