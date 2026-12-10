@@ -20,7 +20,7 @@ without its sidebar panel.
 | --------------------------------------------------------------------- | ----------------------------------------------------------- | ----------------------------------------------------------------- |
 | **Calendar** (`calendar.annotations`): Calendar panel, calendar cards | every annotation, at the time it happened                   | create, edit, delete                                              |
 | **To-do** (`todo.what_was_that`): To-do panel, to-do cards            | open "What was that?" prompts with best guesses             | rename an item to what it was to save it; check it off to dismiss |
-| **Logbook** and each entity's more-info logbook                       | an entry when an annotation is made                         | —                                                                 |
+| **Activity** (logbook)                                                | an entry when an annotation is made, on its first entity    | —                                                                 |
 | **History**, Logbook, automations (`event.annotation`)                | created / updated / deleted, with label, entities and times | trigger automations on them                                       |
 | **Assist** (voice or chat)                                            | "what did I annotate today?"                                | "the gas just now was my shower", "what was that?"                |
 | **Notifications** (mobile app)                                        | "What was that?" with the best guess                        | quick-label buttons, or type an answer on iOS                     |
@@ -29,6 +29,11 @@ without its sidebar panel.
 Calendar is the only one of these that shows annotations at the time they
 happened. Logbook and History show them when they were made, because Home
 Assistant doesn't allow writing into the past there.
+
+Home Assistant leaves sensors with a unit out of their own more-info
+logbook and out of Activity filtered by entity, so for a meter or a power
+sensor the entry shows in the unfiltered Activity panel, and as
+`event.annotation`.
 
 `annotations.annotate_change` labels the nearest change on an entity. On a
 dashboard, a tile or button card can call it, so one tap says "that was the
@@ -190,6 +195,31 @@ The panel's **Settings → Import Data Points notes** copies your Data Points
 notes (including time ranges and tags) into Annotations. Running it again
 skips notes it has already copied, and Data Points isn't changed. Notes that
 have no entities are left out.
+
+## Screenshots
+
+From an end-to-end run in a test Home Assistant with demo sensors.
+
+|                                                                                                                    |                                                                                                                         |
+| ------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------- |
+| ![](docs/screenshots/01-panel-timeline-empty.png) The panel opens on the last 24 hours.                            | ![](docs/screenshots/02-gas-drag.png) Dragging across the morning shower on the gas meter.                              |
+| ![](docs/screenshots/03-gas-snapped.png) **Snap to change** narrows it to 12 ft³, 07:12–07:22, with guesses.       | ![](docs/screenshots/04-gas-shower-saved.png) Saved as "shower", tagged "hot water".                                    |
+| ![](docs/screenshots/06-temperature-moment-editor.png) Tapping the temperature drop to note a moment.              | ![](docs/screenshots/07-temperature-window-open-saved.png) "window open", and the other drops and rises still to label. |
+| ![](docs/screenshots/08-assist-read-back.png) Assist: "the power spike at 3 was the dryer" is read back.           | ![](docs/screenshots/09-assist-saved.png) Saved after "yes".                                                            |
+| ![](docs/screenshots/10-power-stacked-slabs.png) The dryer and a kettle during it, each its own dashed slab.       | ![](docs/screenshots/11-kettle-looks-like.png) Tapping the kettle slab: "Looks like: maybe kettle".                     |
+| ![](docs/screenshots/12-kettle-saved.png) Saved as "kettle".                                                       | ![](docs/screenshots/13-calendar-add-event.png) Adding an annotation in the Calendar panel.                             |
+| ![](docs/screenshots/14-calendar-annotations-week.png) `calendar.annotations` in the Calendar panel.               | ![](docs/screenshots/15-logbook-annotations.png) Logbook entries in Activity.                                           |
+| ![](docs/screenshots/16-more-info-annotation-event.png) `event.annotation` and its activity.                       | ![](docs/screenshots/17-panel-list.png) The **List** tab.                                                               |
+| ![](docs/screenshots/18-panel-library.png) The **Library** of known changes.                                       | ![](docs/screenshots/19-panel-settings.png) The **Settings** tab.                                                       |
+| ![](docs/screenshots/20-what-was-that-looks-like-shower.png) A second shower is asked about: "Looks like: shower". | ![](docs/screenshots/21-what-was-that-answered.png) Answered with the "shower" chip.                                    |
+| ![](docs/screenshots/22-todo-what-was-that.png) The same prompts in the To-do panel.                               | ![](docs/screenshots/23-todo-rename-to-shower.png) Renaming one to "shower"…                                            |
+| ![](docs/screenshots/24-todo-answered.png) …takes it off the list…                                                 | ![](docs/screenshots/25-list-after-todo-answer.png) …and saves the annotation.                                          |
+| ![](docs/screenshots/26-history-event-annotation.png) `event.annotation` in History with the sensors.              | ![](docs/screenshots/27-dashboard-button.png) A button card calling `annotations.annotate_change`.                      |
+| ![](docs/screenshots/28-dashboard-button-tapped.png) After a tap, the card shows the new band.                     | ![](docs/screenshots/29-panel-band-from-button.png) The same shower in the panel.                                       |
+
+Drag to annotate:
+
+![Drag across a change, snap, label and save](docs/screenshots/05-drag-to-annotate.gif)
 
 ## Install
 
