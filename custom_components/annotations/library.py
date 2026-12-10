@@ -85,7 +85,7 @@ def _range(stats: dict[str, float] | None, unit: str) -> str:
         return ""
     lo, hi = stats["low"], stats["high"]
     fmt = lambda v: f"{round(v)}" if abs(v) >= 10 else f"{v:.2g}"  # noqa: E731
-    text = fmt(lo) if lo == hi else f"{fmt(lo)}–{fmt(hi)}"
+    text = fmt(lo) if fmt(lo) == fmt(hi) else f"{fmt(lo)}–{fmt(hi)}"
     return f"{text} {unit}".strip()
 
 

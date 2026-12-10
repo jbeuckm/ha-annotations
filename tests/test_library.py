@@ -204,3 +204,11 @@ def it_still_knows_a_shower_at_lunchtime():
     out = suggest(change, "sensor.gas", SHOWERS, GAS, UTC, set())
     assert out[0]["label"] == "shower"
     assert out[0]["confidence"] >= 0.5
+
+
+def it_shows_one_amount_when_the_range_rounds_to_it():
+    showers = [
+        example(i, "shower", at(i + 1, 7), 14, 11.6 + i % 3 / 5) for i in range(6)
+    ]
+    library = build_library(showers, {"sensor.gas": GAS}, UTC, set())
+    assert library["known"][0]["typical"] == "12 ft³, 14 min, mornings"
