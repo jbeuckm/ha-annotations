@@ -1,6 +1,7 @@
 import { LitElement, css, html, nothing, svg } from "lit";
 import {
   colorFor,
+  labelLines,
   linePath,
   selection,
   valueScale,
@@ -10,6 +11,9 @@ import {
 import type { Annotation, HistoryPoint, UnlabeledChange } from "../lib/types";
 
 const HEIGHT = 72;
+/** Change labels: about this wide per character, this far apart per line. */
+const CHAR = 5.6;
+const LINE = 12;
 
 /** One entity's history with its annotations as bands. Drag across it (mouse
  * or touch) to mark a span, tap for a moment, tap a band to edit it, tap a
@@ -221,6 +225,40 @@ export class AnnotationChart extends LitElement {
     return { x: x0, w: Math.max(3, x1 - x0) };
   }
 
+  /** Each change with its label and the line the label goes on. */
+  private _changeLabels() {
+    const labels = this.changes.map((c) => {
+      const best = c.suggestions[0];
+      let text = best
+        ? `${best.source === "typical" ? "maybe " : ""}${best.label}?`
+        : "?";
+      // A change together is marked on each of its charts with the same
+      // colour, and says what else changed with it.
+      const group = c.group;
+      const others = group
+        ? group.parts
+            .filter((p) => p.entity_id !== this.entityId)
+            .map((p) => this.names?.[p.entity_id] ?? p.entity_id)
+        : [];
+      if (group) text = `${text} (with ${others.join(", ")})`;
+      return { c, text };
+    });
+    // A label that would run off the right edge ends at its change instead.
+    const ends = labels.map(({ c, text }) => {
+      const { x } = this._band(c.start_ms, c.end_ms);
+      return x + 3 + text.length * CHAR > this._width && x > this._width / 2;
+    });
+    const spans = labels.map(({ c, text }, i): [number, number] => {
+      const { x, w } = this._band(c.start_ms, c.end_ms);
+      const width = text.length * CHAR;
+      return ends[i]
+        ? [x + Math.max(6, w) - 3 - width, x + Math.max(6, w) - 3]
+        : [x + 3, x + 3 + width];
+    });
+    const lines = labelLines(spans);
+    return labels.map((l, i) => ({ ...l, line: lines[i], end: ends[i] }));
+  }
+
   render() {
     const width = this._width;
     const path = linePath(this.points, this.range, width, HEIGHT);
@@ -242,21 +280,10 @@ export class AnnotationChart extends LitElement {
           fill=${colorFor(a)} fill-opacity="0.22" stroke=${colorFor(a)} stroke-opacity="0.6"
           @click=${(ev: Event) => this._edit(a, ev)}><title>${a.label}</title></rect>`;
       })}
-      ${this.changes.map((c) => {
+      ${this._changeLabels().map(({ c, text, line, end }) => {
         const { x, w } = this._band(c.start_ms, c.end_ms);
         const best = c.suggestions[0];
-        let text = best
-          ? `${best.source === "typical" ? "maybe " : ""}${best.label}?`
-          : "?";
-        // A change together is marked on each of its charts with the same
-        // colour, and says what else changed with it.
         const group = c.group;
-        const others = group
-          ? group.parts
-              .filter((p) => p.entity_id !== this.entityId)
-              .map((p) => this.names?.[p.entity_id] ?? p.entity_id)
-          : [];
-        if (group) text = `${text} (with ${others.join(", ")})`;
         // An appliance's on/off is drawn as its own slab: from the level it
         // sat on to that plus its draw, so stacked ones show apart.
         let top = 1;
@@ -283,8 +310,8 @@ export class AnnotationChart extends LitElement {
           <rect class="hit" x=${x} y=${slab ? top : 0} width=${Math.max(6, w)} height=${slab ? height : 16}>
             <title>What was this? ${best ? `Looks like ${best.label}` : ""}</title>
           </rect>
-          <text class="change-label" x=${x > this._width - 90 ? x + Math.max(6, w) - 3 : x + 3}
-            text-anchor=${x > this._width - 90 ? "end" : "start"} y=${Math.max(11, top - 3)}>${text}</text>
+          <text class="change-label" x=${end ? x + Math.max(6, w) - 3 : x + 3}
+            text-anchor=${end ? "end" : "start"} y=${Math.max(11, top - 3) + LINE * line}>${text}</text>
         </g>`;
       })}
       ${this.highlight

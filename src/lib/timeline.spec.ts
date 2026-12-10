@@ -3,6 +3,7 @@ import {
   colorFor,
   datapointsToItems,
   entitiesWithAnnotations,
+  labelLines,
   linePath,
   pan,
   plottedEntities,
@@ -136,5 +137,32 @@ describe("datapointsToItems", () => {
         color: null,
       }),
     ]);
+  });
+});
+
+describe("labelLines", () => {
+  it("moves a label that would overlap down a line", () => {
+    // A dishwasher label, then a shower that starts 10 min later.
+    expect(
+      labelLines([
+        [100, 280],
+        [150, 300],
+        [400, 450],
+      ])
+    ).toEqual([0, 1, 0]);
+  });
+
+  it("reuses the first free line and shares the last one", () => {
+    expect(
+      labelLines(
+        [
+          [0, 100],
+          [10, 100],
+          [20, 100],
+          [120, 200],
+        ],
+        2
+      )
+    ).toEqual([0, 1, 1, 0]);
   });
 });

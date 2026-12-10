@@ -176,3 +176,20 @@ export function datapointsToItems(notes: DatapointNote[]): {
   }
   return { items, without_entities: withoutEntities };
 }
+
+/** Line (0, 1, …) for each change label, so labels that would overlap on a
+ * chart go on the next line down. Labels are [left, right] in px, in the
+ * order they are drawn; at most `lines` lines, the last one shared. */
+export function labelLines(
+  spans: Array<[number, number]>,
+  lines = 4,
+  gap = 4
+): number[] {
+  const ends: number[] = [];
+  return spans.map(([left, right]) => {
+    let line = ends.findIndex((end) => left >= end + gap);
+    if (line < 0) line = Math.min(ends.length, lines - 1);
+    ends[line] = Math.max(ends[line] ?? -Infinity, right);
+    return line;
+  });
+}
