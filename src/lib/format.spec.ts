@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   amountOver,
+  colorScheme,
   entityName,
   formatAmount,
   formatSpan,
@@ -132,5 +133,13 @@ describe("guessReasons", () => {
 
   it("has nothing to say without guesses", () => {
     expect(guessReasons([])).toEqual([]);
+  });
+});
+
+describe("colorScheme", () => {
+  it("follows the Home Assistant theme's dark mode", () => {
+    expect(colorScheme({ themes: { darkMode: true } } as never)).toBe("dark");
+    expect(colorScheme({ themes: { darkMode: false } } as never)).toBe("light");
+    expect(colorScheme(undefined)).toBe("light");
   });
 });

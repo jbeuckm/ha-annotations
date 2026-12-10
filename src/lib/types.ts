@@ -18,6 +18,7 @@ export interface HassLike {
   locale?: { language?: string };
   config?: { time_zone?: string };
   user?: { is_admin?: boolean };
+  themes?: { darkMode?: boolean };
 }
 
 /** An annotation as the annotations/* commands return it. Times are ms. */

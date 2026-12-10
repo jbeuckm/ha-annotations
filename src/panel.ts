@@ -5,6 +5,7 @@ import "./components/annotations-settings";
 import "./components/annotations-library";
 import "./components/annotations-timeline";
 import type { AnnotationsTimeline } from "./components/annotations-timeline";
+import { colorScheme } from "./lib/format";
 import { HOUR } from "./lib/timeline";
 import type { Annotation, HassLike } from "./lib/types";
 
@@ -92,6 +93,10 @@ export class AnnotationsPanel extends LitElement {
       overflow: hidden;
     }
   `;
+
+  protected willUpdate(): void {
+    this.style.colorScheme = colorScheme(this.hass);
+  }
 
   private _tabButton(tab: Tab, label: string, badge = 0) {
     return html`<button

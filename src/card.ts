@@ -1,5 +1,6 @@
 import { LitElement, css, html } from "lit";
 import "./components/annotations-timeline";
+import { colorScheme } from "./lib/format";
 import type { HassLike } from "./lib/types";
 
 interface CardConfig {
@@ -41,6 +42,10 @@ export class AnnotationsCard extends LitElement {
 
   getCardSize(): number {
     return 2 + (this._config?.entities?.length ?? 2) * 2;
+  }
+
+  protected willUpdate(): void {
+    this.style.colorScheme = colorScheme(this.hass);
   }
 
   render() {

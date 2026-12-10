@@ -141,3 +141,9 @@ export function guessReasons(guesses: Suggestion[]): string[] {
       .map((g) => `${g.label}: ${g.why}`),
   ];
 }
+
+/** Native controls (date pickers, checkboxes, selects) drawn for the
+ * theme's light or dark mode, not the browser's. */
+export function colorScheme(hass?: HassLike): "light" | "dark" {
+  return hass?.themes?.darkMode ? "dark" : "light";
+}
