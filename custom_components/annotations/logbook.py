@@ -10,7 +10,6 @@ from datetime import datetime
 from typing import Any
 
 from homeassistant.core import Event, HomeAssistant, callback
-from homeassistant.helpers import entity_registry as er
 from homeassistant.util import dt as dt_util
 
 from .const import DOMAIN, EVENT_LOGGED
@@ -55,16 +54,8 @@ def async_describe_events(
             names[entity_id] = state.name if state else entity_id
         text = message(data, names, dt_util.get_default_time_zone())
         described = {"name": "Annotation", "message": text or ""}
-        entity_id = er.async_get(hass).async_get_entity_id(
-            "event", DOMAIN, _unique_id(hass)
-        )
-        if entity_id:
-            described["entity_id"] = entity_id
+        if data.get("entity_id"):
+            described["entity_id"] = data["entity_id"]
         return described
 
     async_describe_event(DOMAIN, EVENT_LOGGED, describe)
-
-
-def _unique_id(hass: HomeAssistant) -> str:
-    entries = hass.config_entries.async_entries(DOMAIN)
-    return f"{entries[0].entry_id}_events" if entries else ""

@@ -55,8 +55,24 @@ def _changed(
     hass.bus.async_fire(EVENT_CHANGED, data)
     if annotation is not None:
         # Its own event type, so the logbook shows these and not every
-        # library or prompt change.
-        hass.bus.async_fire(EVENT_LOGGED, data)
+        # library or prompt change; with event.annotation's id, so they
+        # show in its own activity too.
+        logged = dict(data)
+        events = _event_entity(hass)
+        if events:
+            logged["entity_id"] = events
+        hass.bus.async_fire(EVENT_LOGGED, logged)
+
+
+def _event_entity(hass: HomeAssistant) -> str | None:
+    from homeassistant.helpers import entity_registry as er  # noqa: PLC0415
+
+    entries = hass.config_entries.async_entries(DOMAIN)
+    if not entries:
+        return None
+    return er.async_get(hass).async_get_entity_id(
+        "event", DOMAIN, f"{entries[0].entry_id}_events"
+    )
 
 
 async def async_create(hass: HomeAssistant, data: dict[str, Any]) -> dict[str, Any]:
