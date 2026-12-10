@@ -56,6 +56,8 @@ _FIELDS = {
     vol.Optional("tags"): [str],
     vol.Optional("entity_ids"): vol.All([str], vol.Length(min=1)),
     vol.Optional("color"): vol.Any(None, str),
+    # The amount the panel measured or snapped to, e.g. 12 ft³ on a gas meter.
+    vol.Optional("amount"): vol.Any(None, vol.Coerce(float)),
 }
 
 
