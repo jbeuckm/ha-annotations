@@ -138,6 +138,29 @@ describe("general annotations", () => {
     );
   });
 
+  it("lets the keyboard reach and edit a band in the General lane", async () => {
+    const { el } = await mount({
+      "annotations/list": () => ({ annotations: [HOLIDAY] }),
+    });
+    await until(
+      () =>
+        !!el.shadowRoot
+          ?.querySelector("annotation-chart[lane]")
+          ?.shadowRoot?.querySelector(".band"),
+      "lane band"
+    );
+    const band = el
+      .shadowRoot!.querySelector("annotation-chart[lane]")!
+      .shadowRoot!.querySelector<SVGElement>(".band")!;
+    expect(band.getAttribute("tabindex")).toBe("0");
+    expect(band.getAttribute("role")).toBe("button");
+    expect(band.getAttribute("aria-label")).toMatch(/^Edit on holiday, /);
+    band.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Enter", bubbles: true })
+    );
+    await until(() => el["_draft"]?.id === "g1", "editing the holiday");
+  });
+
   it("creates a moment from the Add annotation button", async () => {
     const { el } = await mount();
     await until(

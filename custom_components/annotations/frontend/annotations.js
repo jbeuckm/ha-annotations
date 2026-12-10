@@ -1626,7 +1626,7 @@ var kt = {
 };
 customElements.get("annotations-library") || customElements.define("annotations-library", At);
 // src/components/annotation-chart.ts
-var Z = 72, jt = 36, Q = 6.2, Mt = 12, Nt = 16, Pt = class extends R {
+var Z = 72, jt = 36, Mt = 6.2, Nt = 12, Pt = 16, Ft = class extends R {
 	static {
 		this.properties = {
 			entityId: { attribute: "entity-id" },
@@ -1812,7 +1812,7 @@ var Z = 72, jt = 36, Q = 6.2, Mt = 12, Nt = 16, Pt = class extends R {
 		}));
 	}
 	_hitBox(e) {
-		let { x: t, w: n } = this._band(e.start_ms, e.end_ms), r = Math.max(Nt, n);
+		let { x: t, w: n } = this._band(e.start_ms, e.end_ms), r = Math.max(Pt, n);
 		return {
 			x: t - (r - n) / 2,
 			w: r
@@ -1855,7 +1855,7 @@ var Z = 72, jt = 36, Q = 6.2, Mt = 12, Nt = 16, Pt = class extends R {
 		};
 	}
 	_labelSpan(e, t, n) {
-		let r = this._band(e, t), i = Math.max(0, r.x), a = Math.min(this._width, r.x + r.w) - i, o = n.length * Q, s = i + Math.max(6, a), c = i + 3 + o > this._width && i > this._width / 2;
+		let r = this._band(e, t), i = Math.max(0, r.x), a = Math.min(this._width, r.x + r.w) - i, o = n.length * Mt, s = i + Math.max(6, a), c = i + 3 + o > this._width && i > this._width / 2;
 		return {
 			atEnd: c,
 			span: c ? [s - 3 - o, s - 3] : [i + 3, i + 3 + o],
@@ -1924,7 +1924,7 @@ var Z = 72, jt = 36, Q = 6.2, Mt = 12, Nt = 16, Pt = class extends R {
           fill=${Y(e)} fill-opacity="0.22" stroke=${Y(e)} stroke-opacity="0.6"
           tabindex="0" role="button" aria-label=${`Edit ${e.label}, ${G(e.start, e.end)}`}
           @click=${(t) => this._edit(e, t)}
-          @keydown=${(t) => Ft(t, () => this._edit(e, t))}
+          @keydown=${(t) => Q(t, () => this._edit(e, t))}
           ><title>${e.label}</title></rect>`;
 		})}
       ${a.changes.map(({ c: e, text: t, line: n, atEnd: i, x: a }) => {
@@ -1937,17 +1937,17 @@ var Z = 72, jt = 36, Q = 6.2, Mt = 12, Nt = 16, Pt = class extends R {
 			return k`<g data-change=${e.start_ms} data-group=${u ? u.index : ""}
           tabindex="0" role="button" aria-label=${m}
           @click=${(t) => this._annotateChange(e, t)}
-          @keydown=${(t) => Ft(t, () => this._annotateChange(e, t))}>
+          @keydown=${(t) => Q(t, () => this._annotateChange(e, t))}>
           <rect class="change ${p ? "" : "outline"} ${ee}" x=${o} y=${d} width=${Math.max(6, s)} height=${f}></rect>
           <rect class="hit" x=${c.x} y=${p ? d : 0} width=${c.w} height=${p ? f : 16}>
             <title>What was this? ${l ? `Looks like ${l.label}` : ""}</title>
           </rect>
           ${n < 0 ? j : k`<text class="change-label" x=${a}
-            text-anchor=${i ? "end" : "start"} y=${11 + Mt * n}>${t}</text>`}
+            text-anchor=${i ? "end" : "start"} y=${11 + Nt * n}>${t}</text>`}
         </g>`;
 		})}
       ${a.bands.map(({ a: e, line: t, atEnd: n, x: r }) => t < 0 ? j : k`<text class="band-label" x=${r} text-anchor=${n ? "end" : "start"}
-              y=${11 + Mt * t}>${e.label}</text>`)}
+              y=${11 + Nt * t}>${e.label}</text>`)}
       ${this.highlight ? (() => {
 			let { x: e, w: t } = this._band(this.highlight.start, this.highlight.end);
 			return k`<rect class="selection" x=${e} y="0" width=${t} height=${Z}></rect>`;
@@ -1974,8 +1974,11 @@ var Z = 72, jt = 36, Q = 6.2, Mt = 12, Nt = 16, Pt = class extends R {
 			return k`<g>
           <rect class="band" data-annotation=${e.id} x=${n} y="4" width=${r} height=${t - 8} rx="3"
             fill=${Y(e)} fill-opacity="0.35" stroke=${Y(e)} stroke-opacity="0.8"
-            @click=${(t) => this._edit(e, t)}><title>${e.label}</title></rect>
-          ${e.end === null ? k`<text class="band-label" x=${n + 6} y=${t / 2 + 4}>${e.label}</text>` : r > e.label.length * Q + 6 ? k`<text class="band-label" x=${n + 4} y=${t / 2 + 4}>${e.label}</text>` : j}
+            tabindex="0" role="button" aria-label=${`Edit ${e.label}, ${G(e.start, e.end)}`}
+            @click=${(t) => this._edit(e, t)}
+            @keydown=${(t) => Q(t, () => this._edit(e, t))}
+            ><title>${e.label}</title></rect>
+          ${e.end === null ? k`<text class="band-label" x=${n + 6} y=${t / 2 + 4}>${e.label}</text>` : r > e.label.length * Mt + 6 ? k`<text class="band-label" x=${n + 4} y=${t / 2 + 4}>${e.label}</text>` : j}
         </g>`;
 		})}
       ${this.highlight ? (() => {
@@ -1987,10 +1990,10 @@ var Z = 72, jt = 36, Q = 6.2, Mt = 12, Nt = 16, Pt = class extends R {
     </svg>`;
 	}
 };
-function Ft(e, t) {
+function Q(e, t) {
 	(e.key === "Enter" || e.key === " ") && (e.preventDefault(), t());
 }
-customElements.get("annotation-chart") || customElements.define("annotation-chart", Pt);
+customElements.get("annotation-chart") || customElements.define("annotation-chart", Ft);
 // src/components/annotation-editor.ts
 var It = class extends R {
 	static {
