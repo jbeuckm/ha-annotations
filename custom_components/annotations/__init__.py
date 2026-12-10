@@ -33,6 +33,7 @@ from .const import (
     DEFAULT_SIDEBAR,
     DOMAIN,
     FRONTEND_URL,
+    KEY_DATAPOINTS,
     KEY_PROMPTER,
     KEY_STORE,
     MAX_LABEL,
@@ -42,6 +43,7 @@ from .const import (
     PANEL_TITLE,
     PANEL_URL_PATH,
 )
+from .dp_sync import DatapointsSync
 from .manager import async_annotate_change, async_create, async_delete, async_update
 from .runtime import Prompter
 from .store import AnnotationStore
@@ -204,6 +206,10 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     data = hass.data.setdefault(DOMAIN, {})
     data[KEY_STORE] = store
     data[KEY_PROMPTER] = prompter
+    # Kept in sync with Data Points whenever it is loaded; idle without it.
+    datapoints = DatapointsSync(hass, store)
+    data[KEY_DATAPOINTS] = datapoints
+    await datapoints.async_start()
 
     @callback
     def start(_event=None) -> None:
@@ -231,5 +237,8 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     prompter = data.pop(KEY_PROMPTER, None)
     if prompter is not None:
         prompter.async_stop()
+    datapoints = data.pop(KEY_DATAPOINTS, None)
+    if datapoints is not None:
+        datapoints.async_stop()
     data.pop(KEY_STORE, None)
     return True

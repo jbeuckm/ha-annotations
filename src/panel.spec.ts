@@ -26,4 +26,18 @@ describe("annotations-panel", () => {
     const el = await mount(false);
     expect(el.shadowRoot!.querySelector("ha-menu-button")).toBeNull();
   });
+
+  it("syncs with Data Points once when it opens", async () => {
+    const { hass, sendMessagePromise } = fakeHass();
+    const el = document.createElement("annotations-panel") as AnnotationsPanel;
+    el.hass = hass;
+    document.body.appendChild(el);
+    await el.updateComplete;
+    el.hass = { ...hass };
+    await el.updateComplete;
+    const syncs = sendMessagePromise.mock.calls.filter(
+      ([m]) => m.type === "annotations/datapoints_sync"
+    );
+    expect(syncs).toHaveLength(1);
+  });
 });

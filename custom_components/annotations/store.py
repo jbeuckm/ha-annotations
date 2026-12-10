@@ -67,6 +67,14 @@ CREATE TABLE IF NOT EXISTS annotation_parts (
     end_ms INTEGER,
     PRIMARY KEY (annotation_id, entity_id)
 );
+CREATE TABLE IF NOT EXISTS datapoints_map (
+    annotation_id TEXT PRIMARY KEY,
+    datapoints_id TEXT NOT NULL UNIQUE,
+    annotation_hash TEXT NOT NULL,
+    datapoints_hash TEXT NOT NULL,
+    note TEXT NOT NULL,
+    synced_ms INTEGER NOT NULL
+);
 """
 
 # v0.2 kept one amount per annotation, for its first entity.
@@ -382,6 +390,74 @@ class AnnotationStore:
                 (limit,),
             ).fetchall()
         return [row["tag"] for row in rows]
+
+    def all(self) -> list[dict[str, Any]]:
+        """Every annotation, oldest first."""
+        with closing(self._connect()) as conn:
+            rows = conn.execute(
+                "SELECT * FROM annotations ORDER BY start_ms"
+            ).fetchall()
+            return self._rows(conn, rows)
+
+    def by_source(self, source_id: str) -> dict[str, Any] | None:
+        with closing(self._connect()) as conn:
+            rows = conn.execute(
+                "SELECT * FROM annotations WHERE source_id = ?", (source_id,)
+            ).fetchall()
+            found = self._rows(conn, rows)
+        return found[0] if found else None
+
+    # ── Data Points mapping ───────────────────────────────────────────────
+
+    def dp_links(self) -> list[dict[str, Any]]:
+        """annotation id ↔ Data Points id, with each side's hash when last
+        synced and the Data Points note as it was then."""
+        with closing(self._connect()) as conn:
+            rows = conn.execute("SELECT * FROM datapoints_map").fetchall()
+        return [
+            {
+                "annotation_id": row["annotation_id"],
+                "datapoints_id": row["datapoints_id"],
+                "annotation_hash": row["annotation_hash"],
+                "datapoints_hash": row["datapoints_hash"],
+                "note": json.loads(row["note"]),
+                "synced": row["synced_ms"],
+            }
+            for row in rows
+        ]
+
+    def dp_link(
+        self,
+        annotation_id: str,
+        datapoints_id: str,
+        annotation_hash: str,
+        datapoints_hash: str,
+        note: dict[str, Any],
+        now_ms: int | None = None,
+    ) -> None:
+        with closing(self._connect()) as conn, conn:
+            conn.execute(
+                "DELETE FROM datapoints_map WHERE annotation_id = ? "
+                "OR datapoints_id = ?",
+                (annotation_id, datapoints_id),
+            )
+            conn.execute(
+                "INSERT INTO datapoints_map VALUES (?, ?, ?, ?, ?, ?)",
+                (
+                    annotation_id,
+                    datapoints_id,
+                    annotation_hash,
+                    datapoints_hash,
+                    json.dumps(note, default=str),
+                    now_ms if now_ms is not None else _now_ms(),
+                ),
+            )
+
+    def dp_unlink(self, annotation_id: str) -> None:
+        with closing(self._connect()) as conn, conn:
+            conn.execute(
+                "DELETE FROM datapoints_map WHERE annotation_id = ?", (annotation_id,)
+            )
 
     # ── watched entities ──────────────────────────────────────────────────
 

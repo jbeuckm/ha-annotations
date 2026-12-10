@@ -1,34 +1,38 @@
 import { LitElement, css, html, nothing } from "lit";
 import {
-  fetchDatapointNotes,
+  datapointsStatus,
+  exportDatapoints,
   fetchWatched,
-  importItems,
   setWatched,
+  syncDatapoints,
 } from "../lib/api";
 import { entityName } from "../lib/format";
-import { datapointsToItems } from "../lib/timeline";
-import type { HassLike, Watched } from "../lib/types";
+import type { DatapointsStatus, HassLike, Watched } from "../lib/types";
 import { buttonStyles } from "./shared-styles";
 
-/** Per-entity prompt settings, and the one-time Data Points import. */
+/** Per-entity prompt settings, how sync with Data Points is going, and an
+ * export in Data Points' format. */
 export class AnnotationsSettings extends LitElement {
   static properties = {
     hass: { attribute: false },
     _watched: { state: true },
-    _import: { state: true },
+    _sync: { state: true },
+    _message: { state: true },
     _busy: { state: true },
   };
 
   declare hass?: HassLike;
   declare _watched: Watched[] | null;
-  declare _import: string;
+  declare _sync: DatapointsStatus | null;
+  declare _message: string;
   declare _busy: boolean;
   private _started = false;
 
   constructor() {
     super();
     this._watched = null;
-    this._import = "";
+    this._sync = null;
+    this._message = "";
     this._busy = false;
   }
 
@@ -67,7 +71,13 @@ export class AnnotationsSettings extends LitElement {
 
   async refresh(): Promise<void> {
     if (!this.hass) return;
-    this._watched = await fetchWatched(this.hass);
+    const hass = this.hass;
+    const [watched, sync] = await Promise.all([
+      fetchWatched(hass),
+      datapointsStatus(hass).catch(() => null),
+    ]);
+    this._watched = watched;
+    this._sync = sync;
   }
 
   private async _set(
@@ -82,36 +92,65 @@ export class AnnotationsSettings extends LitElement {
     this._watched = await setWatched(this.hass, entityId, changes);
   }
 
-  async importDatapoints(): Promise<void> {
+  async syncNow(): Promise<void> {
     if (!this.hass) return;
     this._busy = true;
-    this._import = "Reading Data Points notes…";
     try {
-      const notes = await fetchDatapointNotes(
-        this.hass,
-        new Date(0),
-        new Date(Date.now() + 86_400_000)
-      );
-      if (notes === null) {
-        this._import =
-          "Data Points is not installed, so there is nothing to import.";
-        return;
-      }
-      const { items, without_entities } = datapointsToItems(notes);
-      const result = items.length
-        ? await importItems(this.hass, items)
-        : { imported: 0, skipped: 0, invalid: 0 };
-      const parts = [`Imported ${result.imported}`];
-      if (result.skipped) parts.push(`${result.skipped} already imported`);
-      if (result.invalid) parts.push(`${result.invalid} invalid`);
-      if (without_entities)
-        parts.push(`${without_entities} without entities left out`);
-      this._import = `${parts.join(", ")}. Data Points was not changed.`;
+      this._sync = await syncDatapoints(this.hass);
     } catch (err) {
-      this._import = (err as { message?: string })?.message ?? String(err);
+      this._message = (err as { message?: string })?.message ?? String(err);
     } finally {
       this._busy = false;
     }
+  }
+
+  /** Download every annotation as Data Points events (JSON). */
+  async exportJson(): Promise<string> {
+    if (!this.hass) return "";
+    const events = await exportDatapoints(this.hass);
+    const json = JSON.stringify({ events }, null, 2);
+    const url = URL.createObjectURL(
+      new Blob([json], { type: "application/json" })
+    );
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = "annotations-datapoints.json";
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    this._message = `Exported ${events.length} annotations.`;
+    return json;
+  }
+
+  private _syncLine() {
+    const sync = this._sync;
+    if (!sync?.installed) return nothing;
+    const when = sync.last_checked
+      ? ` · last checked ${ago(sync.last_checked)}`
+      : "";
+    const text =
+      sync.state === "paused"
+        ? "Sync with Data Points paused: Data Points isn't loaded"
+        : sync.state === "limited"
+          ? `New notes sync with Data Points; edits and deletes can't (see the log) · ${sync.notes} notes${when}`
+          : `In sync with Data Points · ${sync.notes} notes${when}`;
+    return html`<section class="datapoints">
+      <h3>Data Points</h3>
+      <p class="sync-status" role="status">
+        ${text}
+        ${sync.state === "paused"
+          ? nothing
+          : html`<button
+              class="quiet sync-now"
+              ?disabled=${this._busy}
+              @click=${() => this.syncNow()}
+            >
+              Sync now
+            </button>`}
+      </p>
+      ${sync.last_error
+        ? html`<p class="muted">Last problem: ${sync.last_error}</p>`
+        : nothing}
+    </section>`;
   }
 
   render() {
@@ -205,22 +244,33 @@ export class AnnotationsSettings extends LitElement {
               </table>`
             : html`<p class="muted">No entities annotated yet.</p>`}
       </section>
+      ${this._syncLine()}
       <section>
-        <h3>Import from Data Points</h3>
+        <h3>Export in Data Points' format</h3>
         <p class="muted">
-          Copies your Data Points notes, including time ranges and tags, into
-          Annotations. Running it again skips notes already copied.
+          Every annotation as a Data Points note, as JSON, for moving back to
+          Data Points. Annotations already synced keep their Data Points id, so
+          nothing is duplicated.
         </p>
         <button
-          class="import"
-          ?disabled=${this._busy || !admin}
-          @click=${() => this.importDatapoints()}
+          class="export"
+          ?disabled=${!admin}
+          @click=${() => this.exportJson()}
         >
-          Import Data Points notes
+          Download JSON
         </button>
-        ${this._import ? html`<p role="status">${this._import}</p>` : nothing}
+        ${this._message ? html`<p role="status">${this._message}</p>` : nothing}
       </section>`;
   }
+}
+
+/** "1 min ago", "just now". */
+function ago(ms: number): string {
+  const minutes = Math.round((Date.now() - ms) / 60_000);
+  if (minutes < 1) return "just now";
+  if (minutes < 60) return `${minutes} min ago`;
+  const hours = Math.round(minutes / 60);
+  return hours < 24 ? `${hours} h ago` : `${Math.round(hours / 24)} d ago`;
 }
 
 /** A power sensor, where the smallest change is an appliance's draw. */

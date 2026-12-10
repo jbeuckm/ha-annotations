@@ -11,7 +11,15 @@ from homeassistant.components import websocket_api
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError
 
-from .const import DEFAULT_MIN_STEPS, DOMAIN, KEY_PROMPTER, MAX_LABEL, MAX_NOTE
+from .const import (
+    DEFAULT_MIN_STEPS,
+    DOMAIN,
+    KEY_DATAPOINTS,
+    KEY_PROMPTER,
+    MAX_LABEL,
+    MAX_NOTE,
+)
+from .dp_sync import async_export
 from .manager import (
     async_changes,
     async_changes_together,
@@ -55,6 +63,9 @@ def async_register(hass: HomeAssistant) -> None:
         ws_rename_label,
         ws_forget,
         ws_set_prompt,
+        ws_datapoints_status,
+        ws_datapoints_sync,
+        ws_datapoints_export,
     ):
         websocket_api.async_register_command(hass, command)
 
@@ -490,3 +501,49 @@ async def ws_set_prompt(hass: HomeAssistant, connection, msg: dict[str, Any]) ->
         async_set_prompt_mode(hass, msg["entity_id"], msg["label"], msg["mode"]),
         None,
     )
+
+
+def _datapoints(hass: HomeAssistant):
+    return hass.data.get(DOMAIN, {}).get(KEY_DATAPOINTS)
+
+
+_NO_SYNC = {"installed": False, "state": "absent", "notes": 0}
+
+
+@websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/datapoints_status"})
+@websocket_api.async_response
+async def ws_datapoints_status(
+    hass: HomeAssistant, connection, msg: dict[str, Any]
+) -> None:
+    """Whether Annotations is in sync with Data Points, for Settings."""
+    sync = _datapoints(hass)
+    connection.send_result(msg["id"], sync.status() if sync else _NO_SYNC)
+
+
+@websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/datapoints_sync"})
+@websocket_api.async_response
+async def ws_datapoints_sync(
+    hass: HomeAssistant, connection, msg: dict[str, Any]
+) -> None:
+    """Sync with Data Points now (the panel opening, or "Sync now")."""
+    sync = _datapoints(hass)
+    if sync is None:
+        connection.send_result(msg["id"], {"status": _NO_SYNC, "counts": {}})
+        return
+    await sync.async_check()
+    counts = await sync.async_sync()
+    connection.send_result(msg["id"], {"status": sync.status(), "counts": counts})
+
+
+@websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/datapoints_export"})
+@websocket_api.async_response
+async def ws_datapoints_export(
+    hass: HomeAssistant, connection, msg: dict[str, Any]
+) -> None:
+    """Every annotation as a Data Points event, to download as JSON."""
+    try:
+        store = get_store(hass)
+    except HomeAssistantError as err:
+        connection.send_error(msg["id"], "not_loaded", str(err))
+        return
+    connection.send_result(msg["id"], {"events": await async_export(hass, store)})

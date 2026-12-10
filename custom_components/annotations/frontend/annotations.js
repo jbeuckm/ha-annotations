@@ -29,11 +29,11 @@ var e = globalThis, t = e.ShadowRoot && (e.ShadyCSS === void 0 || e.ShadyCSS.nat
 	let t = "";
 	for (let n of e.cssRules) t += n.cssText;
 	return a(t);
-})(e) : e, { is: l, defineProperty: u, getOwnPropertyDescriptor: d, getOwnPropertyNames: ee, getOwnPropertySymbols: te, getPrototypeOf: ne } = Object, f = globalThis, p = f.trustedTypes, re = p ? p.emptyScript : "", ie = f.reactiveElementPolyfillSupport, m = (e, t) => e, h = {
+})(e) : e, { is: l, defineProperty: u, getOwnPropertyDescriptor: d, getOwnPropertyNames: ee, getOwnPropertySymbols: te, getPrototypeOf: ne } = Object, f = globalThis, re = f.trustedTypes, ie = re ? re.emptyScript : "", ae = f.reactiveElementPolyfillSupport, p = (e, t) => e, m = {
 	toAttribute(e, t) {
 		switch (t) {
 			case Boolean:
-				e = e ? re : null;
+				e = e ? ie : null;
 				break;
 			case Object:
 			case Array: e = e == null ? e : JSON.stringify(e);
@@ -58,23 +58,23 @@ var e = globalThis, t = e.ShadowRoot && (e.ShadyCSS === void 0 || e.ShadyCSS.nat
 		}
 		return n;
 	}
-}, ae = (e, t) => !l(e, t), oe = {
+}, oe = (e, t) => !l(e, t), se = {
 	attribute: !0,
 	type: String,
-	converter: h,
+	converter: m,
 	reflect: !1,
 	useDefault: !1,
-	hasChanged: ae
+	hasChanged: oe
 };
 Symbol.metadata ??= Symbol("metadata"), f.litPropertyMetadata ??= /* @__PURE__ */ new WeakMap();
-var g = class extends HTMLElement {
+var h = class extends HTMLElement {
 	static addInitializer(e) {
 		this._$Ei(), (this.l ??= []).push(e);
 	}
 	static get observedAttributes() {
 		return this.finalize(), this._$Eh && [...this._$Eh.keys()];
 	}
-	static createProperty(e, t = oe) {
+	static createProperty(e, t = se) {
 		if (t.state && (t.attribute = !1), this._$Ei(), this.prototype.hasOwnProperty(e) && ((t = Object.create(t)).wrapped = !0), this.elementProperties.set(e, t), !t.noAccessor) {
 			let n = Symbol(), r = this.getPropertyDescriptor(e, n, t);
 			r !== void 0 && u(this.prototype, e, r);
@@ -100,16 +100,16 @@ var g = class extends HTMLElement {
 		};
 	}
 	static getPropertyOptions(e) {
-		return this.elementProperties.get(e) ?? oe;
+		return this.elementProperties.get(e) ?? se;
 	}
 	static _$Ei() {
-		if (this.hasOwnProperty(m("elementProperties"))) return;
+		if (this.hasOwnProperty(p("elementProperties"))) return;
 		let e = ne(this);
 		e.finalize(), e.l !== void 0 && (this.l = [...e.l]), this.elementProperties = new Map(e.elementProperties);
 	}
 	static finalize() {
-		if (this.hasOwnProperty(m("finalized"))) return;
-		if (this.finalized = !0, this._$Ei(), this.hasOwnProperty(m("properties"))) {
+		if (this.hasOwnProperty(p("finalized"))) return;
+		if (this.finalized = !0, this._$Ei(), this.hasOwnProperty(p("properties"))) {
 			let e = this.properties, t = [...ee(e), ...te(e)];
 			for (let n of t) this.createProperty(n, e[n]);
 		}
@@ -171,14 +171,14 @@ var g = class extends HTMLElement {
 	_$ET(e, t) {
 		let n = this.constructor.elementProperties.get(e), r = this.constructor._$Eu(e, n);
 		if (r !== void 0 && !0 === n.reflect) {
-			let i = (n.converter?.toAttribute === void 0 ? h : n.converter).toAttribute(t, n.type);
+			let i = (n.converter?.toAttribute === void 0 ? m : n.converter).toAttribute(t, n.type);
 			this._$Em = e, i == null ? this.removeAttribute(r) : this.setAttribute(r, i), this._$Em = null;
 		}
 	}
 	_$AK(e, t) {
 		let n = this.constructor, r = n._$Eh.get(e);
 		if (r !== void 0 && this._$Em !== r) {
-			let e = n.getPropertyOptions(r), i = typeof e.converter == "function" ? { fromAttribute: e.converter } : e.converter?.fromAttribute === void 0 ? h : e.converter;
+			let e = n.getPropertyOptions(r), i = typeof e.converter == "function" ? { fromAttribute: e.converter } : e.converter?.fromAttribute === void 0 ? m : e.converter;
 			this._$Em = r;
 			let a = i.fromAttribute(t, e.type);
 			this[r] = a ?? this._$Ej?.get(r) ?? a, this._$Em = null;
@@ -187,7 +187,7 @@ var g = class extends HTMLElement {
 	requestUpdate(e, t, n, r = !1, i) {
 		if (e !== void 0) {
 			let a = this.constructor;
-			if (!1 === r && (i = this[e]), n ??= a.getPropertyOptions(e), !((n.hasChanged ?? ae)(i, t) || n.useDefault && n.reflect && i === this._$Ej?.get(e) && !this.hasAttribute(a._$Eu(e, n)))) return;
+			if (!1 === r && (i = this[e]), n ??= a.getPropertyOptions(e), !((n.hasChanged ?? oe)(i, t) || n.useDefault && n.reflect && i === this._$Ej?.get(e) && !this.hasAttribute(a._$Eu(e, n)))) return;
 			this.C(e, t, n);
 		}
 		!1 === this.isUpdatePending && (this._$ES = this._$EP());
@@ -251,16 +251,16 @@ var g = class extends HTMLElement {
 	updated(e) {}
 	firstUpdated(e) {}
 };
-g.elementStyles = [], g.shadowRootOptions = { mode: "open" }, g[m("elementProperties")] = /* @__PURE__ */ new Map(), g[m("finalized")] = /* @__PURE__ */ new Map(), ie?.({ ReactiveElement: g }), (f.reactiveElementVersions ??= []).push("2.1.2");
+h.elementStyles = [], h.shadowRootOptions = { mode: "open" }, h[p("elementProperties")] = /* @__PURE__ */ new Map(), h[p("finalized")] = /* @__PURE__ */ new Map(), ae?.({ ReactiveElement: h }), (f.reactiveElementVersions ??= []).push("2.1.2");
 // node_modules/.pnpm/lit-html@3.3.3/node_modules/lit-html/lit-html.js
-var _ = globalThis, se = (e) => e, v = _.trustedTypes, ce = v ? v.createPolicy("lit-html", { createHTML: (e) => e }) : void 0, le = "$lit$", y = `lit$${Math.random().toFixed(9).slice(2)}$`, ue = "?" + y, de = `<${ue}>`, b = document, x = () => b.createComment(""), S = (e) => e === null || typeof e != "object" && typeof e != "function", C = Array.isArray, fe = (e) => C(e) || typeof e?.[Symbol.iterator] == "function", w = "[ 	\n\f\r]", T = /<(?:(!--|\/[^a-zA-Z])|(\/?[a-zA-Z][^>\s]*)|(\/?$))/g, pe = /-->/g, me = />/g, E = RegExp(`>|${w}(?:([^\\s"'>=/]+)(${w}*=${w}*(?:[^ \t\n\f\r"'\`<>=]|("|')|))|$)`, "g"), he = /'/g, ge = /"/g, _e = /^(?:script|style|textarea|title)$/i, ve = (e) => (t, ...n) => ({
+var g = globalThis, ce = (e) => e, _ = g.trustedTypes, le = _ ? _.createPolicy("lit-html", { createHTML: (e) => e }) : void 0, v = "$lit$", y = `lit$${Math.random().toFixed(9).slice(2)}$`, ue = "?" + y, de = `<${ue}>`, b = document, x = () => b.createComment(""), S = (e) => e === null || typeof e != "object" && typeof e != "function", C = Array.isArray, fe = (e) => C(e) || typeof e?.[Symbol.iterator] == "function", w = "[ 	\n\f\r]", T = /<(?:(!--|\/[^a-zA-Z])|(\/?[a-zA-Z][^>\s]*)|(\/?$))/g, pe = /-->/g, me = />/g, E = RegExp(`>|${w}(?:([^\\s"'>=/]+)(${w}*=${w}*(?:[^ \t\n\f\r"'\`<>=]|("|')|))|$)`, "g"), he = /'/g, ge = /"/g, _e = /^(?:script|style|textarea|title)$/i, ve = (e) => (t, ...n) => ({
 	_$litType$: e,
 	strings: t,
 	values: n
 }), D = ve(1), O = ve(2), k = Symbol.for("lit-noChange"), A = Symbol.for("lit-nothing"), ye = /* @__PURE__ */ new WeakMap(), j = b.createTreeWalker(b, 129);
 function be(e, t) {
 	if (!C(e) || !e.hasOwnProperty("raw")) throw Error("invalid template strings array");
-	return ce === void 0 ? t : ce.createHTML(t);
+	return le === void 0 ? t : le.createHTML(t);
 }
 var xe = (e, t) => {
 	let n = e.length - 1, r = [], i, a = t === 2 ? "<svg>" : t === 3 ? "<math>" : "", o = T;
@@ -268,7 +268,7 @@ var xe = (e, t) => {
 		let n = e[t], s, c, l = -1, u = 0;
 		for (; u < n.length && (o.lastIndex = u, c = o.exec(n), c !== null);) u = o.lastIndex, o === T ? c[1] === "!--" ? o = pe : c[1] === void 0 ? c[2] === void 0 ? c[3] !== void 0 && (o = E) : (_e.test(c[2]) && (i = RegExp("</" + c[2], "g")), o = E) : o = me : o === E ? c[0] === ">" ? (o = i ?? T, l = -1) : c[1] === void 0 ? l = -2 : (l = o.lastIndex - c[2].length, s = c[1], o = c[3] === void 0 ? E : c[3] === "\"" ? ge : he) : o === ge || o === he ? o = E : o === pe || o === me ? o = T : (o = E, i = void 0);
 		let d = o === E && e[t + 1].startsWith("/>") ? " " : "";
-		a += o === T ? n + de : l >= 0 ? (r.push(s), n.slice(0, l) + le + n.slice(l) + y + d) : n + y + (l === -2 ? t : d);
+		a += o === T ? n + de : l >= 0 ? (r.push(s), n.slice(0, l) + v + n.slice(l) + y + d) : n + y + (l === -2 ? t : d);
 	}
 	return [be(e, a + (e[n] || "<?>") + (t === 2 ? "</svg>" : t === 3 ? "</math>" : "")), r];
 }, M = class e {
@@ -282,7 +282,7 @@ var xe = (e, t) => {
 		}
 		for (; (i = j.nextNode()) !== null && c.length < s;) {
 			if (i.nodeType === 1) {
-				if (i.hasAttributes()) for (let e of i.getAttributeNames()) if (e.endsWith(le)) {
+				if (i.hasAttributes()) for (let e of i.getAttributeNames()) if (e.endsWith(v)) {
 					let t = u[o++], n = i.getAttribute(e).split(y), r = /([.?@])?(.*)/.exec(t);
 					c.push({
 						type: 1,
@@ -298,7 +298,7 @@ var xe = (e, t) => {
 				if (_e.test(i.tagName)) {
 					let e = i.textContent.split(y), t = e.length - 1;
 					if (t > 0) {
-						i.textContent = v ? v.emptyScript : "";
+						i.textContent = _ ? _.emptyScript : "";
 						for (let n = 0; n < t; n++) i.append(e[n], x()), j.nextNode(), c.push({
 							type: 2,
 							index: ++a
@@ -408,8 +408,8 @@ var Se = class {
 	}
 	_$AR(e = this._$AA.nextSibling, t) {
 		for (this._$AP?.(!1, !0, t); e !== this._$AB;) {
-			let t = se(e).nextSibling;
-			se(e).remove(), e = t;
+			let t = ce(e).nextSibling;
+			ce(e).remove(), e = t;
 		}
 	}
 	setConnected(e) {
@@ -473,8 +473,8 @@ var Se = class {
 	_$AI(e) {
 		N(this, e);
 	}
-}, De = _.litHtmlPolyfillSupport;
-De?.(M, P), (_.litHtmlVersions ??= []).push("3.3.3");
+}, De = g.litHtmlPolyfillSupport;
+De?.(M, P), (g.litHtmlVersions ??= []).push("3.3.3");
 var Oe = (e, t, n) => {
 	let r = n?.renderBefore ?? t, i = r._$litPart$;
 	if (i === void 0) {
@@ -482,7 +482,7 @@ var Oe = (e, t, n) => {
 		r._$litPart$ = i = new P(t.insertBefore(x(), e), e, void 0, n ?? {});
 	}
 	return i._$AI(e), i;
-}, I = globalThis, L = class extends g {
+}, I = globalThis, L = class extends h {
 	constructor() {
 		super(...arguments), this.renderOptions = { host: this }, this._$Do = void 0;
 	}
@@ -591,24 +591,16 @@ async function ze(e, t, n) {
 		...n
 	})).watched ?? [];
 }
-async function Be(e, t) {
-	return (await B(e, {
-		type: `${R}/import`,
-		items: t
-	})).result;
+async function Be(e) {
+	return B(e, { type: `${R}/datapoints_status` });
 }
-async function Ve(e, t, n) {
-	try {
-		return (await B(e, {
-			type: "hass_datapoints/events",
-			start_time: t.toISOString(),
-			end_time: n.toISOString()
-		})).events ?? [];
-	} catch {
-		return null;
-	}
+async function Ve(e) {
+	return (await B(e, { type: `${R}/datapoints_sync` })).status;
 }
-async function He(e, t, n, r) {
+async function He(e) {
+	return (await B(e, { type: `${R}/datapoints_export` })).events ?? [];
+}
+async function Ue(e, t, n, r) {
 	if (!t.length) return {};
 	let i = await B(e, {
 		type: "history/history_during_period",
@@ -629,13 +621,13 @@ async function He(e, t, n, r) {
 	}
 	return a;
 }
-async function Ue(e) {
+async function We(e) {
 	return (await B(e, { type: `${R}/library` })).library ?? {
 		known: [],
 		starters: []
 	};
 }
-async function We(e, t, n, r, i) {
+async function Ge(e, t, n, r, i) {
 	let a = {
 		type: `${R}/suggest`,
 		entity_id: t,
@@ -644,7 +636,7 @@ async function We(e, t, n, r, i) {
 	};
 	return i != null && (a.amount = i), (await B(e, a)).suggestions ?? [];
 }
-async function Ge(e, t, n, r) {
+async function Ke(e, t, n, r) {
 	return (await B(e, {
 		type: `${R}/changes`,
 		entity_id: t,
@@ -652,7 +644,7 @@ async function Ge(e, t, n, r) {
 		end_ms: Math.round(r)
 	})).changes ?? [];
 }
-function Ke(e, t, n, r) {
+function qe(e, t, n, r) {
 	return B(e, {
 		type: `${R}/set_prompt`,
 		entity_id: t,
@@ -660,7 +652,7 @@ function Ke(e, t, n, r) {
 		mode: r
 	});
 }
-async function qe(e, t, n, r) {
+async function Je(e, t, n, r) {
 	return t.length < 2 ? [] : (await B(e, {
 		type: `${R}/changes_together`,
 		entity_ids: t,
@@ -668,7 +660,7 @@ async function qe(e, t, n, r) {
 		end_ms: Math.round(r)
 	})).groups ?? [];
 }
-async function Je(e, t, n, r) {
+async function Ye(e, t, n, r) {
 	return (await B(e, {
 		type: `${R}/suggest_together`,
 		entity_ids: t,
@@ -676,7 +668,7 @@ async function Je(e, t, n, r) {
 		end_ms: Math.round(r)
 	})).suggestions ?? [];
 }
-async function Ye(e, t, n, r) {
+async function Xe(e, t, n, r) {
 	return (await B(e, {
 		type: `${R}/rename_label`,
 		label: t,
@@ -684,7 +676,7 @@ async function Ye(e, t, n, r) {
 		...r ? { entity_id: r } : {}
 	})).renamed ?? 0;
 }
-async function Xe(e, t, n, r) {
+async function Ze(e, t, n, r) {
 	await B(e, {
 		type: `${R}/forget`,
 		entity_id: t,
@@ -701,34 +693,34 @@ function U(e, t) {
 	let n = e.states[t]?.attributes.unit_of_measurement;
 	return typeof n == "string" ? n : "";
 }
-function Ze(e, t) {
+function Qe(e, t) {
 	let n = e.states[t]?.attributes.state_class;
 	return n === "total" || n === "total_increasing";
 }
-function Qe(e) {
+function $e(e) {
 	return Object.values(e.states).filter((e) => /^(sensor|number|input_number)\./.test(e.entity_id) && e.state !== "" && Number.isFinite(Number(e.state))).map((e) => e.entity_id).sort();
 }
-function $e(e, t) {
+function et(e, t) {
 	let n = Math.round(e * 100) / 100;
 	return t ? `${n} ${t}` : `${n}`;
 }
-function W(e, t, n) {
+function tt(e, t, n) {
 	return new Date(e).toLocaleTimeString(t, {
 		hour: "2-digit",
 		minute: "2-digit",
 		timeZone: n
 	});
 }
-function G(e, t, n, r) {
+function W(e, t, n, r) {
 	let i = new Date(e).toLocaleDateString(n, {
 		weekday: "short",
 		day: "numeric",
 		month: "short",
 		timeZone: r
-	}), a = W(e, n, r);
-	return t === null || t <= e ? `${i}, ${a}` : `${i}, ${a}–${new Date(e).toDateString() === new Date(t).toDateString() ? W(t, n, r) : G(t, null, n, r)}`;
+	}), a = tt(e, n, r);
+	return t === null || t <= e ? `${i}, ${a}` : `${i}, ${a}–${new Date(e).toDateString() === new Date(t).toDateString() ? tt(t, n, r) : W(t, null, n, r)}`;
 }
-function et(e, t) {
+function nt(e, t) {
 	let n;
 	for (let [r, i] of e) {
 		if (r > t) break;
@@ -736,11 +728,11 @@ function et(e, t) {
 	}
 	return n;
 }
-function tt(e, t, n) {
-	let r = et(e, t), i = et(e, n);
+function rt(e, t, n) {
+	let r = nt(e, t), i = nt(e, n);
 	return r === void 0 || i === void 0 || i < r ? null : Math.round((i - r) * 1e3) / 1e3;
 }
-function nt(e) {
+function it(e) {
 	let t = /* @__PURE__ */ new Set(), n = [];
 	for (let r of e.split(",")) {
 		let e = r.trim().replace(/\s+/g, " ");
@@ -748,49 +740,49 @@ function nt(e) {
 	}
 	return n;
 }
-function rt(e) {
+function at(e) {
 	let t = new Date(e), n = (e) => String(e).padStart(2, "0");
 	return `${t.getFullYear()}-${n(t.getMonth() + 1)}-${n(t.getDate())}T${n(t.getHours())}:${n(t.getMinutes())}`;
 }
-function it(e) {
+function ot(e) {
 	if (!e) return null;
 	let t = new Date(e).getTime();
 	return Number.isFinite(t) ? t : null;
 }
-function at(e, t) {
+function st(e, t) {
 	return t === "W" && Math.abs(e) >= 1e3 ? `${(e / 1e3).toFixed(1)} kW` : `${Math.round(e)} ${t}`.trim();
 }
-function ot(e) {
+function ct(e) {
 	let [t, ...n] = e;
 	return t ? [...t.why ? [t.why] : [], ...n.filter((e) => e.missing?.length && e.why).map((e) => `${e.label}: ${e.why}`)] : [];
 }
 // src/lib/timeline.ts
-var K = 36e5, st = [
+var G = 36e5, lt = [
 	{
 		label: "6 h",
-		ms: 6 * K
+		ms: 6 * G
 	},
 	{
 		label: "24 h",
-		ms: 24 * K
+		ms: 24 * G
 	},
 	{
 		label: "7 d",
-		ms: 168 * K
+		ms: 168 * G
 	},
 	{
 		label: "30 d",
-		ms: 720 * K
+		ms: 720 * G
 	}
-], ct = 6e5, lt = 8784 * K;
-function ut(e, t, n) {
-	let r = e.to - e.from, i = Math.min(lt, Math.max(ct, r * t)), a = n ?? e.from + r / 2, o = a - i * ((a - e.from) / r);
+], ut = 6e5, dt = 8784 * G;
+function ft(e, t, n) {
+	let r = e.to - e.from, i = Math.min(dt, Math.max(ut, r * t)), a = n ?? e.from + r / 2, o = a - i * ((a - e.from) / r);
 	return {
 		from: o,
 		to: o + i
 	};
 }
-function dt(e, t) {
+function K(e, t) {
 	let n = (e.to - e.from) * t;
 	return {
 		from: e.from + n,
@@ -803,27 +795,27 @@ function q(e, t) {
 		to: t
 	};
 }
-var J = (e, t, n) => (e - t.from) / Math.max(1, t.to - t.from) * n, ft = (e, t, n) => t.from + e / Math.max(1, n) * (t.to - t.from);
-function pt(e, t, n, r, i = 4) {
-	let a = Math.max(0, Math.min(r, Math.min(e, t))), o = Math.max(0, Math.min(r, Math.max(e, t))), s = Math.round(ft(a, n, r));
+var J = (e, t, n) => (e - t.from) / Math.max(1, t.to - t.from) * n, pt = (e, t, n) => t.from + e / Math.max(1, n) * (t.to - t.from);
+function mt(e, t, n, r, i = 4) {
+	let a = Math.max(0, Math.min(r, Math.min(e, t))), o = Math.max(0, Math.min(r, Math.max(e, t))), s = Math.round(pt(a, n, r));
 	return o - a < i ? {
 		start: s,
 		end: null
 	} : {
 		start: s,
-		end: Math.round(ft(o, n, r))
+		end: Math.round(pt(o, n, r))
 	};
 }
-var mt = (e) => e.entity_ids.length === 0;
-function ht(e) {
+var ht = (e) => e.entity_ids.length === 0;
+function gt(e) {
 	let t = [];
 	for (let n of [...e].sort((e, t) => e.start - t.start)) for (let e of n.entity_ids) t.includes(e) || t.push(e);
 	return t;
 }
-function gt(e, t, n) {
+function _t(e, t, n) {
 	return [...e, ...t.filter((t) => !e.includes(t))].filter((e) => !n.includes(e));
 }
-var _t = [
+var vt = [
 	"#3b82f6",
 	"#f59e0b",
 	"#10b981",
@@ -837,22 +829,22 @@ function Y(e) {
 	if (e.color) return e.color;
 	let t = 0;
 	for (let n of e.label.toLowerCase()) t = t * 31 + n.charCodeAt(0) | 0;
-	return _t[Math.abs(t) % _t.length];
+	return vt[Math.abs(t) % vt.length];
 }
-function vt(e, t) {
+function yt(e, t) {
 	let n = [];
 	for (let r of e) r[0] <= t.to && n.push(r);
 	let r = n.filter(([e]) => e >= t.from), i = n.filter(([e]) => e < t.from).pop();
 	return i ? [i, ...r] : r;
 }
-function yt(e, t, n, r = 4) {
-	let i = vt(e, t);
+function bt(e, t, n, r = 4) {
+	let i = yt(e, t);
 	if (!i.length) return null;
 	let a = i.map(([, e]) => e), o = Math.min(...a), s = Math.max(...a);
 	return (e) => s === o ? n / 2 : Math.round((r + (1 - (e - o) / (s - o)) * (n - 2 * r)) * 10) / 10;
 }
-function bt(e, t, n, r, i = 4) {
-	let a = vt(e, t), o = yt(e, t, r, i);
+function xt(e, t, n, r, i = 4) {
+	let a = yt(e, t), o = bt(e, t, r, i);
 	if (!a.length || !o) return "";
 	let s = "";
 	for (let [e, r] of a) {
@@ -860,32 +852,6 @@ function bt(e, t, n, r, i = 4) {
 		s += s ? `H${i}V${o(r)}` : `M${i} ${o(r)}`;
 	}
 	return `${s}H${n}`;
-}
-function xt(e) {
-	let t = [], n = 0;
-	for (let r of e) {
-		let e = Date.parse(r.timestamp);
-		if (!Number.isFinite(e)) continue;
-		if (!r.entity_ids?.length) {
-			n += 1;
-			continue;
-		}
-		let i = r.end_timestamp ? Date.parse(r.end_timestamp) : NaN, a = (r.message ?? "").trim(), o = (a || r.tags?.[0] || "Note").slice(0, 64), s = a.length > 64 ? a : "";
-		t.push({
-			source_id: `datapoints:${r.id}`,
-			start_ms: e,
-			end_ms: Number.isFinite(i) && i > e ? i : null,
-			label: o,
-			note: [s, r.annotation ?? ""].filter(Boolean).join("\n\n"),
-			tags: r.tags ?? [],
-			entity_ids: r.entity_ids,
-			color: /^#[0-9a-fA-F]{6}$/.test(r.color ?? "") ? r.color : null
-		});
-	}
-	return {
-		items: t,
-		without_entities: n
-	};
 }
 function St(e, t = 4, n = 4) {
 	let r = [];
@@ -1049,7 +1015,7 @@ var X = o`
                     <span class="meta">
                       <span class="label">${t.label}</span>
                       <span class="muted">
-                        · ${G(t.start, t.end, e.locale?.language)}
+                        · ${W(t.start, t.end, e.locale?.language)}
                         ${t.entity_ids.length ? `· ${t.entity_ids.map((t) => H(e, t)).join(", ")}` : "· General"}
                         ${t.tags.length ? `· #${t.tags.join(" #")}` : ""}
                       </span>
@@ -1153,7 +1119,7 @@ var wt = class extends L {
       ${n && n.confidence >= .1 ? D`<div class="guess muted">
             Looks like:
             ${e.suggestions.map((e) => `${e.source === "typical" ? "maybe " : ""}${e.label} (${Math.round(e.confidence * 100)}%)`).join(", ")}
-            ${ot(e.suggestions).map((e) => D`<div class="why">${e}</div>`)}
+            ${ct(e.suggestions).map((e) => D`<div class="why">${e}</div>`)}
           </div>` : A}
       <div class="chips">
         ${e.labels.length ? D`<span class="muted">Label as:</span>` : A}
@@ -1197,12 +1163,13 @@ var Tt = class extends L {
 		this.properties = {
 			hass: { attribute: !1 },
 			_watched: { state: !0 },
-			_import: { state: !0 },
+			_sync: { state: !0 },
+			_message: { state: !0 },
 			_busy: { state: !0 }
 		};
 	}
 	constructor() {
-		super(), this._started = !1, this._watched = null, this._import = "", this._busy = !1;
+		super(), this._started = !1, this._watched = null, this._sync = null, this._message = "", this._busy = !1;
 	}
 	static {
 		this.styles = [X, o`
@@ -1232,32 +1199,48 @@ var Tt = class extends L {
 		this.hass && !this._started && (this._started = !0, this.refresh());
 	}
 	async refresh() {
-		this.hass && (this._watched = await Re(this.hass));
+		if (!this.hass) return;
+		let e = this.hass, [t, n] = await Promise.all([Re(e), Be(e).catch(() => null)]);
+		this._watched = t, this._sync = n;
 	}
 	async _set(e, t) {
 		this.hass && (this._watched = await ze(this.hass, e, t));
 	}
-	async importDatapoints() {
+	async syncNow() {
 		if (this.hass) {
-			this._busy = !0, this._import = "Reading Data Points notes…";
+			this._busy = !0;
 			try {
-				let e = await Ve(this.hass, /* @__PURE__ */ new Date(0), new Date(Date.now() + 864e5));
-				if (e === null) {
-					this._import = "Data Points is not installed, so there is nothing to import.";
-					return;
-				}
-				let { items: t, without_entities: n } = xt(e), r = t.length ? await Be(this.hass, t) : {
-					imported: 0,
-					skipped: 0,
-					invalid: 0
-				}, i = [`Imported ${r.imported}`];
-				r.skipped && i.push(`${r.skipped} already imported`), r.invalid && i.push(`${r.invalid} invalid`), n && i.push(`${n} without entities left out`), this._import = `${i.join(", ")}. Data Points was not changed.`;
+				this._sync = await Ve(this.hass);
 			} catch (e) {
-				this._import = e?.message ?? String(e);
+				this._message = e?.message ?? String(e);
 			} finally {
 				this._busy = !1;
 			}
 		}
+	}
+	async exportJson() {
+		if (!this.hass) return "";
+		let e = await He(this.hass), t = JSON.stringify({ events: e }, null, 2), n = URL.createObjectURL(new Blob([t], { type: "application/json" })), r = document.createElement("a");
+		return r.href = n, r.download = "annotations-datapoints.json", r.click(), setTimeout(() => URL.revokeObjectURL(n), 1e3), this._message = `Exported ${e.length} annotations.`, t;
+	}
+	_syncLine() {
+		let e = this._sync;
+		if (!e?.installed) return A;
+		let t = e.last_checked ? ` · last checked ${Et(e.last_checked)}` : "";
+		return D`<section class="datapoints">
+      <h3>Data Points</h3>
+      <p class="sync-status" role="status">
+        ${e.state === "paused" ? "Sync with Data Points paused: Data Points isn't loaded" : e.state === "limited" ? `New notes sync with Data Points; edits and deletes can't (see the log) · ${e.notes} notes${t}` : `In sync with Data Points · ${e.notes} notes${t}`}
+        ${e.state === "paused" ? A : D`<button
+              class="quiet sync-now"
+              ?disabled=${this._busy}
+              @click=${() => this.syncNow()}
+            >
+              Sync now
+            </button>`}
+      </p>
+      ${e.last_error ? D`<p class="muted">Last problem: ${e.last_error}</p>` : A}
+    </section>`;
 	}
 	render() {
 		let e = this.hass;
@@ -1288,7 +1271,7 @@ var Tt = class extends L {
                         />
                       </td>
                       <td>
-                        ${Et(e, n.entity_id) ? D`<input
+                        ${Dt(e, n.entity_id) ? D`<input
                                 type="number"
                                 min="0"
                                 step="10"
@@ -1319,34 +1302,43 @@ var Tt = class extends L {
                     </tr>`)}
               </table>` : D`<p class="muted">No entities annotated yet.</p>`}
       </section>
+      ${this._syncLine()}
       <section>
-        <h3>Import from Data Points</h3>
+        <h3>Export in Data Points' format</h3>
         <p class="muted">
-          Copies your Data Points notes, including time ranges and tags, into
-          Annotations. Running it again skips notes already copied.
+          Every annotation as a Data Points note, as JSON, for moving back to
+          Data Points. Annotations already synced keep their Data Points id, so
+          nothing is duplicated.
         </p>
         <button
-          class="import"
-          ?disabled=${this._busy || !t}
-          @click=${() => this.importDatapoints()}
+          class="export"
+          ?disabled=${!t}
+          @click=${() => this.exportJson()}
         >
-          Import Data Points notes
+          Download JSON
         </button>
-        ${this._import ? D`<p role="status">${this._import}</p>` : A}
+        ${this._message ? D`<p role="status">${this._message}</p>` : A}
       </section>`;
 	}
 };
-function Et(e, t) {
+function Et(e) {
+	let t = Math.round((Date.now() - e) / 6e4);
+	if (t < 1) return "just now";
+	if (t < 60) return `${t} min ago`;
+	let n = Math.round(t / 60);
+	return n < 24 ? `${n} h ago` : `${Math.round(n / 24)} d ago`;
+}
+function Dt(e, t) {
 	let n = e.states[t]?.attributes ?? {}, r = String(n.unit_of_measurement ?? "").toLowerCase();
 	return n.device_class === "power" || r === "w" || r === "kw";
 }
 customElements.get("annotations-settings") || customElements.define("annotations-settings", Tt);
 // src/components/annotations-library.ts
-var Dt = {
+var Ot = {
 	gas: "Gas",
 	water: "Water",
 	electricity: "Electricity"
-}, Ot = class extends L {
+}, kt = class extends L {
 	static {
 		this.properties = {
 			hass: { attribute: !1 },
@@ -1428,7 +1420,7 @@ var Dt = {
 	}
 	async reload() {
 		if (this.hass) try {
-			this._library = await Ue(this.hass), this._error = "";
+			this._library = await We(this.hass), this._error = "";
 		} catch (e) {
 			this._error = e?.message ?? String(e);
 		}
@@ -1441,7 +1433,7 @@ var Dt = {
 		let n = t.trim();
 		if (this._renaming = "", n && n !== e.label) {
 			try {
-				let t = await Ye(this.hass, e.label, n, e.entity_id);
+				let t = await Xe(this.hass, e.label, n, e.entity_id);
 				this._message = `${t} annotation${t === 1 ? "" : "s"} now labelled “${n}”.`;
 			} catch (e) {
 				this._error = e?.message ?? String(e);
@@ -1450,10 +1442,10 @@ var Dt = {
 		}
 	}
 	async setPrompt(e, t) {
-		this.hass && (await Ke(this.hass, e.entity_id, e.label, t === e.prompt_default ? null : t), this._message = t === "ask" ? `A change like “${e.label}” will ask “What was that?”.` : `A change like “${e.label}” will only be suggested, without asking.`, await this.reload());
+		this.hass && (await qe(this.hass, e.entity_id, e.label, t === e.prompt_default ? null : t), this._message = t === "ask" ? `A change like “${e.label}” will ask “What was that?”.` : `A change like “${e.label}” will only be suggested, without asking.`, await this.reload());
 	}
 	async forget(e, t) {
-		this.hass && (await Xe(this.hass, e.entity_id, e.label, t), this._message = t ? `“${e.label}” won't be suggested for ${H(this.hass, e.entity_id)}. Its annotations are kept.` : `“${e.label}” will be suggested again.`, await this.reload());
+		this.hass && (await Ze(this.hass, e.entity_id, e.label, t), this._message = t ? `“${e.label}” won't be suggested for ${H(this.hass, e.entity_id)}. Its annotations are kept.` : `“${e.label}” will be suggested again.`, await this.reload());
 	}
 	async _showGroup(e) {
 		if (!this.hass) return;
@@ -1469,7 +1461,7 @@ var Dt = {
 		}));
 	}
 	async forgetGroup(e, t) {
-		this.hass && (await Xe(this.hass, [...e.entity_ids].sort().join("+"), e.label, t), this._message = t ? `“${e.label}” won't be suggested for these meters together.` : `“${e.label}” will be suggested again.`, await this.reload());
+		this.hass && (await Ze(this.hass, [...e.entity_ids].sort().join("+"), e.label, t), this._message = t ? `“${e.label}” won't be suggested for these meters together.` : `“${e.label}” will be suggested again.`, await this.reload());
 	}
 	_renderTogether(e) {
 		let t = this.hass;
@@ -1610,7 +1602,7 @@ var Dt = {
             <div class="muted">
               Typical changes suggested as “maybe …” until you have your own.
             </div>
-            ${r.map((e) => D`<h3>${Dt[e]}</h3>
+            ${r.map((e) => D`<h3>${Ot[e]}</h3>
                   <ul>
                     ${t.starters.filter((t) => t.family === e).map((e) => D`<li>
                             ${e.label} <span class="muted">${e.typical}</span>
@@ -1626,9 +1618,9 @@ var Dt = {
     `;
 	}
 };
-customElements.get("annotations-library") || customElements.define("annotations-library", Ot);
+customElements.get("annotations-library") || customElements.define("annotations-library", kt);
 // src/components/annotation-chart.ts
-var Z = 72, kt = 36, Q = 5.6, At = 12, jt = class extends L {
+var Z = 72, At = 36, Q = 5.6, jt = 12, Mt = class extends L {
 	static {
 		this.properties = {
 			entityId: { attribute: "entity-id" },
@@ -1678,7 +1670,7 @@ var Z = 72, kt = 36, Q = 5.6, At = 12, jt = class extends L {
       cursor: pointer;
     }
     :host([lane]) svg {
-      height: ${kt}px;
+      height: ${At}px;
     }
     .band-label {
       font-size: 11px;
@@ -1781,7 +1773,7 @@ var Z = 72, kt = 36, Q = 5.6, At = 12, jt = class extends L {
 			x1: this._x(e)
 		};
 		this._drag = null;
-		let { start: n, end: r } = pt(t.x0, t.x1, this.range, this._width);
+		let { start: n, end: r } = mt(t.x0, t.x1, this.range, this._width);
 		this.dispatchEvent(new CustomEvent("annotate", {
 			detail: {
 				entityId: this.entityId,
@@ -1854,9 +1846,9 @@ var Z = 72, kt = 36, Q = 5.6, At = 12, jt = class extends L {
 		});
 	}
 	render() {
-		let e = this._width, t = this.lane ? kt : Z;
+		let e = this._width, t = this.lane ? At : Z;
 		if (this.lane) return this._renderLane(e, t);
-		let n = bt(this.points, this.range, e, Z), r = yt(this.points, this.range, Z), i = this._drag;
+		let n = xt(this.points, this.range, e, Z), r = bt(this.points, this.range, Z), i = this._drag;
 		return D`<svg
       viewBox="0 0 ${e} ${Z}"
       preserveAspectRatio="none"
@@ -1887,7 +1879,7 @@ var Z = 72, kt = 36, Q = 5.6, At = 12, jt = class extends L {
             <title>What was this? ${s ? `Looks like ${s.label}` : ""}</title>
           </rect>
           <text class="change-label" x=${i ? a + Math.max(6, o) - 3 : a + 3}
-            text-anchor=${i ? "end" : "start"} y=${Math.max(11, l - 3) + At * n}>${t}</text>
+            text-anchor=${i ? "end" : "start"} y=${Math.max(11, l - 3) + jt * n}>${t}</text>
         </g>`;
 		})}
       ${this.highlight ? (() => {
@@ -1929,9 +1921,9 @@ var Z = 72, kt = 36, Q = 5.6, At = 12, jt = class extends L {
     </svg>`;
 	}
 };
-customElements.get("annotation-chart") || customElements.define("annotation-chart", jt);
+customElements.get("annotation-chart") || customElements.define("annotation-chart", Mt);
 // src/components/annotation-editor.ts
-var Mt = class extends L {
+var Nt = class extends L {
 	static {
 		this.properties = {
 			hass: { attribute: !1 },
@@ -2039,8 +2031,8 @@ var Mt = class extends L {
 		let t = this.draft;
 		if (t.suggestions?.length && this._start === t.start && this._end === t.end && [...this._entities].sort().join() === [...t.entity_ids].sort().join()) this._guesses = t.suggestions;
 		else try {
-			let t = this._entities.length > 1 && this._end !== null ? await Je(this.hass, this._entities, this._start, this._end) : [];
-			t.length || (t = await We(this.hass, this._entities[0], this._start, this._end, this._amount)), e === this._guessFor && (this._guesses = t);
+			let t = this._entities.length > 1 && this._end !== null ? await Ye(this.hass, this._entities, this._start, this._end) : [];
+			t.length || (t = await Ge(this.hass, this._entities[0], this._start, this._end, this._amount)), e === this._guessFor && (this._guesses = t);
 		} catch {
 			this._guesses = [];
 		}
@@ -2064,7 +2056,7 @@ var Mt = class extends L {
 						end: this._end,
 						label: this._label,
 						note: this._note,
-						tags: nt(this._tags),
+						tags: it(this._tags),
 						entity_ids: this._entities,
 						amount: this._amount,
 						parts: this._start === this.draft?.start && this._end === this.draft?.end ? this._parts : void 0
@@ -2102,7 +2094,7 @@ var Mt = class extends L {
 			}
 			this._start = r.start_ms, this._end = r.end_ms > r.start_ms ? r.end_ms : null;
 			let i = r.amount ?? r.change;
-			r.amount !== void 0 && (this._amount = r.amount), this._snapped = r.kind === "on_off" && r.step !== void 0 ? `Snapped to one appliance's on and off: ${at(r.step, U(this.hass, e))} for ${Math.round((r.end_ms - r.start_ms) / 6e4)} min.` : i === void 0 ? `Snapped to the ${r.kind}.` : `Snapped to the ${r.kind}: ${$e(i, U(this.hass, e))}.`;
+			r.amount !== void 0 && (this._amount = r.amount), this._snapped = r.kind === "on_off" && r.step !== void 0 ? `Snapped to one appliance's on and off: ${st(r.step, U(this.hass, e))} for ${Math.round((r.end_ms - r.start_ms) / 6e4)} min.` : i === void 0 ? `Snapped to the ${r.kind}.` : `Snapped to the ${r.kind}: ${et(i, U(this.hass, e))}.`;
 		} catch (e) {
 			this._snapped = e?.message ?? String(e);
 		}
@@ -2117,9 +2109,9 @@ var Mt = class extends L {
 		let n = U(this.hass, e);
 		if (/^k?W$/.test(n) && t.end_ms > t.start_ms) {
 			let e = (t.end_ms - t.start_ms) / 36e5;
-			return ` · ${at(t.amount / e, n)}`;
+			return ` · ${st(t.amount / e, n)}`;
 		}
-		return ` · ${$e(t.amount, n)}`;
+		return ` · ${et(t.amount, n)}`;
 	}
 	render() {
 		let e = this.hass;
@@ -2133,7 +2125,7 @@ var Mt = class extends L {
       <div class="muted">
         ${t ? "Edit" : "New"}
         ${this._entities.length ? "annotation" : "general annotation"} ·
-        ${G(this._start, this._end, e.locale?.language)}
+        ${W(this._start, this._end, e.locale?.language)}
       </div>
       <div class="grid">
         <label class="wide"
@@ -2157,7 +2149,7 @@ var Mt = class extends L {
                     ${e.source === "typical" ? "maybe " : ""}${e.label}
                     <span class="pct">${Math.round(e.confidence * 100)}%</span>
                   </button>`)}
-              ${ot(this._guesses).map((e) => D`<span class="muted why">${e}</span>`)}
+              ${ct(this._guesses).map((e) => D`<span class="muted why">${e}</span>`)}
             </div>` : A}
         ${this.labels.length ? D`<div class="chips wide">
               <span class="muted">Label as:</span>
@@ -2173,9 +2165,9 @@ var Mt = class extends L {
           >Start
           <input
             type="datetime-local"
-            .value=${rt(this._start)}
+            .value=${at(this._start)}
             @change=${(e) => {
-			let t = it(e.target.value);
+			let t = ot(e.target.value);
 			t !== null && (this._start = t);
 		}}
           />
@@ -2184,8 +2176,8 @@ var Mt = class extends L {
           >End (empty for a moment)
           <input
             type="datetime-local"
-            .value=${this._end === null ? "" : rt(this._end)}
-            @change=${(e) => this._end = it(e.target.value)}
+            .value=${this._end === null ? "" : at(this._end)}
+            @change=${(e) => this._end = ot(e.target.value)}
           />
         </label>
         <label
@@ -2269,9 +2261,9 @@ var Mt = class extends L {
     </form>`;
 	}
 };
-customElements.get("annotation-editor") || customElements.define("annotation-editor", Mt);
+customElements.get("annotation-editor") || customElements.define("annotation-editor", Nt);
 // src/components/annotations-timeline.ts
-var Nt = class extends L {
+var Pt = class extends L {
 	static {
 		this.properties = {
 			hass: { attribute: !1 },
@@ -2291,7 +2283,7 @@ var Nt = class extends L {
 		};
 	}
 	constructor() {
-		super(), this._loadedKey = "", this._subscribed = !1, this.entities = null, this.hours = 24, this.range = q(24 * K, Date.now()), this._annotations = [], this._history = {}, this._added = [], this._removed = [], this._draft = null, this._labels = [], this._adding = !1, this._loading = !1, this._changes = {}, this._showChanges = !0;
+		super(), this._loadedKey = "", this._subscribed = !1, this.entities = null, this.hours = 24, this.range = q(24 * G, Date.now()), this._annotations = [], this._history = {}, this._added = [], this._removed = [], this._draft = null, this._labels = [], this._adding = !1, this._loading = !1, this._changes = {}, this._showChanges = !0;
 	}
 	static {
 		this.styles = [X, o`
@@ -2376,7 +2368,7 @@ var Nt = class extends L {
 	}
 	willUpdate(e) {
 		let t = e.has("range") && e.get("range") !== void 0;
-		e.has("hours") && !t && this.hours && (this.range = q(this.hours * K, Date.now()));
+		e.has("hours") && !t && this.hours && (this.range = q(this.hours * G, Date.now()));
 	}
 	updated() {
 		if (!this.hass) return;
@@ -2393,7 +2385,7 @@ var Nt = class extends L {
 		} catch {}
 	}
 	rows() {
-		return this.entities ? this.entities : gt(ht(this._annotations), this._added, this._removed);
+		return this.entities ? this.entities : _t(gt(this._annotations), this._added, this._removed);
 	}
 	async reload() {
 		if (!this.hass) return;
@@ -2412,7 +2404,7 @@ var Nt = class extends L {
 			}))]);
 			this._annotations = r, this._labels = i.labels;
 			let a = this.rows();
-			this._history = await He(e, a, t, n).catch(() => ({}));
+			this._history = await Ue(e, a, t, n).catch(() => ({}));
 		} finally {
 			this._loading = !1;
 		}
@@ -2424,8 +2416,8 @@ var Nt = class extends L {
 			this._changes = {};
 			return;
 		}
-		let r = this.rows(), i = Math.min(n, Date.now()), [a, o] = await Promise.all([Promise.all(r.map((n) => Ge(e, n, t, i).catch(() => []))), qe(e, r, t, i).catch(() => [])]);
-		this._changes = Ft(Object.fromEntries(r.map((e, t) => [e, a[t]])), o);
+		let r = this.rows(), i = Math.min(n, Date.now()), [a, o] = await Promise.all([Promise.all(r.map((n) => Ke(e, n, t, i).catch(() => []))), Je(e, r, t, i).catch(() => [])]);
+		this._changes = It(Object.fromEntries(r.map((e, t) => [e, a[t]])), o);
 	}
 	_labelsFor(e) {
 		if (!e) return this._labels;
@@ -2470,7 +2462,7 @@ var Nt = class extends L {
 			};
 			return;
 		}
-		let s = this.hass, c = this._history[t] ?? [], l = i ?? (s && r !== null && Ze(s, t) ? tt(c, n, r) : null);
+		let s = this.hass, c = this._history[t] ?? [], l = i ?? (s && r !== null && Qe(s, t) ? rt(c, n, r) : null);
 		this._draft = {
 			start: n,
 			end: r,
@@ -2554,7 +2546,7 @@ var Nt = class extends L {
 	render() {
 		let e = this.hass;
 		if (!e) return A;
-		let t = this.range, n = this.rows(), r = this._annotations.filter(mt), i = t.to - t.from, a = `${new Date(t.from).toLocaleString(e.locale?.language, {
+		let t = this.range, n = this.rows(), r = this._annotations.filter(ht), i = t.to - t.from, a = `${new Date(t.from).toLocaleString(e.locale?.language, {
 			dateStyle: "medium",
 			timeStyle: "short"
 		})} – ${new Date(t.to).toLocaleString(e.locale?.language, {
@@ -2562,7 +2554,7 @@ var Nt = class extends L {
 			timeStyle: "short"
 		})}`;
 		return D`<nav aria-label="Period">
-        ${st.map((e) => D`<button
+        ${lt.map((e) => D`<button
               aria-pressed=${Math.abs(i - e.ms) < 6e4 ? "true" : "false"}
               @click=${() => this._period(e.ms)}
             >
@@ -2571,25 +2563,25 @@ var Nt = class extends L {
         <span class="range">${a}</span>
         <button
           aria-label="Earlier"
-          @click=${() => this.range = dt(t, -.5)}
+          @click=${() => this.range = K(t, -.5)}
         >
           ‹
         </button>
         <button
           aria-label="Zoom out"
-          @click=${() => this.range = ut(t, 2)}
+          @click=${() => this.range = ft(t, 2)}
         >
           −
         </button>
         <button
           aria-label="Zoom in"
-          @click=${() => this.range = ut(t, .5)}
+          @click=${() => this.range = ft(t, .5)}
         >
           +
         </button>
         <button
           aria-label="Later"
-          @click=${() => this.range = dt(t, .5)}
+          @click=${() => this.range = K(t, .5)}
         >
           ›
         </button>
@@ -2666,7 +2658,7 @@ var Nt = class extends L {
                     @change=${(e) => this._addEntity(e.target.value)}
                   />
                   <datalist id="annotations-entities">
-                    ${Qe(e).map((t) => D`<option value=${t}>
+                    ${$e(e).map((t) => D`<option value=${t}>
                           ${H(e, t)}
                         </option>`)}
                   </datalist>` : D`<button @click=${() => this._adding = !0}>
@@ -2689,8 +2681,8 @@ var Nt = class extends L {
             >
           </div>`}`;
 	}
-}, Pt = 6;
-function Ft(e, t) {
+}, Ft = 6;
+function It(e, t) {
 	let n = {};
 	for (let [t, r] of Object.entries(e)) n[t] = [...r];
 	return t.forEach((e, t) => {
@@ -2705,7 +2697,7 @@ function Ft(e, t) {
 				amount: r.amount ?? void 0,
 				suggestions: e.suggestions,
 				group: {
-					index: t % Pt,
+					index: t % Ft,
 					parts: e.parts,
 					start_ms: e.start_ms,
 					end_ms: e.end_ms
@@ -2714,9 +2706,9 @@ function Ft(e, t) {
 		}
 	}), n;
 }
-customElements.get("annotations-timeline") || customElements.define("annotations-timeline", Nt);
+customElements.get("annotations-timeline") || customElements.define("annotations-timeline", Pt);
 // src/panel.ts
-var It = class extends L {
+var Lt = class extends L {
 	static {
 		this.properties = {
 			hass: { attribute: !1 },
@@ -2726,7 +2718,7 @@ var It = class extends L {
 		};
 	}
 	constructor() {
-		super(), this.narrow = !1, this._tab = "timeline", this._pending = 0;
+		super(), this._synced = !1, this.narrow = !1, this._tab = "timeline", this._pending = 0;
 	}
 	static {
 		this.styles = o`
@@ -2791,6 +2783,9 @@ var It = class extends L {
     }
   `;
 	}
+	updated() {
+		this.hass && !this._synced && (this._synced = !0, Ve(this.hass).catch(() => void 0));
+	}
 	_tabButton(e, t, n = 0) {
 		return D`<button
       role="tab"
@@ -2804,7 +2799,7 @@ var It = class extends L {
 		this._tab = "timeline", await this.updateComplete;
 		let t = this.renderRoot.querySelector("annotations-timeline");
 		if (!t) return;
-		let n = e.end ?? e.start, r = Math.max(2 * K, (n - e.start) * 2);
+		let n = e.end ?? e.start, r = Math.max(2 * G, (n - e.start) * 2);
 		t.setRange({
 			from: e.start - r,
 			to: n + r
@@ -2853,9 +2848,9 @@ var It = class extends L {
       </main>`;
 	}
 };
-customElements.get("annotations-panel") || customElements.define("annotations-panel", It);
+customElements.get("annotations-panel") || customElements.define("annotations-panel", Lt);
 // src/card.ts
-var Lt = class extends L {
+var Rt = class extends L {
 	static {
 		this.properties = {
 			hass: { attribute: !1 },
@@ -2895,7 +2890,7 @@ var Lt = class extends L {
     </ha-card>`;
 	}
 };
-customElements.get("annotations-card") || customElements.define("annotations-card", Lt);
+customElements.get("annotations-card") || customElements.define("annotations-card", Rt);
 var $ = window;
 $.customCards = $.customCards ?? [], $.customCards.some((e) => e.type === "annotations-card") || $.customCards.push({
 	type: "annotations-card",

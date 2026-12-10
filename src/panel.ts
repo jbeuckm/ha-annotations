@@ -5,6 +5,7 @@ import "./components/annotations-settings";
 import "./components/annotations-library";
 import "./components/annotations-timeline";
 import type { AnnotationsTimeline } from "./components/annotations-timeline";
+import { syncDatapoints } from "./lib/api";
 import { HOUR } from "./lib/timeline";
 import type { Annotation, HassLike } from "./lib/types";
 
@@ -92,6 +93,17 @@ export class AnnotationsPanel extends LitElement {
       overflow: hidden;
     }
   `;
+
+  private _synced = false;
+
+  protected updated(): void {
+    // Opening the panel catches up with Data Points edits and deletes, which
+    // Data Points announces to no one. Nothing happens without it.
+    if (this.hass && !this._synced) {
+      this._synced = true;
+      syncDatapoints(this.hass).catch(() => undefined);
+    }
+  }
 
   private _tabButton(tab: Tab, label: string, badge = 0) {
     return html`<button

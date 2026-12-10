@@ -1,4 +1,4 @@
-import type { Annotation, DatapointNote, HistoryPoint } from "./types";
+import type { Annotation, HistoryPoint } from "./types";
 
 export interface Range {
   from: number;
@@ -146,39 +146,6 @@ export function linePath(
     path += path ? `H${px}V${y(v)}` : `M${px} ${y(v)}`;
   }
   return `${path}H${width}`;
-}
-
-/** Data Points notes as import items for annotations/import. Notes without
- * entities cannot be annotations here and are left out. */
-export function datapointsToItems(notes: DatapointNote[]): {
-  items: Record<string, unknown>[];
-  without_entities: number;
-} {
-  const items: Record<string, unknown>[] = [];
-  let withoutEntities = 0;
-  for (const note of notes) {
-    const start = Date.parse(note.timestamp);
-    if (!Number.isFinite(start)) continue;
-    if (!note.entity_ids?.length) {
-      withoutEntities += 1;
-      continue;
-    }
-    const end = note.end_timestamp ? Date.parse(note.end_timestamp) : NaN;
-    const message = (note.message ?? "").trim();
-    const label = (message || note.tags?.[0] || "Note").slice(0, 64);
-    const extra = message.length > 64 ? message : "";
-    items.push({
-      source_id: `datapoints:${note.id}`,
-      start_ms: start,
-      end_ms: Number.isFinite(end) && end > start ? end : null,
-      label,
-      note: [extra, note.annotation ?? ""].filter(Boolean).join("\n\n"),
-      tags: note.tags ?? [],
-      entity_ids: note.entity_ids,
-      color: /^#[0-9a-fA-F]{6}$/.test(note.color ?? "") ? note.color : null,
-    });
-  }
-  return { items, without_entities: withoutEntities };
 }
 
 /** Line (0, 1, …) for each change label, so labels that would overlap on a

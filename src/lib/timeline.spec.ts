@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
   colorFor,
-  datapointsToItems,
   entitiesWithAnnotations,
   labelLines,
   linePath,
@@ -92,51 +91,6 @@ describe("colorFor", () => {
       colorFor({ label: "shower", color: null })
     );
     expect(colorFor({ label: "x", color: "#123456" })).toBe("#123456");
-  });
-});
-
-describe("datapointsToItems", () => {
-  it("maps notes, ranges and tags, and leaves out notes without entities", () => {
-    const { items, without_entities } = datapointsToItems([
-      {
-        id: "1",
-        timestamp: "2026-01-15T07:00:00Z",
-        end_timestamp: "2026-01-15T07:12:00Z",
-        message: "shower",
-        annotation: "long",
-        tags: ["bath"],
-        entity_ids: ["sensor.gas"],
-        color: "#ff0000",
-      },
-      { id: "2", timestamp: "2026-01-15T08:00:00Z", message: "x" },
-      {
-        id: "3",
-        timestamp: "2026-01-15T09:00:00Z",
-        message: "",
-        tags: ["dryer"],
-        entity_ids: ["sensor.power"],
-        color: "red",
-      },
-    ]);
-    expect(without_entities).toBe(1);
-    expect(items).toEqual([
-      {
-        source_id: "datapoints:1",
-        start_ms: Date.parse("2026-01-15T07:00:00Z"),
-        end_ms: Date.parse("2026-01-15T07:12:00Z"),
-        label: "shower",
-        note: "long",
-        tags: ["bath"],
-        entity_ids: ["sensor.gas"],
-        color: "#ff0000",
-      },
-      expect.objectContaining({
-        source_id: "datapoints:3",
-        end_ms: null,
-        label: "dryer",
-        color: null,
-      }),
-    ]);
   });
 });
 
