@@ -1,7 +1,7 @@
 create:
   fields:
     entity_id:
-      required: true
+      required: false
       selector:
         entity:
           multiple: true

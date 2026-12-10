@@ -30,7 +30,7 @@ from .manager import (
     async_update,
     get_store,
 )
-from .when import parse_when
+from .when import parse_period, parse_when
 
 FIND_CHANGE = p.Schema(
     {
@@ -49,9 +49,11 @@ FIND_CHANGE = p.Schema(
 )
 CREATE = p.Schema(
     {
-        p.Required(
+        p.Optional(
             "entity_ids",
-            description="Entities the annotation is on: entity ids, or names.",
+            default=list,
+            description="Entities the annotation is on: entity ids, or names. "
+            "Empty for a general one.",
         ): [str],
         p.Required("label", description="What happened, in a few words."): p.All(
             str, p.Length(min=1, max=MAX_LABEL)
@@ -65,6 +67,28 @@ CREATE = p.Schema(
         p.Optional(
             "amount", description="The candidate's save_with_amount, if any."
         ): p.Any(None, float, int),
+    }
+)
+NOTE = p.Schema(
+    {
+        p.Required(
+            "label",
+            description="What it was, in a few words: 'on holiday', 'guests "
+            "staying', 'furnace filter changed'.",
+        ): p.All(str, p.Length(min=1, max=MAX_LABEL)),
+        p.Optional(
+            "when",
+            default="just now",
+            description="When, in the user's words: 'from Friday to Sunday', "
+            "'this weekend', 'last week', 'until Tuesday', 'yesterday', 'this "
+            "morning', 'just now'.",
+        ): str,
+        p.Optional("start", description="Start, ISO 8601, instead of when."): str,
+        p.Optional("end", description="End, ISO 8601, with start."): str,
+        p.Optional("note", description="Longer note."): p.All(
+            str, p.Length(max=MAX_NOTE)
+        ),
+        p.Optional("tags", description="Extra tags."): [str],
     }
 )
 LIST = p.Schema(
@@ -337,6 +361,31 @@ async def _create(hass: HomeAssistant, args: dict) -> dict:
     return {"annotation": summarize(created, dt_util.get_default_time_zone())}
 
 
+def note_fields(args: dict, now: datetime) -> dict:
+    """A general note's fields: on no entity, over the period (or at the
+    moment) the user said."""
+    if args.get("start"):
+        start_ms = parse_ms(args["start"])
+        end_ms = parse_ms(args["end"]) if args.get("end") else None
+    else:
+        start, end = parse_period(args.get("when"), now)
+        start_ms = int(start.timestamp() * 1000)
+        end_ms = int(end.timestamp() * 1000) if end is not None else None
+    return {
+        "entity_ids": [],
+        "label": args["label"],
+        "start_ms": start_ms,
+        "end_ms": end_ms,
+        "note": args.get("note", ""),
+        "tags": args.get("tags", []),
+    }
+
+
+async def _note(hass: HomeAssistant, args: dict) -> dict:
+    created = await async_create(hass, note_fields(args, dt_util.now()))
+    return {"annotation": summarize(created, dt_util.get_default_time_zone())}
+
+
 async def _id(hass: HomeAssistant, annotation_id: str) -> str:
     if annotation_id.strip().lower() not in ("last", "latest", "that"):
         return annotation_id
@@ -469,6 +518,16 @@ def create_tools() -> list[llm.Tool]:
             "Save an annotation. Only after the user confirmed label and span.",
             CREATE,
             _create,
+            False,
+        ),
+        tool(
+            "note",
+            "Save a general annotation, on no sensor: something about the "
+            "household over a period or at a moment ('we were away from "
+            "Friday to Sunday', 'guests staying this weekend', 'furnace filter "
+            "changed today'). Saves at once; read the period back.",
+            NOTE,
+            _note,
             False,
         ),
         tool("list", "List annotations in a period.", LIST, _list, True),

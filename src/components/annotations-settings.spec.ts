@@ -6,69 +6,95 @@ import { fakeHass, until } from "./test-hass";
 afterEach(() => document.body.replaceChildren());
 
 describe("annotations-settings", () => {
-  it("imports Data Points notes once and reports the result", async () => {
-    const { hass, sendMessagePromise } = fakeHass({
+  it("shows nothing about Data Points when it isn't installed", async () => {
+    const { hass } = fakeHass({
       "annotations/watched": () => ({ watched: [] }),
-      "hass_datapoints/events": () => ({
-        events: [
-          {
-            id: "n1",
-            timestamp: "2026-01-15T07:00:00Z",
-            end_timestamp: "2026-01-15T07:12:00Z",
-            message: "shower",
-            entity_ids: ["sensor.gas"],
-          },
-          { id: "n2", timestamp: "2026-01-15T08:00:00Z", message: "x" },
-        ],
-      }),
-      "annotations/import": () => ({
-        result: { imported: 1, skipped: 0, invalid: 0 },
+      "annotations/datapoints_status": () => ({
+        installed: false,
+        state: "absent",
+        notes: 0,
       }),
     });
+    const el = document.createElement(
+      "annotations-settings"
+    ) as AnnotationsSettings;
+    el.hass = hass;
+    document.body.appendChild(el);
+    await until(() => el._watched !== null, "loaded");
+    await el.updateComplete;
+    expect(el.shadowRoot!.querySelector(".sync-status")).toBeNull();
+    expect(el.shadowRoot!.textContent).not.toContain("Import");
+  });
+
+  it("says how sync with Data Points is going, and syncs now", async () => {
+    const { hass, sendMessagePromise } = fakeHass({
+      "annotations/watched": () => ({ watched: [] }),
+      "annotations/datapoints_status": () => ({
+        installed: true,
+        state: "syncing",
+        notes: 42,
+        last_checked: Date.now() - 60_000,
+      }),
+      "annotations/datapoints_sync": () => ({
+        status: { installed: true, state: "syncing", notes: 43 },
+      }),
+    });
+    const el = document.createElement(
+      "annotations-settings"
+    ) as AnnotationsSettings;
+    el.hass = hass;
+    document.body.appendChild(el);
+    await until(() => !!el.shadowRoot?.querySelector(".sync-status"), "status");
+    expect(el.shadowRoot!.querySelector(".sync-status")!.textContent).toMatch(
+      /In sync with Data Points · 42 notes · last checked 1 min ago/
+    );
+    el.shadowRoot!.querySelector<HTMLButtonElement>("button.sync-now")!.click();
+    await until(() => el._sync?.notes === 43, "synced");
+    expect(sendMessagePromise).toHaveBeenCalledWith({
+      type: "annotations/datapoints_sync",
+    });
+  });
+
+  it("says when sync is paused", async () => {
+    const { hass } = fakeHass({
+      "annotations/watched": () => ({ watched: [] }),
+      "annotations/datapoints_status": () => ({
+        installed: true,
+        state: "paused",
+        notes: 3,
+      }),
+    });
+    const el = document.createElement(
+      "annotations-settings"
+    ) as AnnotationsSettings;
+    el.hass = hass;
+    document.body.appendChild(el);
+    await until(() => !!el.shadowRoot?.querySelector(".sync-status"), "status");
+    expect(el.shadowRoot!.textContent).toContain("paused");
+    expect(el.shadowRoot!.querySelector("button.sync-now")).toBeNull();
+  });
+
+  it("exports annotations as Data Points JSON", async () => {
+    const events = [{ id: "n1", timestamp: "2026-01-15T07:00:00+00:00" }];
+    const { hass } = fakeHass({
+      "annotations/watched": () => ({ watched: [] }),
+      "annotations/datapoints_export": () => ({ events }),
+    });
+    URL.createObjectURL = () => "blob:x";
+    URL.revokeObjectURL = () => undefined;
     const el = document.createElement(
       "annotations-settings"
     ) as AnnotationsSettings;
     el.hass = hass;
     document.body.appendChild(el);
     await until(
-      () => !!el.shadowRoot?.querySelector("button.import"),
+      () => !!el.shadowRoot?.querySelector("button.export"),
       "button"
     );
-    await el.importDatapoints();
+    const json = await el.exportJson();
+    expect(JSON.parse(json)).toEqual({ events });
     await el.updateComplete;
-    expect(el.shadowRoot!.textContent).toContain(
-      "Imported 1, 1 without entities left out. Data Points was not changed."
-    );
-    const call = sendMessagePromise.mock.calls.find(
-      ([m]) => m.type === "annotations/import"
-    )!;
-    expect((call[0].items as unknown[]).length).toBe(1);
-  });
-
-  it("tells a missing Data Points from one that failed", async () => {
-    const answer = { error: { code: "unknown_command", message: "Unknown" } };
-    const { hass } = fakeHass({
-      "annotations/watched": () => ({ watched: [] }),
-      "hass_datapoints/events": () => {
-        throw answer.error;
-      },
-    });
-    const el = document.createElement(
-      "annotations-settings"
-    ) as AnnotationsSettings;
-    el.hass = hass;
-    document.body.appendChild(el);
-    await el.importDatapoints();
-    await el.updateComplete;
-    expect(el.shadowRoot!.textContent).toContain(
-      "Data Points is not installed"
-    );
-    answer.error = { code: "home_assistant_error", message: "Database locked" };
-    await el.importDatapoints();
-    await el.updateComplete;
-    expect(el.shadowRoot!.textContent).toContain(
-      "Could not import from Data Points: Database locked"
-    );
+    expect(el.shadowRoot!.textContent).toContain("Exported 1 annotations.");
   });
 
   it("toggles prompts for an entity", async () => {

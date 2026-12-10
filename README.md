@@ -4,7 +4,9 @@ A Home Assistant integration for noting what happened on your sensors: "that
 gas use was a shower", "the dryer ran 2–3 pm", "the temperature dropped
 because the window was open". Annotations cover a time span or a single
 moment, carry a label, tags and a note, and are linked to one or more
-entities.
+entities, or to none: a **general annotation** such as "on holiday",
+"guests staying" or "furnace filter changed" is about the household, not a
+sensor.
 
 Nothing is annotated automatically. You add the integration once, then
 annotate entities when you want to. If you like, Annotations can also notice
@@ -16,15 +18,15 @@ it only saves what you answer.
 Annotations works in Home Assistant's own screens, and you can run it
 without its sidebar panel.
 
-| Home Assistant screen                                                 | View                                                        | Create / edit                                                     |
-| --------------------------------------------------------------------- | ----------------------------------------------------------- | ----------------------------------------------------------------- |
-| **Calendar** (`calendar.annotations`): Calendar panel, calendar cards | every annotation, at the time it happened                   | create, edit, delete                                              |
-| **To-do** (`todo.what_was_that`): To-do panel, to-do cards            | open "What was that?" prompts with best guesses             | rename an item to what it was to save it; check it off to dismiss |
-| **Activity** (logbook)                                                | an entry when an annotation is made, on its first entity    | —                                                                 |
-| **History**, Logbook, automations (`event.annotation`)                | created / updated / deleted, with label, entities and times | trigger automations on them                                       |
-| **Assist** (voice or chat)                                            | "what did I annotate today?"                                | "the gas just now was my shower", "what was that?"                |
-| **Notifications** (mobile app)                                        | "What was that?" with the best guess                        | quick-label buttons, or type an answer on iOS                     |
-| **Actions** for scripts, automations, dashboard buttons, NFC tags     | —                                                           | `annotations.annotate_change`, `create`, `update`, `delete`       |
+| Home Assistant screen                                                 | View                                                                                       | Create / edit                                                     |
+| --------------------------------------------------------------------- | ------------------------------------------------------------------------------------------ | ----------------------------------------------------------------- |
+| **Calendar** (`calendar.annotations`): Calendar panel, calendar cards | every annotation, at the time it happened                                                  | create, edit, delete                                              |
+| **To-do** (`todo.what_was_that`): To-do panel, to-do cards            | open "What was that?" prompts with best guesses                                            | rename an item to what it was to save it; check it off to dismiss |
+| **Activity** (logbook)                                                | an entry when an annotation is made, on its first entity (a general one has its own entry) | —                                                                 |
+| **History**, Logbook, automations (`event.annotation`)                | created / updated / deleted, with label, entities and times                                | trigger automations on them                                       |
+| **Assist** (voice or chat)                                            | "what did I annotate today?"                                                               | "the gas just now was my shower", "what was that?"                |
+| **Notifications** (mobile app)                                        | "What was that?" with the best guess                                                       | quick-label buttons, or type an answer on iOS                     |
+| **Actions** for scripts, automations, dashboard buttons, NFC tags     | —                                                                                          | `annotations.annotate_change`, `create`, `update`, `delete`       |
 
 Calendar is the only one of these that shows annotations at the time they
 happened. Logbook and History show them when they were made, because Home
@@ -53,6 +55,26 @@ tap_action:
 ```
 
 If there's no change to label, it saves nothing and says so.
+
+### General annotations
+
+A general annotation is on no entity: "on holiday" from Friday to Sunday,
+"guests staying", "furnace filter changed" at a moment. Use them for what
+explains a whole period of readings rather than one change.
+
+- **Make one** in the panel's **General** lane at the top of the timeline
+  (drag across it for a span, tap for a moment), with **+ Add annotation**
+  (a moment now, to edit), in the Calendar panel (a new event with no
+  `Entities:` line), by voice ("note that we were away from Friday to
+  Sunday"), or with `annotations.create` and no `entity_id`.
+- **See them** as faint full-height bands (spans) or thin dashed lines
+  (moments) across every chart in the period, in the General lane and the
+  all-annotations lane, in the **List** tab (as "General"; tick **General
+  only** to see just those), in the Calendar and in the Logbook.
+- **Edit:** in the editor, untick every entity to make an annotation
+  general, or type an entity id into **+ entity** to attach one.
+- They never train the library of known changes and never cause a "What
+  was that?" prompt.
 
 ### The Annotations panel and card
 
@@ -204,6 +226,12 @@ the Home Assistant API, you can talk to Annotations:
 - "What was that at 3 on the gas?" finds the change and offers its best
   guess from the library.
 - "What do you know about my gas meter?" lists its known changes.
+- "Note that we were away from Friday to Sunday", "guests are staying this
+  weekend", "I changed the furnace filter today": saved as a general
+  annotation over that period (whole days, midnight to midnight) or at that
+  moment, and read back. Periods it understands: "from Friday to Sunday",
+  "until Tuesday", "since Monday", "this weekend", "last week", "the last 3
+  days", "yesterday", "2026-12-01 to 2026-12-03".
 - "What did I annotate today?", "change that to laundry", "delete that".
 
 ## "What was that?" prompts (optional)
@@ -240,12 +268,97 @@ Phone notifications have buttons for the best guesses. On iOS, "Something
 else…" lets you type an answer. Android shows the buttons only; type your
 answer in the panel.
 
-## Moving from Data Points
+## Data Points compatibility
 
-The panel's **Settings → Import Data Points notes** copies your Data Points
-notes (including time ranges and tags) into Annotations. Running it again
-skips notes it has already copied, and Data Points isn't changed. Notes that
-have no entities are left out.
+[Data Points](https://github.com/buggedcom/hass-datapoints) (`hass_datapoints`)
+also keeps notes on a timeline. You can use either or both: whenever Data
+Points is loaded, Annotations keeps itself in sync with it, both ways and
+live. There is nothing to turn on, and without Data Points nothing happens.
+
+### How it works
+
+- **Field for field.** A note's time and end time are the annotation's span
+  or moment. Its message becomes the label: the first line, cut to 64
+  characters. When that isn't the whole message, the full message starts
+  the note, followed by the note's own text (Data Points' "annotation").
+  Tags, entities and colour carry over. A note with no entities is a
+  [general annotation](#general-annotations).
+- **What Annotations can't hold** (device, area and label ids, the icon, a
+  message longer than the note allows, tags past 20) is kept with the
+  mapping and put back on the note whenever the annotation goes back to Data
+  Points, so a round trip loses nothing.
+- **A mapping table** in `annotations.db` pairs each annotation with its
+  Data Points note, with a hash of each side as last synced. Changes are
+  found by comparing against those hashes, so nothing is copied twice, and a
+  write Annotations made is not mistaken for an edit and sent back.
+- **New notes** come in as soon as Data Points records them (its
+  `hass_datapoints_event_recorded` event). **Edits and deletes** in Data
+  Points are found at once through its store's change listener, and
+  otherwise every 60 seconds and whenever the Annotations panel opens.
+- **New annotations** go out through Data Points' public
+  `hass_datapoints.record` service. It returns nothing, so the new note's id
+  is taken from the recorded event that follows (matched on its message and
+  time), or else by looking the note up.
+- **Edits and deletes** made in Annotations go out through Data Points'
+  store (`hass.data["hass_datapoints"]["store"].async_update_event` and
+  `.async_delete_event`), and its notes are read with `.async_get_events`.
+  **These are Data Points internals**, used because it has no public
+  server-side way to update, delete or list notes (its websocket commands
+  need an admin's browser connection). Each is checked for before use; if a
+  Data Points update removes them, sync falls back to new notes only and
+  says so in the log and in Settings.
+- **The first sync** brings in your Data Points notes and sends out your
+  existing annotations. Notes copied earlier by the old one-time import
+  (source `datapoints:<id>`), or an annotation with the same times and
+  label, are paired up rather than copied again; a note edited since that
+  import updates its copy. The first sync only adds and updates, never
+  deletes. After it, a delete on either side deletes the other.
+- **Conflicts:** when both sides changed, the later edit wins.
+- **Data Points going away** (disabled, unloaded, uninstalled) pauses sync,
+  and it resumes when Data Points is back, without restarting Annotations.
+  Nothing is ever deleted because the other side is missing, and if Data
+  Points suddenly has no notes at all, Annotations deletes nothing.
+- **Settings** shows how it's going ("In sync with Data Points · 42 notes ·
+  last checked 1 min ago"), with **Sync now**. It shows nothing when Data
+  Points isn't installed. Sync problems are logged as warnings with the
+  note's id and the reason.
+- **Moving back:** Settings → **Export in Data Points' format** downloads
+  every annotation as Data Points events (`{"events": [...]}`, the shape
+  Data Points stores). Synced ones keep their Data Points id and the rest
+  get a stable id, so exporting twice, or exporting notes Data Points
+  already has, makes no duplicates.
+
+### Limits
+
+- Data Points keeps no "updated at" time, so a Data Points edit is dated
+  when Annotations notices it: at once while its change listener works,
+  otherwise up to a minute later. Two edits to the same note on both sides
+  within that time may resolve the wrong way.
+- An annotation can't hold a note's devices, areas, labels or icon, and
+  shows at most 20 tags and 2,000 characters of note; Data Points keeps all
+  of it.
+- Data Points' development notes (`dev`) are not synced.
+- Updates and deletes rely on Data Points internals (above); a Data Points
+  release that changes them stops edits and deletes from reaching it until
+  Annotations is updated.
+
+### Small Data Points changes that would make sync robust
+
+None of these exist today; Annotations works without them.
+
+1. **`hass_datapoints.record` returns the new note** (`supports_response=
+SupportsResponse.OPTIONAL`, returning the stored event with its `id`),
+   so a caller needn't match the recorded event.
+2. **Bus events on update and delete**, e.g.
+   `hass_datapoints_event_updated` (with the event) and
+   `hass_datapoints_event_deleted` (with its `id`), fired from
+   `async_update_event` and `async_delete_event`.
+3. **An `updated_at` column** on `events`, set on record and update and
+   returned with each event, so "latest edit wins" is exact.
+4. **Server-side `hass_datapoints.update` and `hass_datapoints.delete`
+   services** (and a read-only `hass_datapoints.list` or a non-admin events
+   command callable from the server), so no integration has to call its
+   store.
 
 ## Screenshots
 
@@ -276,6 +389,13 @@ From an end-to-end run in a test Home Assistant with demo sensors.
 | ![](docs/screenshots/43-configure-power-minimum.png) **Configure**: "Smallest appliance to ask about on power sensors", 300 W.           | ![](docs/screenshots/44-furnace-not-your-shower.png) Gas alone: "maybe furnace cycle", and your shower "… but water didn't change". |
 | ![](docs/screenshots/45-furnace-editor.png) The same furnace cycle tapped on the timeline.                                               |                                                                                                                                     |
 
+General annotations and Data Points:
+
+|                                                                                                                         |                                                                                                                          |
+| ----------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| ![](docs/screenshots/60-general-lane-holiday.png) The General lane: "on holiday" shows faintly across every chart.      | ![](docs/screenshots/61-editor-no-entities.png) Editing a general annotation: no entities ticked.                        |
+| ![](docs/screenshots/62-datapoints-sync-status.png) Settings: "In sync with Data Points", with Sync now and the export. | ![](docs/screenshots/63-datapoints-note-in-annotations.png) "Window cleaner came", recorded in Data Points, in the List. |
+
 Drag to annotate:
 
 ![Drag across a change, snap, label and save](docs/screenshots/05-drag-to-annotate.gif)
@@ -301,19 +421,21 @@ restart.
 
 ## Services
 
-| Service              | Fields                                                             |
-| -------------------- | ------------------------------------------------------------------ |
-| `annotations.create` | `entity_id`, `label`, `start` (default now), `end`, `note`, `tags` |
-| `annotations.update` | `annotation_id` and any field to change                            |
-| `annotations.delete` | `annotation_id`                                                    |
+| Service              | Fields                                                                                             |
+| -------------------- | -------------------------------------------------------------------------------------------------- |
+| `annotations.create` | `entity_id` (none for a general annotation), `label`, `start` (default now), `end`, `note`, `tags` |
+| `annotations.update` | `annotation_id` and any field to change                                                            |
+| `annotations.delete` | `annotation_id`                                                                                    |
 
 `annotations.create` and `annotations.update` return the annotation.
 
 ## Websocket API
 
 - **Annotations:** `annotations/list` (`start_ms`, `end_ms`, `entity_ids`,
-  `label`, `tag`, `limit`), `annotations/create`, `annotations/update`,
-  `annotations/delete` and `annotations/labels`.
+  `include_general` to also get general annotations with `entity_ids`,
+  `general` for only those, `label`, `tag`, `limit`), `annotations/create`
+  (`entity_ids` optional), `annotations/update`, `annotations/delete` and
+  `annotations/labels`.
 - **Finding changes:** `annotations/propose` (`entity_id`, `start_ms`,
   `end_ms`) returns candidate spans and saves nothing.
 - **Prompts:** `annotations/pending`, `annotations/answer` and
@@ -331,6 +453,9 @@ restart.
   `end_ms`.
 - **Settings:** `annotations/watched` and `annotations/set_watched`, plus
   `annotations/import` (admin).
+- **Data Points:** `annotations/datapoints_status`,
+  `annotations/datapoints_sync` (sync now; returns the status) and
+  `annotations/datapoints_export` (every annotation as Data Points events).
 
 The `annotations_changed` event fires on every change.
 

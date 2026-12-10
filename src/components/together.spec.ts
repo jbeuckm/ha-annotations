@@ -119,7 +119,7 @@ describe("changes together", () => {
     expect(text).toContain("Gas · 12 ft³");
     expect(text).toContain("like your shower ×5");
     const boxes = editor.shadowRoot!.querySelectorAll<HTMLInputElement>(
-      "fieldset.entities input"
+      "fieldset.entities input[type=checkbox]"
     );
     expect([...boxes].map((b) => b.checked)).toEqual([true, true]);
 
@@ -208,7 +208,7 @@ describe("changes together", () => {
     document.body.appendChild(editor);
     await editor.updateComplete;
     const gas = editor.shadowRoot!.querySelectorAll<HTMLInputElement>(
-      "fieldset.entities input"
+      "fieldset.entities input[type=checkbox]"
     )[1];
     gas.checked = false;
     gas.dispatchEvent(new Event("change"));

@@ -3,6 +3,7 @@ import type {
   AnnotationDraft,
   ChangeGroup,
   DatapointNote,
+  DatapointsStatus,
   HassLike,
   HistoryPoint,
   Library,
@@ -26,6 +27,10 @@ export interface ListFilters {
   entity_ids?: string[];
   label?: string;
   tag?: string;
+  /** With entity_ids: also general annotations (on no entity). */
+  include_general?: boolean;
+  /** Only general annotations. */
+  general?: boolean;
   limit?: number;
 }
 
@@ -162,34 +167,33 @@ export async function setWatched(
   return result.watched ?? [];
 }
 
-export async function importItems(
-  hass: HassLike,
-  items: Record<string, unknown>[]
-): Promise<{ imported: number; skipped: number; invalid: number }> {
-  const result = await send<{
-    result: { imported: number; skipped: number; invalid: number };
-  }>(hass, { type: `${DOMAIN}/import`, items });
-  return result.result;
+/** Whether Annotations is in sync with Data Points. */
+export async function datapointsStatus(
+  hass: HassLike
+): Promise<DatapointsStatus> {
+  return send<DatapointsStatus>(hass, {
+    type: `${DOMAIN}/datapoints_status`,
+  });
 }
 
-/** All Data Points notes in a range; null when Data Points is not
- * installed. Any other failure is thrown, so it can be shown as it is. */
-export async function fetchDatapointNotes(
-  hass: HassLike,
-  start: Date,
-  end: Date
-): Promise<DatapointNote[] | null> {
-  try {
-    const result = await send<{ events: DatapointNote[] }>(hass, {
-      type: "hass_datapoints/events",
-      start_time: start.toISOString(),
-      end_time: end.toISOString(),
-    });
-    return result.events ?? [];
-  } catch (err) {
-    if ((err as { code?: string })?.code === "unknown_command") return null;
-    throw err;
-  }
+/** Sync with Data Points now; a no-op without it. */
+export async function syncDatapoints(
+  hass: HassLike
+): Promise<DatapointsStatus> {
+  const result = await send<{ status: DatapointsStatus }>(hass, {
+    type: `${DOMAIN}/datapoints_sync`,
+  });
+  return result.status;
+}
+
+/** Every annotation as a Data Points event. */
+export async function exportDatapoints(
+  hass: HassLike
+): Promise<DatapointNote[]> {
+  const result = await send<{ events: DatapointNote[] }>(hass, {
+    type: `${DOMAIN}/datapoints_export`,
+  });
+  return result.events ?? [];
 }
 
 /** Numeric history as [ms, value] points, per entity. */

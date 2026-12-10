@@ -14,6 +14,7 @@ export class AnnotationsList extends LitElement {
     _entity: { state: true },
     _label: { state: true },
     _tag: { state: true },
+    _general: { state: true },
   };
 
   declare hass?: HassLike;
@@ -21,6 +22,7 @@ export class AnnotationsList extends LitElement {
   declare _entity: string;
   declare _label: string;
   declare _tag: string;
+  declare _general: boolean;
   private _key = "";
 
   constructor() {
@@ -29,6 +31,7 @@ export class AnnotationsList extends LitElement {
     this._entity = "";
     this._label = "";
     this._tag = "";
+    this._general = false;
   }
 
   static styles = [
@@ -78,7 +81,7 @@ export class AnnotationsList extends LitElement {
   ];
 
   protected updated(): void {
-    const key = `${this._entity}|${this._label}|${this._tag}`;
+    const key = `${this._entity}|${this._label}|${this._tag}|${this._general}`;
     if (this.hass && key !== this._key) {
       this._key = key;
       void this.refresh();
@@ -91,6 +94,7 @@ export class AnnotationsList extends LitElement {
       entity_ids: this._entity ? [this._entity] : undefined,
       label: this._label || undefined,
       tag: this._tag || undefined,
+      general: this._general || undefined,
       limit: 500,
     });
   }
@@ -111,6 +115,16 @@ export class AnnotationsList extends LitElement {
     return html`<div class="filters">
         ${this._filter("_entity", "Entity id")}
         ${this._filter("_label", "Label")} ${this._filter("_tag", "Tag")}
+        <label class="muted">
+          <input
+            type="checkbox"
+            class="general-only"
+            .checked=${this._general}
+            @change=${(e: Event) =>
+              (this._general = (e.target as HTMLInputElement).checked)}
+          />
+          General only
+        </label>
       </div>
       ${this._items === null
         ? html`<div class="empty muted">Loading…</div>`
@@ -135,7 +149,7 @@ export class AnnotationsList extends LitElement {
                         · ${formatSpan(a.start, a.end, hass.locale?.language)}
                         ${a.entity_ids.length
                           ? `· ${a.entity_ids.map((id) => entityName(hass, id)).join(", ")}`
-                          : ""}
+                          : "· General"}
                         ${a.tags.length ? `· #${a.tags.join(" #")}` : ""}
                       </span>
                     </span>

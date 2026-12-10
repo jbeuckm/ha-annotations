@@ -214,7 +214,7 @@ export interface SpanProposal {
   base?: number;
 }
 
-/** A Data Points note, as hass_datapoints/events returns it. */
+/** A Data Points note (event), as Data Points stores it. */
 export interface DatapointNote {
   id: string;
   timestamp: string;
@@ -223,7 +223,23 @@ export interface DatapointNote {
   annotation?: string;
   tags?: string[];
   entity_ids?: string[];
+  device_ids?: string[];
+  area_ids?: string[];
+  label_ids?: string[];
+  icon?: string;
   color?: string | null;
+  dev?: boolean;
+  automation_id?: string | null;
+}
+
+/** Sync with Data Points: "absent" when it isn't installed, "paused" while
+ * it isn't loaded, "limited" when only new notes can sync. */
+export interface DatapointsStatus {
+  installed: boolean;
+  state: "absent" | "paused" | "limited" | "syncing";
+  notes: number;
+  last_checked?: number | null;
+  last_error?: string | null;
 }
 
 export type HistoryPoint = [number, number];

@@ -55,3 +55,11 @@ LEVEL_MIN_SHARE = 0.25
 
 ACTION_PREFIX = "ANNOTATIONS"
 NOTIFY_LABEL_COUNT = 3
+
+# Data Points (hass_datapoints): kept in sync whenever it is loaded.
+DATAPOINTS_DOMAIN = "hass_datapoints"
+DATAPOINTS_RECORD = "record"
+DATAPOINTS_EVENT_RECORDED = f"{DATAPOINTS_DOMAIN}_event_recorded"
+DATAPOINTS_SOURCE = "datapoints:"
+KEY_DATAPOINTS = "datapoints_sync"
+DATAPOINTS_POLL_SECONDS = 60

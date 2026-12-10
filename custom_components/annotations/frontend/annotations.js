@@ -591,25 +591,16 @@ async function Re(e, t, n) {
 		...n
 	})).watched ?? [];
 }
-async function ze(e, t) {
-	return (await V(e, {
-		type: `${z}/import`,
-		items: t
-	})).result;
+async function ze(e) {
+	return V(e, { type: `${z}/datapoints_status` });
 }
-async function Be(e, t, n) {
-	try {
-		return (await V(e, {
-			type: "hass_datapoints/events",
-			start_time: t.toISOString(),
-			end_time: n.toISOString()
-		})).events ?? [];
-	} catch (e) {
-		if (e?.code === "unknown_command") return null;
-		throw e;
-	}
+async function Be(e) {
+	return (await V(e, { type: `${z}/datapoints_sync` })).status;
 }
-async function Ve(e, t, n, r) {
+async function Ve(e) {
+	return (await V(e, { type: `${z}/datapoints_export` })).events ?? [];
+}
+async function He(e, t, n, r) {
 	if (!t.length) return {};
 	let i = await V(e, {
 		type: "history/history_during_period",
@@ -630,13 +621,13 @@ async function Ve(e, t, n, r) {
 	}
 	return a;
 }
-async function He(e) {
+async function Ue(e) {
 	return (await V(e, { type: `${z}/library` })).library ?? {
 		known: [],
 		starters: []
 	};
 }
-async function Ue(e, t, n, r, i) {
+async function We(e, t, n, r, i) {
 	let a = {
 		type: `${z}/suggest`,
 		entity_id: t,
@@ -645,7 +636,7 @@ async function Ue(e, t, n, r, i) {
 	};
 	return i != null && (a.amount = i), (await V(e, a)).suggestions ?? [];
 }
-async function We(e, t, n, r) {
+async function Ge(e, t, n, r) {
 	return (await V(e, {
 		type: `${z}/changes`,
 		entity_id: t,
@@ -653,7 +644,7 @@ async function We(e, t, n, r) {
 		end_ms: Math.round(r)
 	})).changes ?? [];
 }
-function Ge(e, t, n, r) {
+function Ke(e, t, n, r) {
 	return V(e, {
 		type: `${z}/set_prompt`,
 		entity_id: t,
@@ -661,7 +652,7 @@ function Ge(e, t, n, r) {
 		mode: r
 	});
 }
-async function Ke(e, t, n, r) {
+async function qe(e, t, n, r) {
 	return t.length < 2 ? [] : (await V(e, {
 		type: `${z}/changes_together`,
 		entity_ids: t,
@@ -669,7 +660,7 @@ async function Ke(e, t, n, r) {
 		end_ms: Math.round(r)
 	})).groups ?? [];
 }
-async function qe(e, t, n, r) {
+async function Je(e, t, n, r) {
 	return (await V(e, {
 		type: `${z}/suggest_together`,
 		entity_ids: t,
@@ -677,7 +668,7 @@ async function qe(e, t, n, r) {
 		end_ms: Math.round(r)
 	})).suggestions ?? [];
 }
-async function Je(e, t, n, r) {
+async function Ye(e, t, n, r) {
 	return (await V(e, {
 		type: `${z}/rename_label`,
 		label: t,
@@ -685,7 +676,7 @@ async function Je(e, t, n, r) {
 		...r ? { entity_id: r } : {}
 	})).renamed ?? 0;
 }
-async function Ye(e, t, n, r) {
+async function Xe(e, t, n, r) {
 	await V(e, {
 		type: `${z}/forget`,
 		entity_id: t,
@@ -702,34 +693,34 @@ function W(e, t) {
 	let n = e.states[t]?.attributes.unit_of_measurement;
 	return typeof n == "string" ? n : "";
 }
-function Xe(e, t) {
+function Ze(e, t) {
 	let n = e.states[t]?.attributes.state_class;
 	return n === "total" || n === "total_increasing";
 }
-function Ze(e) {
+function Qe(e) {
 	return Object.values(e.states).filter((e) => /^(sensor|number|input_number)\./.test(e.entity_id) && e.state !== "" && Number.isFinite(Number(e.state))).map((e) => e.entity_id).sort();
 }
-function Qe(e, t) {
+function $e(e, t) {
 	let n = Math.round(e * 100) / 100;
 	return t ? `${n} ${t}` : `${n}`;
 }
-function G(e, t, n) {
+function et(e, t, n) {
 	return new Date(e).toLocaleTimeString(t, {
 		hour: "2-digit",
 		minute: "2-digit",
 		timeZone: n
 	});
 }
-function K(e, t, n, r) {
+function G(e, t, n, r) {
 	let i = new Date(e).toLocaleDateString(n, {
 		weekday: "short",
 		day: "numeric",
 		month: "short",
 		timeZone: r
-	}), a = G(e, n, r);
-	return t === null || t <= e ? `${i}, ${a}` : `${i}, ${a}–${new Date(e).toDateString() === new Date(t).toDateString() ? G(t, n, r) : K(t, null, n, r)}`;
+	}), a = et(e, n, r);
+	return t === null || t <= e ? `${i}, ${a}` : `${i}, ${a}–${new Date(e).toDateString() === new Date(t).toDateString() ? et(t, n, r) : G(t, null, n, r)}`;
 }
-function $e(e, t) {
+function tt(e, t) {
 	let n;
 	for (let [r, i] of e) {
 		if (r > t) break;
@@ -737,11 +728,11 @@ function $e(e, t) {
 	}
 	return n;
 }
-function et(e, t, n) {
-	let r = $e(e, t), i = $e(e, n);
+function nt(e, t, n) {
+	let r = tt(e, t), i = tt(e, n);
 	return r === void 0 || i === void 0 || i < r ? null : Math.round((i - r) * 1e3) / 1e3;
 }
-function tt(e) {
+function rt(e) {
 	let t = /* @__PURE__ */ new Set(), n = [];
 	for (let r of e.split(",")) {
 		let e = r.trim().replace(/\s+/g, " ");
@@ -749,84 +740,85 @@ function tt(e) {
 	}
 	return n;
 }
-function nt(e) {
+function it(e) {
 	let t = new Date(e), n = (e) => String(e).padStart(2, "0");
 	return `${t.getFullYear()}-${n(t.getMonth() + 1)}-${n(t.getDate())}T${n(t.getHours())}:${n(t.getMinutes())}`;
 }
-function rt(e) {
+function at(e) {
 	if (!e) return null;
 	let t = new Date(e).getTime();
 	return Number.isFinite(t) ? t : null;
 }
-function it(e, t) {
+function ot(e, t) {
 	return t === "W" && Math.abs(e) >= 1e3 ? `${(e / 1e3).toFixed(1)} kW` : `${Math.round(e)} ${t}`.trim();
 }
-function at(e) {
+function st(e) {
 	let [t, ...n] = e;
 	return t ? [...t.why ? [t.why] : [], ...n.filter((e) => e.missing?.length && e.why).map((e) => `${e.label}: ${e.why}`)] : [];
 }
-function ot(e) {
+function ct(e) {
 	return e?.themes?.darkMode ? "dark" : "light";
 }
 // src/lib/timeline.ts
-var q = 36e5, st = [
+var K = 36e5, lt = [
 	{
 		label: "6 h",
-		ms: 6 * q
+		ms: 6 * K
 	},
 	{
 		label: "24 h",
-		ms: 24 * q
+		ms: 24 * K
 	},
 	{
 		label: "7 d",
-		ms: 168 * q
+		ms: 168 * K
 	},
 	{
 		label: "30 d",
-		ms: 720 * q
+		ms: 720 * K
 	}
-], ct = 6e5, lt = 8784 * q;
-function ut(e, t, n) {
-	let r = e.to - e.from, i = Math.min(lt, Math.max(ct, r * t)), a = n ?? e.from + r / 2, o = a - i * ((a - e.from) / r);
+], ut = 6e5, dt = 8784 * K;
+function ft(e, t, n) {
+	let r = e.to - e.from, i = Math.min(dt, Math.max(ut, r * t)), a = n ?? e.from + r / 2, o = a - i * ((a - e.from) / r);
 	return {
 		from: o,
 		to: o + i
 	};
 }
-function dt(e, t) {
+function pt(e, t) {
 	let n = (e.to - e.from) * t;
 	return {
 		from: e.from + n,
 		to: e.to + n
 	};
 }
-function J(e, t) {
+function q(e, t) {
 	return {
 		from: t - e,
 		to: t
 	};
 }
-var Y = (e, t, n) => (e - t.from) / Math.max(1, t.to - t.from) * n, ft = (e, t, n) => t.from + e / Math.max(1, n) * (t.to - t.from);
-function pt(e, t, n, r, i = 4) {
-	let a = Math.max(0, Math.min(r, Math.min(e, t))), o = Math.max(0, Math.min(r, Math.max(e, t))), s = Math.round(ft(a, n, r));
+var J = (e, t, n) => (e - t.from) / Math.max(1, t.to - t.from) * n, mt = (e, t, n) => t.from + e / Math.max(1, n) * (t.to - t.from);
+function ht(e, t, n, r, i = 4) {
+	let a = Math.max(0, Math.min(r, Math.min(e, t))), o = Math.max(0, Math.min(r, Math.max(e, t))), s = Math.round(mt(a, n, r));
 	return o - a < i ? {
 		start: s,
 		end: null
 	} : {
 		start: s,
-		end: Math.round(ft(o, n, r))
+		end: Math.round(mt(o, n, r))
 	};
 }
-function mt(e) {
+var gt = (e) => e.entity_ids.length === 0;
+function _t(e) {
 	let t = [];
 	for (let n of [...e].sort((e, t) => e.start - t.start)) for (let e of n.entity_ids) t.includes(e) || t.push(e);
 	return t;
 }
-function ht(e, t, n) {
+function vt(e, t, n) {
 	return [...e, ...t.filter((t) => !e.includes(t))].filter((e) => !n.includes(e));
 }
-var gt = [
+var yt = [
 	"#3b82f6",
 	"#f59e0b",
 	"#10b981",
@@ -836,61 +828,35 @@ var gt = [
 	"#14b8a6",
 	"#84cc16"
 ];
-function X(e) {
+function Y(e) {
 	if (e.color) return e.color;
 	let t = 0;
 	for (let n of e.label.toLowerCase()) t = t * 31 + n.charCodeAt(0) | 0;
-	return gt[Math.abs(t) % gt.length];
+	return yt[Math.abs(t) % yt.length];
 }
-function _t(e, t) {
+function bt(e, t) {
 	let n = [];
 	for (let r of e) r[0] <= t.to && n.push(r);
 	let r = n.filter(([e]) => e >= t.from), i = n.filter(([e]) => e < t.from).pop();
 	return i ? [i, ...r] : r;
 }
-function vt(e, t, n, r = 4) {
-	let i = _t(e, t);
+function xt(e, t, n, r = 4) {
+	let i = bt(e, t);
 	if (!i.length) return null;
 	let a = i.map(([, e]) => e), o = Math.min(...a), s = Math.max(...a);
 	return (e) => s === o ? n / 2 : Math.round((r + (1 - (e - o) / (s - o)) * (n - 2 * r)) * 10) / 10;
 }
-function yt(e, t, n, r, i = 4) {
-	let a = _t(e, t), o = vt(e, t, r, i);
+function St(e, t, n, r, i = 4) {
+	let a = bt(e, t), o = xt(e, t, r, i);
 	if (!a.length || !o) return "";
 	let s = "";
 	for (let [e, r] of a) {
-		let i = Math.round(Math.max(0, Y(e, t, n)) * 10) / 10;
+		let i = Math.round(Math.max(0, J(e, t, n)) * 10) / 10;
 		s += s ? `H${i}V${o(r)}` : `M${i} ${o(r)}`;
 	}
 	return `${s}H${n}`;
 }
-function bt(e) {
-	let t = [], n = 0;
-	for (let r of e) {
-		let e = Date.parse(r.timestamp);
-		if (!Number.isFinite(e)) continue;
-		if (!r.entity_ids?.length) {
-			n += 1;
-			continue;
-		}
-		let i = r.end_timestamp ? Date.parse(r.end_timestamp) : NaN, a = (r.message ?? "").trim(), o = (a || r.tags?.[0] || "Note").slice(0, 64), s = a.length > 64 ? a : "";
-		t.push({
-			source_id: `datapoints:${r.id}`,
-			start_ms: e,
-			end_ms: Number.isFinite(i) && i > e ? i : null,
-			label: o,
-			note: [s, r.annotation ?? ""].filter(Boolean).join("\n\n"),
-			tags: r.tags ?? [],
-			entity_ids: r.entity_ids,
-			color: /^#[0-9a-fA-F]{6}$/.test(r.color ?? "") ? r.color : null
-		});
-	}
-	return {
-		items: t,
-		without_entities: n
-	};
-}
-function xt(e, t = 4, n = 4) {
+function Ct(e, t = 4, n = 4) {
 	let r = [];
 	return e.map(([e, i]) => {
 		for (let a = 0; a < t; a++) {
@@ -901,7 +867,7 @@ function xt(e, t = 4, n = 4) {
 	});
 }
 // src/components/shared-styles.ts
-var Z = o`
+var X = o`
   button {
     font: inherit;
     cursor: pointer;
@@ -949,21 +915,22 @@ var Z = o`
   .error {
     color: var(--error-color, #db4437);
   }
-`, St = class extends R {
+`, wt = class extends R {
 	static {
 		this.properties = {
 			hass: { attribute: !1 },
 			_items: { state: !0 },
 			_entity: { state: !0 },
 			_label: { state: !0 },
-			_tag: { state: !0 }
+			_tag: { state: !0 },
+			_general: { state: !0 }
 		};
 	}
 	constructor() {
-		super(), this._key = "", this._items = null, this._entity = "", this._label = "", this._tag = "";
+		super(), this._key = "", this._items = null, this._entity = "", this._label = "", this._tag = "", this._general = !1;
 	}
 	static {
-		this.styles = [Z, o`
+		this.styles = [X, o`
       :host {
         display: block;
       }
@@ -1007,7 +974,7 @@ var Z = o`
     `];
 	}
 	updated() {
-		let e = `${this._entity}|${this._label}|${this._tag}`;
+		let e = `${this._entity}|${this._label}|${this._tag}|${this._general}`;
 		this.hass && e !== this._key && (this._key = e, this.refresh());
 	}
 	async refresh() {
@@ -1015,6 +982,7 @@ var Z = o`
 			entity_ids: this._entity ? [this._entity] : void 0,
 			label: this._label || void 0,
 			tag: this._tag || void 0,
+			general: this._general || void 0,
 			limit: 500
 		}));
 	}
@@ -1031,6 +999,15 @@ var Z = o`
 		return e ? O`<div class="filters">
         ${this._filter("_entity", "Entity id")}
         ${this._filter("_label", "Label")} ${this._filter("_tag", "Tag")}
+        <label class="muted">
+          <input
+            type="checkbox"
+            class="general-only"
+            .checked=${this._general}
+            @change=${(e) => this._general = e.target.checked}
+          />
+          General only
+        </label>
       </div>
       ${this._items === null ? O`<div class="empty muted">Loading…</div>` : this._items.length ? O`<ul>
               ${this._items.map((t) => O`<li
@@ -1040,12 +1017,12 @@ var Z = o`
 			composed: !0
 		}))}
                   >
-                    <span class="dot" style="background:${X(t)}"></span>
+                    <span class="dot" style="background:${Y(t)}"></span>
                     <span class="meta">
                       <span class="label">${t.label}</span>
                       <span class="muted">
-                        · ${K(t.start, t.end, e.locale?.language)}
-                        ${t.entity_ids.length ? `· ${t.entity_ids.map((t) => U(e, t)).join(", ")}` : ""}
+                        · ${G(t.start, t.end, e.locale?.language)}
+                        ${t.entity_ids.length ? `· ${t.entity_ids.map((t) => U(e, t)).join(", ")}` : "· General"}
                         ${t.tags.length ? `· #${t.tags.join(" #")}` : ""}
                       </span>
                     </span>
@@ -1053,9 +1030,9 @@ var Z = o`
             </ul>` : O`<div class="empty muted">No annotations match.</div>`}` : j;
 	}
 };
-customElements.get("annotations-list") || customElements.define("annotations-list", St);
+customElements.get("annotations-list") || customElements.define("annotations-list", wt);
 // src/components/annotations-prompts.ts
-var Ct = class extends R {
+var Tt = class extends R {
 	static {
 		this.properties = {
 			hass: { attribute: !1 },
@@ -1068,7 +1045,7 @@ var Ct = class extends R {
 		super(), this._started = !1, this._items = null, this._busy = /* @__PURE__ */ new Set(), this._error = "";
 	}
 	static {
-		this.styles = [Z, o`
+		this.styles = [X, o`
       :host {
         display: block;
       }
@@ -1148,7 +1125,7 @@ var Ct = class extends R {
       ${n && n.confidence >= .1 ? O`<div class="guess muted">
             Looks like:
             ${e.suggestions.map((e) => `${e.source === "typical" ? "maybe " : ""}${e.label} (${Math.round(e.confidence * 100)}%)`).join(", ")}
-            ${at(e.suggestions).map((e) => O`<div class="why">${e}</div>`)}
+            ${st(e.suggestions).map((e) => O`<div class="why">${e}</div>`)}
           </div>` : j}
       <div class="chips">
         ${e.labels.length ? O`<span class="muted">Label as:</span>` : j}
@@ -1185,22 +1162,23 @@ var Ct = class extends R {
         </div>`}`;
 	}
 };
-customElements.get("annotations-prompts") || customElements.define("annotations-prompts", Ct);
+customElements.get("annotations-prompts") || customElements.define("annotations-prompts", Tt);
 // src/components/annotations-settings.ts
-var wt = class extends R {
+var Et = class extends R {
 	static {
 		this.properties = {
 			hass: { attribute: !1 },
 			_watched: { state: !0 },
-			_import: { state: !0 },
+			_sync: { state: !0 },
+			_message: { state: !0 },
 			_busy: { state: !0 }
 		};
 	}
 	constructor() {
-		super(), this._started = !1, this._watched = null, this._import = "", this._busy = !1;
+		super(), this._started = !1, this._watched = null, this._sync = null, this._message = "", this._busy = !1;
 	}
 	static {
-		this.styles = [Z, o`
+		this.styles = [X, o`
       :host {
         display: block;
         padding: 8px 16px 16px;
@@ -1227,33 +1205,48 @@ var wt = class extends R {
 		this.hass && !this._started && (this._started = !0, this.refresh());
 	}
 	async refresh() {
-		this.hass && (this._watched = await Le(this.hass));
+		if (!this.hass) return;
+		let e = this.hass, [t, n] = await Promise.all([Le(e), ze(e).catch(() => null)]);
+		this._watched = t, this._sync = n;
 	}
 	async _set(e, t) {
 		this.hass && (this._watched = await Re(this.hass, e, t));
 	}
-	async importDatapoints() {
+	async syncNow() {
 		if (this.hass) {
-			this._busy = !0, this._import = "Reading Data Points notes…";
+			this._busy = !0;
 			try {
-				let e = await Be(this.hass, /* @__PURE__ */ new Date(0), new Date(Date.now() + 864e5));
-				if (e === null) {
-					this._import = "Data Points is not installed, so there is nothing to import.";
-					return;
-				}
-				let { items: t, without_entities: n } = bt(e), r = t.length ? await ze(this.hass, t) : {
-					imported: 0,
-					skipped: 0,
-					invalid: 0
-				}, i = [`Imported ${r.imported}`];
-				r.skipped && i.push(`${r.skipped} already imported`), r.invalid && i.push(`${r.invalid} invalid`), n && i.push(`${n} without entities left out`), this._import = `${i.join(", ")}. Data Points was not changed.`;
+				this._sync = await Be(this.hass);
 			} catch (e) {
-				let t = e?.message ?? String(e);
-				this._import = `Could not import from Data Points: ${t}`;
+				this._message = e?.message ?? String(e);
 			} finally {
 				this._busy = !1;
 			}
 		}
+	}
+	async exportJson() {
+		if (!this.hass) return "";
+		let e = await Ve(this.hass), t = JSON.stringify({ events: e }, null, 2), n = URL.createObjectURL(new Blob([t], { type: "application/json" })), r = document.createElement("a");
+		return r.href = n, r.download = "annotations-datapoints.json", r.click(), setTimeout(() => URL.revokeObjectURL(n), 1e3), this._message = `Exported ${e.length} annotations.`, t;
+	}
+	_syncLine() {
+		let e = this._sync;
+		if (!e?.installed) return j;
+		let t = e.last_checked ? ` · last checked ${Dt(e.last_checked)}` : "";
+		return O`<section class="datapoints">
+      <h3>Data Points</h3>
+      <p class="sync-status" role="status">
+        ${e.state === "paused" ? "Sync with Data Points paused: Data Points isn't loaded" : e.state === "limited" ? `New notes sync with Data Points; edits and deletes can't (see the log) · ${e.notes} notes${t}` : `In sync with Data Points · ${e.notes} notes${t}`}
+        ${e.state === "paused" ? j : O`<button
+              class="quiet sync-now"
+              ?disabled=${this._busy}
+              @click=${() => this.syncNow()}
+            >
+              Sync now
+            </button>`}
+      </p>
+      ${e.last_error ? O`<p class="muted">Last problem: ${e.last_error}</p>` : j}
+    </section>`;
 	}
 	render() {
 		let e = this.hass;
@@ -1284,7 +1277,7 @@ var wt = class extends R {
                         />
                       </td>
                       <td>
-                        ${Tt(e, n.entity_id) ? O`<input
+                        ${Ot(e, n.entity_id) ? O`<input
                                 type="number"
                                 min="0"
                                 step="10"
@@ -1315,34 +1308,43 @@ var wt = class extends R {
                     </tr>`)}
               </table>` : O`<p class="muted">No entities annotated yet.</p>`}
       </section>
+      ${this._syncLine()}
       <section>
-        <h3>Import from Data Points</h3>
+        <h3>Export in Data Points' format</h3>
         <p class="muted">
-          Copies your Data Points notes, including time ranges and tags, into
-          Annotations. Running it again skips notes already copied.
+          Every annotation as a Data Points note, as JSON, for moving back to
+          Data Points. Annotations already synced keep their Data Points id, so
+          nothing is duplicated.
         </p>
         <button
-          class="import"
-          ?disabled=${this._busy || !t}
-          @click=${() => this.importDatapoints()}
+          class="export"
+          ?disabled=${!t}
+          @click=${() => this.exportJson()}
         >
-          Import Data Points notes
+          Download JSON
         </button>
-        ${this._import ? O`<p role="status">${this._import}</p>` : j}
+        ${this._message ? O`<p role="status">${this._message}</p>` : j}
       </section>`;
 	}
 };
-function Tt(e, t) {
+function Dt(e) {
+	let t = Math.round((Date.now() - e) / 6e4);
+	if (t < 1) return "just now";
+	if (t < 60) return `${t} min ago`;
+	let n = Math.round(t / 60);
+	return n < 24 ? `${n} h ago` : `${Math.round(n / 24)} d ago`;
+}
+function Ot(e, t) {
 	let n = e.states[t]?.attributes ?? {}, r = String(n.unit_of_measurement ?? "").toLowerCase();
 	return n.device_class === "power" || r === "w" || r === "kw";
 }
-customElements.get("annotations-settings") || customElements.define("annotations-settings", wt);
+customElements.get("annotations-settings") || customElements.define("annotations-settings", Et);
 // src/components/annotations-library.ts
-var Et = {
+var kt = {
 	gas: "Gas",
 	water: "Water",
 	electricity: "Electricity"
-}, Dt = class extends R {
+}, At = class extends R {
 	static {
 		this.properties = {
 			hass: { attribute: !1 },
@@ -1356,7 +1358,7 @@ var Et = {
 		super(), this._loaded = !1, this._library = null, this._renaming = "", this._message = "", this._error = "";
 	}
 	static {
-		this.styles = [Z, o`
+		this.styles = [X, o`
       :host {
         display: block;
       }
@@ -1424,7 +1426,7 @@ var Et = {
 	}
 	async reload() {
 		if (this.hass) try {
-			this._library = await He(this.hass), this._error = "";
+			this._library = await Ue(this.hass), this._error = "";
 		} catch (e) {
 			this._error = e?.message ?? String(e);
 		}
@@ -1437,7 +1439,7 @@ var Et = {
 		let n = t.trim();
 		if (this._renaming = "", n && n !== e.label) {
 			try {
-				let t = await Je(this.hass, e.label, n, e.entity_id);
+				let t = await Ye(this.hass, e.label, n, e.entity_id);
 				this._message = `${t} annotation${t === 1 ? "" : "s"} now labelled “${n}”.`;
 			} catch (e) {
 				this._error = e?.message ?? String(e);
@@ -1446,10 +1448,10 @@ var Et = {
 		}
 	}
 	async setPrompt(e, t) {
-		this.hass && (await Ge(this.hass, e.entity_id, e.label, t === e.prompt_default ? null : t), this._message = t === "ask" ? `A change like “${e.label}” will ask “What was that?”.` : `A change like “${e.label}” will only be suggested, without asking.`, await this.reload());
+		this.hass && (await Ke(this.hass, e.entity_id, e.label, t === e.prompt_default ? null : t), this._message = t === "ask" ? `A change like “${e.label}” will ask “What was that?”.` : `A change like “${e.label}” will only be suggested, without asking.`, await this.reload());
 	}
 	async forget(e, t) {
-		this.hass && (await Ye(this.hass, e.entity_id, e.label, t), this._message = t ? `“${e.label}” won't be suggested for ${U(this.hass, e.entity_id)}. Its annotations are kept.` : `“${e.label}” will be suggested again.`, await this.reload());
+		this.hass && (await Xe(this.hass, e.entity_id, e.label, t), this._message = t ? `“${e.label}” won't be suggested for ${U(this.hass, e.entity_id)}. Its annotations are kept.` : `“${e.label}” will be suggested again.`, await this.reload());
 	}
 	async _showGroup(e) {
 		if (!this.hass) return;
@@ -1465,7 +1467,7 @@ var Et = {
 		}));
 	}
 	async forgetGroup(e, t) {
-		this.hass && (await Ye(this.hass, [...e.entity_ids].sort().join("+"), e.label, t), this._message = t ? `“${e.label}” won't be suggested for these meters together.` : `“${e.label}” will be suggested again.`, await this.reload());
+		this.hass && (await Xe(this.hass, [...e.entity_ids].sort().join("+"), e.label, t), this._message = t ? `“${e.label}” won't be suggested for these meters together.` : `“${e.label}” will be suggested again.`, await this.reload());
 	}
 	_renderTogether(e) {
 		let t = this.hass;
@@ -1606,7 +1608,7 @@ var Et = {
             <div class="muted">
               Typical changes suggested as “maybe …” until you have your own.
             </div>
-            ${r.map((e) => O`<h3>${Et[e]}</h3>
+            ${r.map((e) => O`<h3>${kt[e]}</h3>
                   <ul>
                     ${t.starters.filter((t) => t.family === e).map((e) => O`<li>
                             ${e.label} <span class="muted">${e.typical}</span>
@@ -1622,15 +1624,20 @@ var Et = {
     `;
 	}
 };
-customElements.get("annotations-library") || customElements.define("annotations-library", Dt);
+customElements.get("annotations-library") || customElements.define("annotations-library", At);
 // src/components/annotation-chart.ts
-var Q = 72, Ot = 6.2, kt = 12, At = 16, jt = class extends R {
+var Z = 72, jt = 36, Q = 6.2, Mt = 12, Nt = 16, Pt = class extends R {
 	static {
 		this.properties = {
 			entityId: { attribute: "entity-id" },
 			range: { attribute: !1 },
 			points: { attribute: !1 },
 			annotations: { attribute: !1 },
+			general: { attribute: !1 },
+			lane: {
+				type: Boolean,
+				reflect: !0
+			},
 			highlight: { attribute: !1 },
 			changes: { attribute: !1 },
 			names: { attribute: !1 },
@@ -1642,7 +1649,7 @@ var Q = 72, Ot = 6.2, kt = 12, At = 16, jt = class extends R {
 		super(), this.entityId = "", this.range = {
 			from: 0,
 			to: 1
-		}, this.points = [], this.annotations = [], this.highlight = null, this.changes = [], this._drag = null, this._width = 600;
+		}, this.points = [], this.annotations = [], this.general = [], this.lane = !1, this.highlight = null, this.changes = [], this._drag = null, this._width = 600;
 	}
 	static {
 		this.styles = o`
@@ -1653,7 +1660,7 @@ var Q = 72, Ot = 6.2, kt = 12, At = 16, jt = class extends R {
     svg {
       display: block;
       width: 100%;
-      height: ${Q}px;
+      height: ${Z}px;
       cursor: crosshair;
       /* Vertical swipes still scroll the page; horizontal ones select. */
       touch-action: pan-y;
@@ -1678,6 +1685,17 @@ var Q = 72, Ot = 6.2, kt = 12, At = 16, jt = class extends R {
     }
     g[data-change]:focus-visible {
       outline: none;
+    }
+    :host([lane]) svg {
+      height: ${jt}px;
+    }
+    .band-label {
+      font-size: 11px;
+      fill: var(--primary-text-color, #333);
+      pointer-events: none;
+    }
+    .general {
+      pointer-events: none;
     }
     .change {
       cursor: pointer;
@@ -1782,7 +1800,7 @@ var Q = 72, Ot = 6.2, kt = 12, At = 16, jt = class extends R {
 			x1: this._x(e)
 		};
 		this._drag = null;
-		let { start: n, end: r } = pt(t.x0, t.x1, this.range, this._width), i = r === null ? this._changeAt(t.x1) : void 0;
+		let { start: n, end: r } = ht(t.x0, t.x1, this.range, this._width), i = r === null ? this._changeAt(t.x1) : void 0;
 		i ? this._annotateChange(i, e) : this.dispatchEvent(new CustomEvent("annotate", {
 			detail: {
 				entityId: this.entityId,
@@ -1794,7 +1812,7 @@ var Q = 72, Ot = 6.2, kt = 12, At = 16, jt = class extends R {
 		}));
 	}
 	_hitBox(e) {
-		let { x: t, w: n } = this._band(e.start_ms, e.end_ms), r = Math.max(At, n);
+		let { x: t, w: n } = this._band(e.start_ms, e.end_ms), r = Math.max(Nt, n);
 		return {
 			x: t - (r - n) / 2,
 			w: r
@@ -1830,14 +1848,14 @@ var Q = 72, Ot = 6.2, kt = 12, At = 16, jt = class extends R {
 		}));
 	}
 	_band(e, t) {
-		let n = Y(e, this.range, this._width), r = t === null ? n : Y(t, this.range, this._width);
+		let n = J(e, this.range, this._width), r = t === null ? n : J(t, this.range, this._width);
 		return {
 			x: n,
 			w: Math.max(3, r - n)
 		};
 	}
 	_labelSpan(e, t, n) {
-		let r = this._band(e, t), i = Math.max(0, r.x), a = Math.min(this._width, r.x + r.w) - i, o = n.length * Ot, s = i + Math.max(6, a), c = i + 3 + o > this._width && i > this._width / 2;
+		let r = this._band(e, t), i = Math.max(0, r.x), a = Math.min(this._width, r.x + r.w) - i, o = n.length * Q, s = i + Math.max(6, a), c = i + 3 + o > this._width && i > this._width / 2;
 		return {
 			atEnd: c,
 			span: c ? [s - 3 - o, s - 3] : [i + 3, i + 3 + o],
@@ -1851,7 +1869,7 @@ var Q = 72, Ot = 6.2, kt = 12, At = 16, jt = class extends R {
 		})), t = this._changeTexts().map((e) => ({
 			...e,
 			...this._labelSpan(e.c.start_ms, e.c.end_ms, e.text)
-		})), n = xt([...e.map((e) => e.span), ...t.map((e) => e.span)]);
+		})), n = Ct([...e.map((e) => e.span), ...t.map((e) => e.span)]);
 		return {
 			bands: e.map((e, t) => ({
 				...e,
@@ -1872,10 +1890,25 @@ var Q = 72, Ot = 6.2, kt = 12, At = 16, jt = class extends R {
 			};
 		});
 	}
+	_general(e) {
+		return this.general.map((t) => {
+			let n = Y(t);
+			if (t.end === null) {
+				let r = J(t.start, this.range, this._width);
+				return k`<line class="general" data-general=${t.id} x1=${r} x2=${r} y1="0" y2=${e}
+          stroke=${n} stroke-opacity="0.55" stroke-width="1" stroke-dasharray="3 2"><title>${t.label}</title></line>`;
+			}
+			let { x: r, w: i } = this._band(t.start, t.end);
+			return k`<rect class="general" data-general=${t.id} x=${r} y="0" width=${i} height=${e}
+        fill=${n} fill-opacity="0.08"><title>${t.label}</title></rect>`;
+		});
+	}
 	render() {
-		let e = this._width, t = yt(this.points, this.range, e, Q), n = vt(this.points, this.range, Q), r = this._drag, i = this._labels();
+		let e = this._width, t = this.lane ? jt : Z;
+		if (this.lane) return this._renderLane(e, t);
+		let n = St(this.points, this.range, e, Z), r = xt(this.points, this.range, Z), i = this._drag, a = this._labels();
 		return O`<svg
-      viewBox="0 0 ${e} ${Q}"
+      viewBox="0 0 ${e} ${Z}"
       preserveAspectRatio="none"
       role="group"
       aria-label=${`${this.names?.[this.entityId] ?? this.entityId} history. Drag across it to annotate a span, or tap for a moment.`}
@@ -1884,52 +1917,82 @@ var Q = 72, Ot = 6.2, kt = 12, At = 16, jt = class extends R {
       @pointerup=${this._up}
       @pointercancel=${() => this._drag = null}
     >
+      ${this._general(t)}
       ${this.annotations.map((e) => {
 			let { x: t, w: n } = this._band(e.start, e.end);
-			return k`<rect class="band" data-annotation=${e.id} x=${t} y="0" width=${n} height=${Q}
-          fill=${X(e)} fill-opacity="0.22" stroke=${X(e)} stroke-opacity="0.6"
-          tabindex="0" role="button" aria-label=${`Edit ${e.label}, ${K(e.start, e.end)}`}
+			return k`<rect class="band" data-annotation=${e.id} x=${t} y="0" width=${n} height=${Z}
+          fill=${Y(e)} fill-opacity="0.22" stroke=${Y(e)} stroke-opacity="0.6"
+          tabindex="0" role="button" aria-label=${`Edit ${e.label}, ${G(e.start, e.end)}`}
           @click=${(t) => this._edit(e, t)}
-          @keydown=${(t) => Mt(t, () => this._edit(e, t))}
+          @keydown=${(t) => Ft(t, () => this._edit(e, t))}
           ><title>${e.label}</title></rect>`;
 		})}
-      ${i.changes.map(({ c: e, text: t, line: r, atEnd: i, x: a }) => {
+      ${a.changes.map(({ c: e, text: t, line: n, atEnd: i, x: a }) => {
 			let { x: o, w: s } = this._band(e.start_ms, e.end_ms), c = this._hitBox(e), l = e.suggestions[0], u = e.group, d = 1, f = 70;
-			if (e.kind === "on_off" && n && e.base !== void 0 && e.step !== void 0) {
-				let t = n(e.base), r = n(e.base + e.step);
-				d = Math.min(t, r), f = Math.max(4, Math.abs(t - r));
+			if (e.kind === "on_off" && r && e.base !== void 0 && e.step !== void 0) {
+				let t = r(e.base), n = r(e.base + e.step);
+				d = Math.min(t, n), f = Math.max(4, Math.abs(t - n));
 			}
-			let p = e.kind === "on_off", ee = u ? `group g${u.index}` : "", m = `What was this? ${K(e.start_ms, e.end_ms > e.start_ms ? e.end_ms : null)}${l ? `, ${t}` : ""}`;
+			let p = e.kind === "on_off", ee = u ? `group g${u.index}` : "", m = `What was this? ${G(e.start_ms, e.end_ms > e.start_ms ? e.end_ms : null)}${l ? `, ${t}` : ""}`;
 			return k`<g data-change=${e.start_ms} data-group=${u ? u.index : ""}
           tabindex="0" role="button" aria-label=${m}
           @click=${(t) => this._annotateChange(e, t)}
-          @keydown=${(t) => Mt(t, () => this._annotateChange(e, t))}>
+          @keydown=${(t) => Ft(t, () => this._annotateChange(e, t))}>
           <rect class="change ${p ? "" : "outline"} ${ee}" x=${o} y=${d} width=${Math.max(6, s)} height=${f}></rect>
           <rect class="hit" x=${c.x} y=${p ? d : 0} width=${c.w} height=${p ? f : 16}>
             <title>What was this? ${l ? `Looks like ${l.label}` : ""}</title>
           </rect>
-          ${r < 0 ? j : k`<text class="change-label" x=${a}
-            text-anchor=${i ? "end" : "start"} y=${11 + kt * r}>${t}</text>`}
+          ${n < 0 ? j : k`<text class="change-label" x=${a}
+            text-anchor=${i ? "end" : "start"} y=${11 + Mt * n}>${t}</text>`}
         </g>`;
 		})}
-      ${i.bands.map(({ a: e, line: t, atEnd: n, x: r }) => t < 0 ? j : k`<text class="band-label" x=${r} text-anchor=${n ? "end" : "start"}
-              y=${11 + kt * t}>${e.label}</text>`)}
+      ${a.bands.map(({ a: e, line: t, atEnd: n, x: r }) => t < 0 ? j : k`<text class="band-label" x=${r} text-anchor=${n ? "end" : "start"}
+              y=${11 + Mt * t}>${e.label}</text>`)}
       ${this.highlight ? (() => {
 			let { x: e, w: t } = this._band(this.highlight.start, this.highlight.end);
-			return k`<rect class="selection" x=${e} y="0" width=${t} height=${Q}></rect>`;
+			return k`<rect class="selection" x=${e} y="0" width=${t} height=${Z}></rect>`;
 		})() : j}
-      ${t ? k`<path class="line" d=${t}></path>` : k`<text class="empty" x="8" y=${Q / 2}>No numeric history in this period</text>`}
-      ${r ? k`<rect class="selection" x=${Math.min(r.x0, r.x1)} y="0"
-            width=${Math.max(1, Math.abs(r.x1 - r.x0))} height=${Q}></rect>` : j}
+      ${n ? k`<path class="line" d=${n}></path>` : k`<text class="empty" x="8" y=${Z / 2}>No numeric history in this period</text>`}
+      ${i ? k`<rect class="selection" x=${Math.min(i.x0, i.x1)} y="0"
+            width=${Math.max(1, Math.abs(i.x1 - i.x0))} height=${Z}></rect>` : j}
+    </svg>`;
+	}
+	_renderLane(e, t) {
+		let n = this._drag;
+		return O`<svg
+      viewBox="0 0 ${e} ${t}"
+      preserveAspectRatio="none"
+      role="img"
+      aria-label="General annotations, on no entity. Drag to add one for a span; tap for a moment."
+      @pointerdown=${this._down}
+      @pointermove=${this._move}
+      @pointerup=${this._up}
+      @pointercancel=${() => this._drag = null}
+    >
+      ${this.annotations.map((e) => {
+			let { x: n, w: r } = this._band(e.start, e.end);
+			return k`<g>
+          <rect class="band" data-annotation=${e.id} x=${n} y="4" width=${r} height=${t - 8} rx="3"
+            fill=${Y(e)} fill-opacity="0.35" stroke=${Y(e)} stroke-opacity="0.8"
+            @click=${(t) => this._edit(e, t)}><title>${e.label}</title></rect>
+          ${e.end === null ? k`<text class="band-label" x=${n + 6} y=${t / 2 + 4}>${e.label}</text>` : r > e.label.length * Q + 6 ? k`<text class="band-label" x=${n + 4} y=${t / 2 + 4}>${e.label}</text>` : j}
+        </g>`;
+		})}
+      ${this.highlight ? (() => {
+			let { x: e, w: n } = this._band(this.highlight.start, this.highlight.end);
+			return k`<rect class="selection" x=${e} y="0" width=${n} height=${t}></rect>`;
+		})() : j}
+      ${n ? k`<rect class="selection" x=${Math.min(n.x0, n.x1)} y="0"
+            width=${Math.max(1, Math.abs(n.x1 - n.x0))} height=${t}></rect>` : j}
     </svg>`;
 	}
 };
-function Mt(e, t) {
+function Ft(e, t) {
 	(e.key === "Enter" || e.key === " ") && (e.preventDefault(), t());
 }
-customElements.get("annotation-chart") || customElements.define("annotation-chart", jt);
+customElements.get("annotation-chart") || customElements.define("annotation-chart", Pt);
 // src/components/annotation-editor.ts
-var Nt = class extends R {
+var It = class extends R {
 	static {
 		this.properties = {
 			hass: { attribute: !1 },
@@ -1952,7 +2015,7 @@ var Nt = class extends R {
 		super(), this._guessFor = "", this._amount = null, this._parts = void 0, this._loadedFor = null, this.labels = [], this.candidates = [], this._label = "", this._tags = "", this._note = "", this._start = 0, this._end = null, this._entities = [], this._busy = !1, this._error = "", this._snapped = "", this._guesses = [];
 	}
 	static {
-		this.styles = [Z, o`
+		this.styles = [X, o`
       :host {
         display: block;
         padding: 12px 16px;
@@ -2005,6 +2068,9 @@ var Nt = class extends R {
         padding: 0 8px 0 0;
         float: left;
       }
+      input.attach {
+        width: 12em;
+      }
       label.check {
         display: inline-flex;
         gap: 4px;
@@ -2034,8 +2100,8 @@ var Nt = class extends R {
 		let t = this.draft;
 		if (t.suggestions?.length && this._start === t.start && this._end === t.end && [...this._entities].sort().join() === [...t.entity_ids].sort().join()) this._guesses = t.suggestions;
 		else try {
-			let t = this._entities.length > 1 && this._end !== null ? await qe(this.hass, this._entities, this._start, this._end) : [];
-			t.length || (t = await Ue(this.hass, this._entities[0], this._start, this._end, this._amount)), e === this._guessFor && (this._guesses = t);
+			let t = this._entities.length > 1 && this._end !== null ? await Je(this.hass, this._entities, this._start, this._end) : [];
+			t.length || (t = await We(this.hass, this._entities[0], this._start, this._end, this._amount)), e === this._guessFor && (this._guesses = t);
 		} catch {
 			this._guesses = [];
 		}
@@ -2059,7 +2125,7 @@ var Nt = class extends R {
 						end: this._end,
 						label: this._label,
 						note: this._note,
-						tags: tt(this._tags),
+						tags: rt(this._tags),
 						entity_ids: this._entities,
 						amount: this._amount,
 						parts: this._start === this.draft?.start && this._end === this.draft?.end ? this._parts : void 0
@@ -2097,10 +2163,14 @@ var Nt = class extends R {
 			}
 			this._start = r.start_ms, this._end = r.end_ms > r.start_ms ? r.end_ms : null;
 			let i = r.amount ?? r.change;
-			r.amount !== void 0 && (this._amount = r.amount), this._snapped = r.kind === "on_off" && r.step !== void 0 ? `Snapped to one appliance's on and off: ${it(r.step, W(this.hass, e))} for ${Math.round((r.end_ms - r.start_ms) / 6e4)} min.` : i === void 0 ? `Snapped to the ${r.kind}.` : `Snapped to the ${r.kind}: ${Qe(i, W(this.hass, e))}.`;
+			r.amount !== void 0 && (this._amount = r.amount), this._snapped = r.kind === "on_off" && r.step !== void 0 ? `Snapped to one appliance's on and off: ${ot(r.step, W(this.hass, e))} for ${Math.round((r.end_ms - r.start_ms) / 6e4)} min.` : i === void 0 ? `Snapped to the ${r.kind}.` : `Snapped to the ${r.kind}: ${$e(i, W(this.hass, e))}.`;
 		} catch (e) {
 			this._snapped = e?.message ?? String(e);
 		}
+	}
+	attach(e) {
+		let t = e.trim();
+		t && this.hass?.states[t] && !this._entities.includes(t) && (this._entities = [...this._entities, t]);
 	}
 	_partText(e) {
 		let t = this._parts?.[e];
@@ -2108,9 +2178,9 @@ var Nt = class extends R {
 		let n = W(this.hass, e);
 		if (/^k?W$/.test(n) && t.end_ms > t.start_ms) {
 			let e = (t.end_ms - t.start_ms) / 36e5;
-			return ` · ${it(t.amount / e, n)}`;
+			return ` · ${ot(t.amount / e, n)}`;
 		}
-		return ` · ${Qe(t.amount, n)}`;
+		return ` · ${$e(t.amount, n)}`;
 	}
 	render() {
 		let e = this.hass;
@@ -2125,8 +2195,9 @@ var Nt = class extends R {
 		}}
     >
       <div class="muted">
-        ${t ? "Edit annotation" : "New annotation"} ·
-        ${K(this._start, this._end, e.locale?.language)}
+        ${t ? "Edit" : "New"}
+        ${this._entities.length ? "annotation" : "general annotation"} ·
+        ${G(this._start, this._end, e.locale?.language)}
       </div>
       <div class="grid">
         <label class="wide"
@@ -2150,7 +2221,7 @@ var Nt = class extends R {
                     ${e.source === "typical" ? "maybe " : ""}${e.label}
                     <span class="pct">${Math.round(e.confidence * 100)}%</span>
                   </button>`)}
-              ${at(this._guesses).map((e) => O`<span class="muted why">${e}</span>`)}
+              ${st(this._guesses).map((e) => O`<span class="muted why">${e}</span>`)}
             </div>` : j}
         ${this.labels.length ? O`<div class="chips wide">
               <span class="muted">Label as:</span>
@@ -2166,9 +2237,9 @@ var Nt = class extends R {
           >Start
           <input
             type="datetime-local"
-            .value=${nt(this._start)}
+            .value=${it(this._start)}
             @change=${(e) => {
-			let t = rt(e.target.value);
+			let t = at(e.target.value);
 			t !== null && (this._start = t);
 		}}
           />
@@ -2177,8 +2248,8 @@ var Nt = class extends R {
           >End (empty for a moment)
           <input
             type="datetime-local"
-            .value=${this._end === null ? "" : nt(this._end)}
-            @change=${(e) => this._end = rt(e.target.value)}
+            .value=${this._end === null ? "" : it(this._end)}
+            @change=${(e) => this._end = at(e.target.value)}
           />
         </label>
         <label
@@ -2196,7 +2267,6 @@ var Nt = class extends R {
                 <input
                   type="checkbox"
                   .checked=${this._entities.includes(t)}
-                  ?disabled=${this._entities.length === 1 && this._entities[0] === t}
                   @change=${(e) => {
 			let n = e.target.checked;
 			this._entities = n ? [...this._entities, t] : this._entities.filter((e) => e !== t);
@@ -2204,6 +2274,22 @@ var Nt = class extends R {
                 />
                 ${U(e, t)}${this._partText(t)}
               </label>`)}
+          <input
+            class="attach"
+            list="annotation-editor-entities"
+            placeholder="+ entity"
+            aria-label="Attach an entity"
+            @change=${(e) => {
+			let t = e.target;
+			this.attach(t.value), t.value = "";
+		}}
+          />
+          <datalist id="annotation-editor-entities">
+            ${Object.keys(e.states).filter((e) => !this._entities.includes(e)).sort().map((t) => O`<option value=${t}>${U(e, t)}</option>`)}
+          </datalist>
+          ${this._entities.length ? j : O`<span class="muted general-hint"
+                >General: on no entity, shown across every chart.</span
+              >`}
         </fieldset>
         <label class="wide"
           >Note
@@ -2220,13 +2306,13 @@ var Nt = class extends R {
         <button class="primary" type="submit" ?disabled=${this._busy}>
           Save
         </button>
-        <button
-          type="button"
-          @click=${() => this.snap()}
-          ?disabled=${this._busy}
-        >
-          Snap to change
-        </button>
+        ${this._entities.length ? O`<button
+              type="button"
+              @click=${() => this.snap()}
+              ?disabled=${this._busy}
+            >
+              Snap to change
+            </button>` : j}
         <button
           type="button"
           class="quiet"
@@ -2247,9 +2333,9 @@ var Nt = class extends R {
     </form>`;
 	}
 };
-customElements.get("annotation-editor") || customElements.define("annotation-editor", Nt);
+customElements.get("annotation-editor") || customElements.define("annotation-editor", It);
 // src/components/annotations-timeline.ts
-var Pt = class extends R {
+var Lt = class extends R {
 	static {
 		this.properties = {
 			hass: { attribute: !1 },
@@ -2271,10 +2357,10 @@ var Pt = class extends R {
 		};
 	}
 	constructor() {
-		super(), this._loadedKey = "", this._order = [], this._subscribed = !1, this._laneWidth = 1e3, this._openedEditor = !1, this.entities = null, this.hours = 24, this.range = J(24 * q, Date.now()), this._annotations = [], this._history = {}, this._added = [], this._removed = [], this._draft = null, this._labels = [], this._adding = !1, this._loading = !1, this._changes = {}, this._showChanges = !0, this._editorAt = null, this._addError = "";
+		super(), this._loadedKey = "", this._order = [], this._subscribed = !1, this._laneWidth = 1e3, this._openedEditor = !1, this.entities = null, this.hours = 24, this.range = q(24 * K, Date.now()), this._annotations = [], this._history = {}, this._added = [], this._removed = [], this._draft = null, this._labels = [], this._adding = !1, this._loading = !1, this._changes = {}, this._showChanges = !0, this._editorAt = null, this._addError = "";
 	}
 	static {
-		this.styles = [Z, o`
+		this.styles = [X, o`
       :host {
         display: block;
         container-type: inline-size;
@@ -2347,6 +2433,13 @@ var Pt = class extends R {
       .row header .name {
         flex: 1;
       }
+      .general-row header .name {
+        flex: none;
+        font-weight: 500;
+      }
+      .general-row header .hint {
+        flex: 1;
+      }
       .add {
         display: flex;
         flex-wrap: wrap;
@@ -2384,14 +2477,14 @@ var Pt = class extends R {
 	}
 	_loadRows() {
 		try {
-			let e = JSON.parse(window.localStorage.getItem(Lt) ?? "null");
+			let e = JSON.parse(window.localStorage.getItem(Bt) ?? "null");
 			if (!e) return;
 			this._added = e.added ?? [], this._removed = e.removed ?? [], this._order = e.order ?? [];
 		} catch {}
 	}
 	_saveRows() {
 		if (!this.entities) try {
-			window.localStorage.setItem(Lt, JSON.stringify({
+			window.localStorage.setItem(Bt, JSON.stringify({
 				added: this._added,
 				removed: this._removed,
 				order: this._order.slice(-50)
@@ -2403,7 +2496,7 @@ var Pt = class extends R {
 	}
 	willUpdate(e) {
 		let t = e.has("range") && e.get("range") !== void 0;
-		e.has("hours") && !t && this.hours && (this.range = J(this.hours * q, Date.now()));
+		e.has("hours") && !t && this.hours && (this.range = q(this.hours * K, Date.now()));
 	}
 	updated() {
 		if (this._openedEditor && this._draft && (this._openedEditor = !1, this._focusEditor()), !this.hass) return;
@@ -2428,7 +2521,7 @@ var Pt = class extends R {
 	}
 	rows() {
 		if (this.entities) return this.entities;
-		let e = ht(mt(this._annotations), this._added, this._removed), t = e.filter((e) => !this._order.includes(e));
+		let e = vt(_t(this._annotations), this._added, this._removed), t = e.filter((e) => !this._order.includes(e));
 		return t.length && (this._order = [...this._order, ...t], this._saveRows()), e.sort((e, t) => this._order.indexOf(e) - this._order.indexOf(t));
 	}
 	async reload() {
@@ -2440,6 +2533,7 @@ var Pt = class extends R {
 				start_ms: Math.floor(t),
 				end_ms: Math.ceil(n),
 				entity_ids: this.entities ?? void 0,
+				include_general: this.entities ? !0 : void 0,
 				limit: 2e3
 			}), Me(e).catch(() => ({
 				labels: [],
@@ -2447,7 +2541,7 @@ var Pt = class extends R {
 			}))]);
 			this._annotations = r, this._labels = i.labels;
 			let a = this.rows();
-			this._history = await Ve(e, a, t, n).catch(() => ({}));
+			this._history = await He(e, a, t, n).catch(() => ({}));
 		} finally {
 			this._loading = !1;
 		}
@@ -2459,8 +2553,8 @@ var Pt = class extends R {
 			this._changes = {};
 			return;
 		}
-		let r = this.rows(), i = Math.min(n, Date.now()), [a, o] = await Promise.all([Promise.all(r.map((n) => We(e, n, t, i).catch(() => []))), Ke(e, r, t, i).catch(() => [])]);
-		this._changes = Rt(Object.fromEntries(r.map((e, t) => [e, a[t]])), o);
+		let r = this.rows(), i = Math.min(n, Date.now()), [a, o] = await Promise.all([Promise.all(r.map((n) => Ge(e, n, t, i).catch(() => []))), qe(e, r, t, i).catch(() => [])]);
+		this._changes = Vt(Object.fromEntries(r.map((e, t) => [e, a[t]])), o);
 	}
 	_labelsFor(e) {
 		if (!e) return this._labels;
@@ -2471,11 +2565,22 @@ var Pt = class extends R {
 		this.range = e;
 	}
 	_period(e) {
-		this.range = J(e, Date.now());
+		this.range = q(e, Date.now());
 	}
 	_onAnnotate(e) {
 		this._editorAt = e.detail.entityId, this._openedEditor = !0;
 		let { entityId: t, start: n, end: r, amount: i, group: a, suggestions: o } = e.detail;
+		if (!t) {
+			this._draft = {
+				start: n,
+				end: r,
+				label: "",
+				note: "",
+				tags: [],
+				entity_ids: []
+			};
+			return;
+		}
 		if (a) {
 			let e = a.parts[0];
 			this._draft = {
@@ -2495,7 +2600,7 @@ var Pt = class extends R {
 			};
 			return;
 		}
-		let s = this.hass, c = this._history[t] ?? [], l = i ?? (s && r !== null && Xe(s, t) ? et(c, n, r) : null);
+		let s = this.hass, c = this._history[t] ?? [], l = i ?? (s && r !== null && Ze(s, t) ? nt(c, n, r) : null);
 		this._draft = {
 			start: n,
 			end: r,
@@ -2515,6 +2620,16 @@ var Pt = class extends R {
 			tags: [],
 			entity_ids: [e],
 			amount: null
+		};
+	}
+	addGeneral() {
+		this._editorAt = null, this._openedEditor = !0, this._draft = {
+			start: Math.round(Date.now() / 6e4) * 6e4,
+			end: null,
+			label: "",
+			note: "",
+			tags: [],
+			entity_ids: []
 		};
 	}
 	_onEdit(e) {
@@ -2540,7 +2655,7 @@ var Pt = class extends R {
 	_addEntity(e) {
 		let t = e.trim();
 		if (!t || !this.hass) return;
-		let n = Ft(this.hass, t);
+		let n = Rt(this.hass, t);
 		n ? (this._addError = "", this._removed = this._removed.filter((e) => e !== n), this._added.includes(n) || (this._added = [...this._added, n]), this._adding = !1, this._saveRows()) : this._addError = `No sensor called “${t}”. Pick one from the list.`;
 	}
 	_removeEntity(e) {
@@ -2572,14 +2687,14 @@ var Pt = class extends R {
 			return k`<text class="axis" x=${o} y="39" text-anchor=${r === 0 ? "start" : r === a ? "end" : "middle"}>${s}</text>`;
 		})}
       ${i.map(({ a: n, track: r }) => {
-			let i = Math.max(0, Y(n.start, t, e)), a = Math.min(e, Y(n.end ?? n.start, t, e)), o = Math.max(3, a - i), s = 2 + r * 10;
+			let i = Math.max(0, J(n.start, t, e)), a = Math.min(e, J(n.end ?? n.start, t, e)), o = Math.max(3, a - i), s = 2 + r * 10;
 			return k`<g tabindex="0" role="button"
-          aria-label=${`Edit ${n.label}, ${K(n.start, n.end, this.hass?.locale?.language)}`}
+          aria-label=${`Edit ${n.label}, ${G(n.start, n.end, this.hass?.locale?.language)}`}
           @click=${() => this.edit(n)}
           @keydown=${(e) => {
 				(e.key === "Enter" || e.key === " ") && (e.preventDefault(), this.edit(n));
 			}}>
-          <rect x=${i} y=${s} width=${o} height="9" rx="2" fill=${X(n)} fill-opacity="0.8"><title>${n.label}</title></rect>
+          <rect x=${i} y=${s} width=${o} height="9" rx="2" fill=${Y(n)} fill-opacity="0.8"><title>${n.label}</title></rect>
           ${o > n.label.length * 6.2 + 6 ? k`<text x=${i + 3} y=${s + 8}>${n.label}</text>` : j}
         </g>`;
 		})}
@@ -2604,7 +2719,7 @@ var Pt = class extends R {
 	render() {
 		let e = this.hass;
 		if (!e) return j;
-		let t = this.range, n = this.rows(), r = t.to - t.from, i = `${new Date(t.from).toLocaleString(e.locale?.language, {
+		let t = this.range, n = this.rows(), r = this._annotations.filter(gt), i = t.to - t.from, a = `${new Date(t.from).toLocaleString(e.locale?.language, {
 			dateStyle: "medium",
 			timeStyle: "short"
 		})} – ${new Date(t.to).toLocaleString(e.locale?.language, {
@@ -2612,64 +2727,86 @@ var Pt = class extends R {
 			timeStyle: "short"
 		})}`;
 		return O`<nav aria-label="Period">
-        ${st.map((e) => O`<button
-              aria-pressed=${Math.abs(r - e.ms) < 6e4 ? "true" : "false"}
+        ${lt.map((e) => O`<button
+              aria-pressed=${Math.abs(i - e.ms) < 6e4 ? "true" : "false"}
               @click=${() => this._period(e.ms)}
             >
               ${e.label}
             </button>`)}
-        <span class="range">${i}</span>
+        <span class="range">${a}</span>
         <span class="steps">
           <button
             aria-label="Earlier"
-            @click=${() => this.range = dt(t, -.5)}
+            @click=${() => this.range = pt(t, -.5)}
           >
             ‹
           </button>
           <button
             aria-label="Zoom out"
-            @click=${() => this.range = ut(t, 2)}
+            @click=${() => this.range = ft(t, 2)}
           >
             −
           </button>
           <button
             aria-label="Zoom in"
-            @click=${() => this.range = ut(t, .5)}
+            @click=${() => this.range = ft(t, .5)}
           >
             +
           </button>
           <button
             aria-label="Later"
-            @click=${() => this.range = dt(t, .5)}
+            @click=${() => this.range = pt(t, .5)}
           >
             ›
           </button>
         </span>
       </nav>
       ${this._renderLane()}
+      ${this.entities ? j : O`<div class="row general-row">
+            <header>
+              <span class="name">General</span>
+              <span class="muted hint">not on an entity</span>
+              <button class="add-general" @click=${() => this.addGeneral()}>
+                + Add annotation
+              </button>
+            </header>
+            <annotation-chart
+              lane
+              entity-id=""
+              .range=${t}
+              .annotations=${r}
+              .highlight=${this._draft && !this._draft.entity_ids.length ? {
+			start: this._draft.start,
+			end: this._draft.end
+		} : null}
+              @annotate=${this._onAnnotate}
+              @edit-annotation=${this._onEdit}
+            ></annotation-chart>
+          </div>`}
       <div class="rows">
         ${this._renderEditor(n)}
-        ${n.length ? n.map((r, i) => O`<div class="row" style="order: ${2 * i}">
+        ${n.length ? n.map((i, a) => O`<div class="row" style="order: ${2 * a}">
                   <header>
-                    <span class="name">${U(e, r)}</span>
+                    <span class="name">${U(e, i)}</span>
                     ${this.entities ? j : O`<button
                           class="quiet"
-                          aria-label="Remove ${U(e, r)} from the graph"
-                          @click=${() => this._removeEntity(r)}
+                          aria-label="Remove ${U(e, i)} from the graph"
+                          @click=${() => this._removeEntity(i)}
                         >
                           ✕
                         </button>`}
                   </header>
                   <annotation-chart
-                    entity-id=${r}
+                    entity-id=${i}
                     .range=${t}
-                    .points=${this._history[r] ?? []}
-                    .annotations=${this._annotations.filter((e) => e.entity_ids.includes(r))}
-                    .highlight=${this._draft && this._draft.entity_ids.includes(r) ? {
+                    .points=${this._history[i] ?? []}
+                    .annotations=${this._annotations.filter((e) => e.entity_ids.includes(i))}
+                    .general=${r}
+                    .highlight=${this._draft && this._draft.entity_ids.includes(i) ? {
 			start: this._draft.start,
 			end: this._draft.end
 		} : null}
-                    .changes=${this._showChanges ? this._changes[r] ?? [] : []}
+                    .changes=${this._showChanges ? this._changes[i] ?? [] : []}
                     .names=${Object.fromEntries(n.map((t) => [t, U(e, t)]))}
                     @annotate=${this._onAnnotate}
                     @edit-annotation=${this._onEdit}
@@ -2692,7 +2829,7 @@ var Pt = class extends R {
                         >${this._addError}</span
                       >` : j}
                   <datalist id="annotations-entities">
-                    ${Ze(e).map((t) => O`<option value=${t}>
+                    ${Qe(e).map((t) => O`<option value=${t}>
                           ${U(e, t)}
                         </option>`)}
                   </datalist>` : O`<button @click=${() => this._adding = !0}>
@@ -2713,20 +2850,21 @@ var Pt = class extends R {
             </label>
             <span class="muted"
               >Drag across a chart to annotate a span; tap for a moment; tap a
-              dashed change to say what it was.</span
+              dashed change to say what it was. Use the General lane for things
+              on no entity, like a holiday.</span
             >
           </div>`}`;
 	}
 };
-function Ft(e, t) {
+function Rt(e, t) {
 	if (e.states[t]) return t;
-	let n = t.toLowerCase(), r = Ze(e), i = r.filter((t) => U(e, t).toLowerCase() === n);
+	let n = t.toLowerCase(), r = Qe(e), i = r.filter((t) => U(e, t).toLowerCase() === n);
 	if (i.length === 1) return i[0];
 	let a = r.filter((t) => t.toLowerCase().includes(n) || U(e, t).toLowerCase().includes(n));
 	return a.length === 1 ? a[0] : null;
 }
-var It = 6, Lt = "annotations.timeline.rows";
-function Rt(e, t) {
+var zt = 6, Bt = "annotations.timeline.rows";
+function Vt(e, t) {
 	let n = {};
 	for (let [t, r] of Object.entries(e)) n[t] = [...r];
 	return t.forEach((e, t) => {
@@ -2741,7 +2879,7 @@ function Rt(e, t) {
 				amount: r.amount ?? void 0,
 				suggestions: e.suggestions,
 				group: {
-					index: t % It,
+					index: t % zt,
 					parts: e.parts,
 					start_ms: e.start_ms,
 					end_ms: e.end_ms
@@ -2750,9 +2888,9 @@ function Rt(e, t) {
 		}
 	}), n;
 }
-customElements.get("annotations-timeline") || customElements.define("annotations-timeline", Pt);
+customElements.get("annotations-timeline") || customElements.define("annotations-timeline", Lt);
 // src/panel.ts
-var zt = class extends R {
+var Ht = class extends R {
 	static {
 		this.properties = {
 			hass: { attribute: !1 },
@@ -2762,7 +2900,7 @@ var zt = class extends R {
 		};
 	}
 	constructor() {
-		super(), this.narrow = !1, this._tab = "timeline", this._pending = 0;
+		super(), this._synced = !1, this.narrow = !1, this._tab = "timeline", this._pending = 0;
 	}
 	static {
 		this.styles = o`
@@ -2828,7 +2966,10 @@ var zt = class extends R {
   `;
 	}
 	willUpdate() {
-		this.style.colorScheme = ot(this.hass);
+		this.style.colorScheme = ct(this.hass);
+	}
+	updated() {
+		this.hass && !this._synced && (this._synced = !0, Be(this.hass).catch(() => void 0));
 	}
 	_tabButton(e, t, n = 0) {
 		return O`<button
@@ -2843,7 +2984,7 @@ var zt = class extends R {
 		this._tab = "timeline", await this.updateComplete;
 		let t = this.renderRoot.querySelector("annotations-timeline");
 		if (!t) return;
-		let n = e.end ?? e.start, r = Math.max(2 * q, (n - e.start) * 2);
+		let n = e.end ?? e.start, r = Math.max(2 * K, (n - e.start) * 2);
 		t.setRange({
 			from: e.start - r,
 			to: n + r
@@ -2892,9 +3033,9 @@ var zt = class extends R {
       </main>`;
 	}
 };
-customElements.get("annotations-panel") || customElements.define("annotations-panel", zt);
+customElements.get("annotations-panel") || customElements.define("annotations-panel", Ht);
 // src/card.ts
-var Bt = class extends R {
+var Ut = class extends R {
 	static {
 		this.properties = {
 			hass: { attribute: !1 },
@@ -2924,7 +3065,7 @@ var Bt = class extends R {
 		return 2 + (this._config?.entities?.length ?? 2) * 2;
 	}
 	willUpdate() {
-		this.style.colorScheme = ot(this.hass);
+		this.style.colorScheme = ct(this.hass);
 	}
 	render() {
 		return O`<ha-card>
@@ -2937,7 +3078,7 @@ var Bt = class extends R {
     </ha-card>`;
 	}
 };
-customElements.get("annotations-card") || customElements.define("annotations-card", Bt);
+customElements.get("annotations-card") || customElements.define("annotations-card", Ut);
 var $ = window;
 $.customCards = $.customCards ?? [], $.customCards.some((e) => e.type === "annotations-card") || $.customCards.push({
 	type: "annotations-card",

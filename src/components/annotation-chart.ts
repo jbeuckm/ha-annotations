@@ -12,6 +12,7 @@ import { formatSpan } from "../lib/format";
 import type { Annotation, HistoryPoint, UnlabeledChange } from "../lib/types";
 
 const HEIGHT = 72;
+const LANE_HEIGHT = 36;
 /** Change labels: about this wide per character, this far apart per line. */
 const CHAR = 6.2;
 const LINE = 12;
@@ -28,6 +29,8 @@ export class AnnotationChart extends LitElement {
     range: { attribute: false },
     points: { attribute: false },
     annotations: { attribute: false },
+    general: { attribute: false },
+    lane: { type: Boolean, reflect: true },
     highlight: { attribute: false },
     changes: { attribute: false },
     names: { attribute: false },
@@ -39,6 +42,10 @@ export class AnnotationChart extends LitElement {
   declare range: Range;
   declare points: HistoryPoint[];
   declare annotations: Annotation[];
+  /** General annotations (on no entity), drawn faintly across the chart. */
+  declare general: Annotation[];
+  /** The General lane: no history, a short strip of labelled bands. */
+  declare lane: boolean;
   declare highlight: { start: number; end: number | null } | null;
   /** Changes with no annotation yet, drawn dashed; tap one to annotate it. */
   declare changes: UnlabeledChange[];
@@ -55,6 +62,8 @@ export class AnnotationChart extends LitElement {
     this.range = { from: 0, to: 1 };
     this.points = [];
     this.annotations = [];
+    this.general = [];
+    this.lane = false;
     this.highlight = null;
     this.changes = [];
     this._drag = null;
@@ -94,6 +103,17 @@ export class AnnotationChart extends LitElement {
     }
     g[data-change]:focus-visible {
       outline: none;
+    }
+    :host([lane]) svg {
+      height: ${LANE_HEIGHT}px;
+    }
+    .band-label {
+      font-size: 11px;
+      fill: var(--primary-text-color, #333);
+      pointer-events: none;
+    }
+    .general {
+      pointer-events: none;
     }
     .change {
       cursor: pointer;
@@ -338,8 +358,26 @@ export class AnnotationChart extends LitElement {
     });
   }
 
+  /** General annotations behind everything: a faint full-height band for a
+   * span, a thin line for a moment. They don't catch taps or drags. */
+  private _general(height: number) {
+    return this.general.map((a) => {
+      const color = colorFor(a);
+      if (a.end === null) {
+        const x = xOf(a.start, this.range, this._width);
+        return svg`<line class="general" data-general=${a.id} x1=${x} x2=${x} y1="0" y2=${height}
+          stroke=${color} stroke-opacity="0.55" stroke-width="1" stroke-dasharray="3 2"><title>${a.label}</title></line>`;
+      }
+      const { x, w } = this._band(a.start, a.end);
+      return svg`<rect class="general" data-general=${a.id} x=${x} y="0" width=${w} height=${height}
+        fill=${color} fill-opacity="0.08"><title>${a.label}</title></rect>`;
+    });
+  }
+
   render() {
     const width = this._width;
+    const height = this.lane ? LANE_HEIGHT : HEIGHT;
+    if (this.lane) return this._renderLane(width, height);
     const path = linePath(this.points, this.range, width, HEIGHT);
     const scale = valueScale(this.points, this.range, HEIGHT);
     const drag = this._drag;
@@ -354,6 +392,7 @@ export class AnnotationChart extends LitElement {
       @pointerup=${this._up}
       @pointercancel=${() => (this._drag = null)}
     >
+      ${this._general(height)}
       ${this.annotations.map((a) => {
         const { x, w } = this._band(a.start, a.end);
         return svg`<rect class="band" data-annotation=${a.id} x=${x} y="0" width=${w} height=${HEIGHT}
@@ -428,6 +467,51 @@ export class AnnotationChart extends LitElement {
       ${drag
         ? svg`<rect class="selection" x=${Math.min(drag.x0, drag.x1)} y="0"
             width=${Math.max(1, Math.abs(drag.x1 - drag.x0))} height=${HEIGHT}></rect>`
+        : nothing}
+    </svg>`;
+  }
+
+  /** The General lane: general annotations as labelled bands (a moment is a
+   * narrow one). Drag across it for a span, tap for a moment. */
+  private _renderLane(width: number, height: number) {
+    const drag = this._drag;
+    return html`<svg
+      viewBox="0 0 ${width} ${height}"
+      preserveAspectRatio="none"
+      role="img"
+      aria-label="General annotations, on no entity. Drag to add one for a span; tap for a moment."
+      @pointerdown=${this._down}
+      @pointermove=${this._move}
+      @pointerup=${this._up}
+      @pointercancel=${() => (this._drag = null)}
+    >
+      ${this.annotations.map((a) => {
+        const { x, w } = this._band(a.start, a.end);
+        return svg`<g>
+          <rect class="band" data-annotation=${a.id} x=${x} y="4" width=${w} height=${height - 8} rx="3"
+            fill=${colorFor(a)} fill-opacity="0.35" stroke=${colorFor(a)} stroke-opacity="0.8"
+            @click=${(ev: Event) => this._edit(a, ev)}><title>${a.label}</title></rect>
+          ${
+            a.end === null
+              ? svg`<text class="band-label" x=${x + 6} y=${height / 2 + 4}>${a.label}</text>`
+              : w > a.label.length * CHAR + 6
+                ? svg`<text class="band-label" x=${x + 4} y=${height / 2 + 4}>${a.label}</text>`
+                : nothing
+          }
+        </g>`;
+      })}
+      ${this.highlight
+        ? (() => {
+            const { x, w } = this._band(
+              this.highlight.start,
+              this.highlight.end
+            );
+            return svg`<rect class="selection" x=${x} y="0" width=${w} height=${height}></rect>`;
+          })()
+        : nothing}
+      ${drag
+        ? svg`<rect class="selection" x=${Math.min(drag.x0, drag.x1)} y="0"
+            width=${Math.max(1, Math.abs(drag.x1 - drag.x0))} height=${height}></rect>`
         : nothing}
     </svg>`;
   }
