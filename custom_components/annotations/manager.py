@@ -341,6 +341,10 @@ async def async_annotate_change(
 
     start, end, around = parse_when(when, dt_util.now())
     spans = await async_propose(hass, entity_id, start, end, around)
+    # Candidates come ranked from history around the window; only label one
+    # that happened in it ("just now" is not a furnace tick an hour ago).
+    start_ms, end_ms = start.timestamp() * 1000, end.timestamp() * 1000
+    spans = [s for s in spans if s["start_ms"] <= end_ms and s["end_ms"] >= start_ms]
     if not spans:
         raise ServiceValidationError(
             f"No change on {entity_id} {when}. Nothing was saved."
