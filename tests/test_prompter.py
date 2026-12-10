@@ -271,3 +271,34 @@ class DescribeTogether:
         assert created["entity_ids"] == ["sensor.water", "sensor.gas"]
         assert created["parts"]["sensor.water"]["amount"] == 20
         assert created["parts"]["sensor.gas"]["amount"] == 14
+
+    async def it_names_meters_of_known_changes_that_did_not_change(
+        self, house, hass, store
+    ):
+        power = SimpleNamespace(
+            attributes={"device_class": "power", "unit_of_measurement": "W"}
+        )
+        hass.states.get = MagicMock(
+            side_effect=lambda e: {
+                "sensor.gas": GAS,
+                "sensor.water": WATER,
+                "sensor.power": power,
+            }.get(e)
+        )
+        start = _ms(NOW - timedelta(hours=26))
+        store.create(
+            {
+                "label": "dishwasher",
+                "start_ms": start,
+                "end_ms": start + 88 * MIN,
+                "entity_ids": ["sensor.water", "sensor.power"],
+                "parts": {
+                    "sensor.water": {"amount": 4.5, "start_ms": start},
+                    "sensor.power": {"amount": 1700, "start_ms": start + 3 * MIN},
+                },
+            }
+        )
+        [item] = await house.async_scan()
+        guesses = await house.async_suggest(item)
+        dishwasher = next(g for g in guesses if g["label"] == "dishwasher")
+        assert "power 1700 Wh" in dishwasher["why"]

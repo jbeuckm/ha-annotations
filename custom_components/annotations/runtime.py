@@ -341,7 +341,10 @@ class Prompter:
             partial(self.store.list, entity_ids=entity_ids, limit=1000)
         )
         forgotten = await run(self.store.forgotten)
-        states = self._states(entity_ids)
+        # Known changes can span meters that did not change this time.
+        states = self._states(
+            sorted({e for a in annotations for e in a["entity_ids"]} | set(entity_ids))
+        )
         zone = dt_util.get_default_time_zone()
         single = {}
         for part in item["parts"]:
