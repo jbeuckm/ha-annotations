@@ -86,3 +86,16 @@ class DescribeRankLabels:
         assert rank_labels(_ex(0, "?", 7, 12, 12), [], UTC) == []
         drawn = {**_ex(0, "window", 7, 30, None)}
         assert rank_labels(_ex(1, "?", 7, 30, 3), [drawn], UTC)[0]["label"] == "window"
+
+
+class DescribePhoneServices:
+    def it_lists_phones_and_what_is_already_chosen(self):
+        from custom_components.annotations.config_flow import phone_services
+
+        services = [
+            "notify",
+            "persistent_notification",
+            "send_message",
+            "mobile_app_pixel",
+        ]
+        assert phone_services(services, ["notify"]) == ["mobile_app_pixel", "notify"]

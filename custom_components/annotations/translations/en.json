@@ -133,7 +133,9 @@
         "data_description": {
           "detect": "Off: no prompts, not even in the panel.",
           "notify_targets": "mobile_app notify services. Leave empty for no notifications.",
-          "quick_labels": "Buttons with the entity's last three labels.",
+          "quick_labels": "Up to three answer buttons: the best guesses, then the entity's recent labels.",
+          "throttle_minutes": "Prompts found in between still show in the panel and the To-do list.",
+          "quiet_start": "No notifications between these times. Prompts found then still show in the panel and the To-do list, but are not sent later.",
           "announce_entity": "Leave empty to stay silent.",
           "min_steps": "A cumulative meter must change by this many of its smallest increments (a gas meter counting in 2 ft³ needs 6 ft³ at 3). Each entity can override it in the panel.",
           "min_power": "On power sensors, an appliance drawing less than this (a fridge, about 120 W) is still shown on the timeline but never prompts. Each entity can override it in the panel.",

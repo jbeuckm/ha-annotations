@@ -60,6 +60,13 @@ class AnnotationsConfigFlow(ConfigFlow, domain=DOMAIN):
         return AnnotationsOptionsFlow()
 
 
+def phone_services(services, chosen: list[str]) -> list[str]:
+    """The notify services that reach a phone (the companion app's
+    mobile_app_*), plus any already chosen. Others, such as notify.notify or
+    persistent_notification, can still be typed in."""
+    return sorted({s for s in services if s.startswith("mobile_app_")} | set(chosen))
+
+
 class AnnotationsOptionsFlow(OptionsFlow):
     """Prompts: on/off, where to ask, how often, and how big a change is."""
 
@@ -69,7 +76,10 @@ class AnnotationsOptionsFlow(OptionsFlow):
         if user_input is not None:
             return self.async_create_entry(data=user_input)
         current = dict(self.config_entry.options)
-        notify_services = sorted(self.hass.services.async_services().get("notify", {}))
+        notify_services = phone_services(
+            self.hass.services.async_services().get("notify", {}),
+            current.get(CONF_NOTIFY_TARGETS) or [],
+        )
 
         def suggested(key: str, default: Any = None) -> dict:
             return {"suggested_value": current.get(key, default)}
@@ -108,7 +118,11 @@ class AnnotationsOptionsFlow(OptionsFlow):
                     ),
                 ): selector.NumberSelector(
                     selector.NumberSelectorConfig(
-                        min=0, max=1440, step=5, unit_of_measurement="min"
+                        min=0,
+                        max=1440,
+                        step=5,
+                        unit_of_measurement="min",
+                        mode=selector.NumberSelectorMode.BOX,
                     )
                 ),
                 vol.Required(
