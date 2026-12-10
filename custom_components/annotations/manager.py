@@ -177,7 +177,9 @@ async def _async_fill_amount(
         )
     except (HomeAssistantError, LookupError, ValueError, TypeError, AttributeError):
         return annotation
-    if amount is None:
+    # Nothing used (a span with no change, e.g. "furnace serviced") is not a
+    # size to learn from.
+    if amount is None or amount == 0:
         return annotation
     await hass.async_add_executor_job(
         get_store(hass).set_amount, annotation["id"], amount

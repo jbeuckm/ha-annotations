@@ -81,6 +81,13 @@ export class AnnotationChart extends LitElement {
       stroke: var(--warning-color, #ff9800);
       stroke-dasharray: 4 3;
     }
+    .change.outline {
+      pointer-events: none;
+    }
+    .hit {
+      fill: transparent;
+      cursor: pointer;
+    }
     .change-label {
       fill: var(--secondary-text-color, #666);
       font-size: 11px;
@@ -224,9 +231,13 @@ export class AnnotationChart extends LitElement {
           top = Math.min(y0, y1);
           height = Math.max(4, Math.abs(y0 - y1));
         }
+        // A long rise or drop would cover the chart and block drags and taps
+        // there, so only its top strip, with the label, is tappable.
+        const slab = c.kind === "on_off";
         return svg`<g data-change=${c.start_ms} @click=${(ev: Event) =>
           this._annotateChange(c, ev)}>
-          <rect class="change" x=${x} y=${top} width=${Math.max(6, w)} height=${height}>
+          <rect class="change ${slab ? "" : "outline"}" x=${x} y=${top} width=${Math.max(6, w)} height=${height}></rect>
+          <rect class="hit" x=${x} y=${slab ? top : 0} width=${Math.max(6, w)} height=${slab ? height : 16}>
             <title>What was this? ${best ? `Looks like ${best.label}` : ""}</title>
           </rect>
           <text class="change-label" x=${x > this._width - 90 ? x + Math.max(6, w) - 3 : x + 3}

@@ -197,3 +197,10 @@ def it_shows_power_changes_by_their_draw():
     dryer = [example(i, "dryer", at(i + 1, 18), 50, 4200, "sensor.p") for i in range(2)]
     library = build_library(dryer, {"sensor.p": POWER}, UTC, set())
     assert library["known"][0]["typical"].startswith("5 kW, 50 min")
+
+
+def it_still_knows_a_shower_at_lunchtime():
+    change = {"start": at(9, 12, 30), "end": at(9, 12, 42), "amount": 13}
+    out = suggest(change, "sensor.gas", SHOWERS, GAS, UTC, set())
+    assert out[0]["label"] == "shower"
+    assert out[0]["confidence"] >= 0.5

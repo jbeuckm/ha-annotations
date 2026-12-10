@@ -136,7 +136,7 @@ export class AnnotationsPrompts extends LitElement {
     const best = item.suggestions[0];
     return html`<div class="item" data-id=${item.id}>
       <div class="what">${item.description}</div>
-      ${best && best.confidence >= 0.3
+      ${best && best.confidence >= 0.1
         ? html`<div class="guess muted">
             Looks like:
             ${item.suggestions

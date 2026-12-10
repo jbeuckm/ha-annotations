@@ -31,10 +31,11 @@ def _distance(a, b) -> float:
     if a[0] is not None and b[0] is not None:
         total += 2.0 * (a[0] - b[0]) ** 2
     total += (a[1] - b[1]) ** 2
-    # Time of day wraps; an hour apart costs about as much as 1.6x the length.
+    # Time of day wraps, and counts less than size and length: a shower at
+    # lunchtime is still a shower.
     minutes = abs(a[2] - b[2])
     minutes = min(minutes, _DAY_MINUTES - minutes)
-    total += 0.25 * (minutes / 60) ** 2 / 4
+    total += 0.05 * (minutes / 60) ** 2 / 4
     return math.sqrt(total)
 
 

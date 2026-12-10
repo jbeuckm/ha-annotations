@@ -263,6 +263,18 @@ export class AnnotationsTimeline extends LitElement {
     this._changes = Object.fromEntries(rows.map((id, i) => [id, found[i]]));
   }
 
+  /** Labels already used on this entity, or all labels if it has none. */
+  private _labelsFor(entityId?: string): string[] {
+    if (!entityId) return this._labels;
+    const own = new Set(
+      this._annotations
+        .filter((a) => a.entity_ids.includes(entityId))
+        .map((a) => a.label.toLowerCase())
+    );
+    const mine = this._labels.filter((l) => own.has(l.toLowerCase()));
+    return mine.length ? mine : this._labels;
+  }
+
   setRange(range: Range): void {
     this.range = range;
   }
@@ -446,7 +458,7 @@ export class AnnotationsTimeline extends LitElement {
         ?hidden=${!this._draft}
         .hass=${hass}
         .draft=${this._draft}
-        .labels=${this._labels}
+        .labels=${this._labelsFor(this._draft?.entity_ids[0])}
         @saved=${this._closeEditor}
         @deleted=${this._closeEditor}
         @cancel=${() => (this._draft = null)}

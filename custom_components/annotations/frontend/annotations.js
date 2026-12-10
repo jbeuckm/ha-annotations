@@ -1099,7 +1099,7 @@ var _t = class extends B {
 		let t = this._busy.has(e.id), n = e.suggestions[0];
 		return A`<div class="item" data-id=${e.id}>
       <div class="what">${e.description}</div>
-      ${n && n.confidence >= .3 ? A`<div class="guess muted">
+      ${n && n.confidence >= .1 ? A`<div class="guess muted">
             Looks like:
             ${e.suggestions.map((e) => `${e.source === "typical" ? "maybe " : ""}${e.label} (${Math.round(e.confidence * 100)}%)`).join(", ")}
             ${n.why ? A`<div class="why">${n.why}</div>` : N}
@@ -1534,6 +1534,13 @@ var Q = 72, xt = class extends B {
       stroke: var(--warning-color, #ff9800);
       stroke-dasharray: 4 3;
     }
+    .change.outline {
+      pointer-events: none;
+    }
+    .hit {
+      fill: transparent;
+      cursor: pointer;
+    }
     .change-label {
       fill: var(--secondary-text-color, #666);
       font-size: 11px;
@@ -1646,8 +1653,10 @@ var Q = 72, xt = class extends B {
 				let t = n(e.base), r = n(e.base + e.step);
 				o = Math.min(t, r), s = Math.max(4, Math.abs(t - r));
 			}
+			let c = e.kind === "on_off";
 			return j`<g data-change=${e.start_ms} @click=${(t) => this._annotateChange(e, t)}>
-          <rect class="change" x=${t} y=${o} width=${Math.max(6, r)} height=${s}>
+          <rect class="change ${c ? "" : "outline"}" x=${t} y=${o} width=${Math.max(6, r)} height=${s}></rect>
+          <rect class="hit" x=${t} y=${c ? o : 0} width=${Math.max(6, r)} height=${c ? s : 16}>
             <title>What was this? ${i ? `Looks like ${i.label}` : ""}</title>
           </rect>
           <text class="change-label" x=${t > this._width - 90 ? t + Math.max(6, r) - 3 : t + 3}
@@ -2096,6 +2105,11 @@ var Ct = class extends B {
 		let r = this.rows(), i = await Promise.all(r.map((r) => He(e, r, t, Math.min(n, Date.now())).catch(() => [])));
 		this._changes = Object.fromEntries(r.map((e, t) => [e, i[t]]));
 	}
+	_labelsFor(e) {
+		if (!e) return this._labels;
+		let t = new Set(this._annotations.filter((t) => t.entity_ids.includes(e)).map((e) => e.label.toLowerCase())), n = this._labels.filter((e) => t.has(e.toLowerCase()));
+		return n.length ? n : this._labels;
+	}
 	setRange(e) {
 		this.range = e;
 	}
@@ -2222,7 +2236,7 @@ var Ct = class extends B {
         ?hidden=${!this._draft}
         .hass=${e}
         .draft=${this._draft}
-        .labels=${this._labels}
+        .labels=${this._labelsFor(this._draft?.entity_ids[0])}
         @saved=${this._closeEditor}
         @deleted=${this._closeEditor}
         @cancel=${() => this._draft = null}
