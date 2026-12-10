@@ -389,6 +389,13 @@ From an end-to-end run in a test Home Assistant with demo sensors.
 | ![](docs/screenshots/43-configure-power-minimum.png) **Configure**: "Smallest appliance to ask about on power sensors", 300 W.           | ![](docs/screenshots/44-furnace-not-your-shower.png) Gas alone: "maybe furnace cycle", and your shower "… but water didn't change". |
 | ![](docs/screenshots/45-furnace-editor.png) The same furnace cycle tapped on the timeline.                                               |                                                                                                                                     |
 
+General annotations and Data Points:
+
+|                                                                                                                         |                                                                                                                          |
+| ----------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| ![](docs/screenshots/60-general-lane-holiday.png) The General lane: "on holiday" shows faintly across every chart.      | ![](docs/screenshots/61-editor-no-entities.png) Editing a general annotation: no entities ticked.                        |
+| ![](docs/screenshots/62-datapoints-sync-status.png) Settings: "In sync with Data Points", with Sync now and the export. | ![](docs/screenshots/63-datapoints-note-in-annotations.png) "Window cleaner came", recorded in Data Points, in the List. |
+
 Drag to annotate:
 
 ![Drag across a change, snap, label and save](docs/screenshots/05-drag-to-annotate.gif)

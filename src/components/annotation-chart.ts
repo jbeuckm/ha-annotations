@@ -393,7 +393,13 @@ export class AnnotationChart extends LitElement {
           <rect class="band" data-annotation=${a.id} x=${x} y="4" width=${w} height=${height - 8} rx="3"
             fill=${colorFor(a)} fill-opacity="0.35" stroke=${colorFor(a)} stroke-opacity="0.8"
             @click=${(ev: Event) => this._edit(a, ev)}><title>${a.label}</title></rect>
-          ${w > a.label.length * CHAR + 6 ? svg`<text class="band-label" x=${x + 4} y=${height / 2 + 4}>${a.label}</text>` : nothing}
+          ${
+            a.end === null
+              ? svg`<text class="band-label" x=${x + 6} y=${height / 2 + 4}>${a.label}</text>`
+              : w > a.label.length * CHAR + 6
+                ? svg`<text class="band-label" x=${x + 4} y=${height / 2 + 4}>${a.label}</text>`
+                : nothing
+          }
         </g>`;
       })}
       ${this.highlight

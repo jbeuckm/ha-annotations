@@ -1909,7 +1909,7 @@ var Z = 72, At = 36, Q = 5.6, jt = 12, Mt = class extends L {
           <rect class="band" data-annotation=${e.id} x=${n} y="4" width=${r} height=${t - 8} rx="3"
             fill=${Y(e)} fill-opacity="0.35" stroke=${Y(e)} stroke-opacity="0.8"
             @click=${(t) => this._edit(e, t)}><title>${e.label}</title></rect>
-          ${r > e.label.length * Q + 6 ? O`<text class="band-label" x=${n + 4} y=${t / 2 + 4}>${e.label}</text>` : A}
+          ${e.end === null ? O`<text class="band-label" x=${n + 6} y=${t / 2 + 4}>${e.label}</text>` : r > e.label.length * Q + 6 ? O`<text class="band-label" x=${n + 4} y=${t / 2 + 4}>${e.label}</text>` : A}
         </g>`;
 		})}
       ${this.highlight ? (() => {
