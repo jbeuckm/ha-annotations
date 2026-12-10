@@ -78,6 +78,7 @@ export class AnnotationsTimeline extends LitElement {
   declare _editorAt: string | null;
 
   private _loadedKey = "";
+  private _order: string[] = [];
   private _unsubscribe?: () => void;
   private _subscribed = false;
 
@@ -183,6 +184,39 @@ export class AnnotationsTimeline extends LitElement {
   connectedCallback(): void {
     super.connectedCallback();
     this._subscribed = false;
+    if (!this.entities) this._loadRows();
+  }
+
+  /** The panel remembers the rows you added or removed, and their order,
+   * across visits (in this browser). */
+  private _loadRows() {
+    try {
+      const saved = JSON.parse(
+        window.localStorage.getItem(ROWS_KEY) ?? "null"
+      ) as { added?: string[]; removed?: string[]; order?: string[] } | null;
+      if (!saved) return;
+      this._added = saved.added ?? [];
+      this._removed = saved.removed ?? [];
+      this._order = saved.order ?? [];
+    } catch {
+      // Storage unavailable or not ours: start fresh.
+    }
+  }
+
+  private _saveRows() {
+    if (this.entities) return;
+    try {
+      window.localStorage.setItem(
+        ROWS_KEY,
+        JSON.stringify({
+          added: this._added,
+          removed: this._removed,
+          order: this._order.slice(-50),
+        })
+      );
+    } catch {
+      // Not saved; rows reset on the next visit.
+    }
   }
 
   disconnectedCallback(): void {
@@ -252,14 +286,21 @@ export class AnnotationsTimeline extends LitElement {
       ?.focus({ preventScroll: true });
   }
 
-  /** The entity rows shown. */
+  /** The entity rows shown, each staying where it first appeared (saving
+   * an annotation doesn't reorder the charts). */
   rows(): string[] {
     if (this.entities) return this.entities;
-    return plottedEntities(
+    const rows = plottedEntities(
       entitiesWithAnnotations(this._annotations),
       this._added,
       this._removed
     );
+    const fresh = rows.filter((id) => !this._order.includes(id));
+    if (fresh.length) {
+      this._order = [...this._order, ...fresh];
+      this._saveRows();
+    }
+    return rows.sort((a, b) => this._order.indexOf(a) - this._order.indexOf(b));
   }
 
   async reload(): Promise<void> {
@@ -447,11 +488,13 @@ export class AnnotationsTimeline extends LitElement {
     this._removed = this._removed.filter((e) => e !== id);
     if (!this._added.includes(id)) this._added = [...this._added, id];
     this._adding = false;
+    this._saveRows();
   }
 
   private _removeEntity(id: string) {
     this._added = this._added.filter((e) => e !== id);
     if (!this._removed.includes(id)) this._removed = [...this._removed, id];
+    this._saveRows();
   }
 
   private _renderLane() {
@@ -688,6 +731,7 @@ export class AnnotationsTimeline extends LitElement {
 }
 
 const GROUP_COLORS = 6;
+const ROWS_KEY = "annotations.timeline.rows";
 
 /** Add each change together to the rows of its entities, in place of the
  * single changes it is made of. Pure; exported for tests. */

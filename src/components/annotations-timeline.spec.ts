@@ -199,6 +199,33 @@ describe("annotations-timeline", () => {
     expect(el.rows()).toEqual([]);
   });
 
+  it("remembers the rows you added and keeps their order", async () => {
+    // happy-dom under this Node has sessionStorage but no localStorage.
+    Object.defineProperty(window, "localStorage", {
+      value: window.sessionStorage,
+      configurable: true,
+    });
+    window.localStorage.clear();
+    const first = await mount({
+      "annotations/list": () => ({ annotations: [SHOWER] }),
+    });
+    await until(() => first.el.rows().length === 1, "row");
+    first.el["_addEntity"]("sensor.water");
+    expect(first.el.rows()).toEqual(["sensor.gas", "sensor.water"]);
+    document.body.replaceChildren();
+    // Next visit: no annotations in view any more on the gas, one on the
+    // water. The water row is still there, and the gas row comes back first.
+    const next = await mount({
+      "annotations/list": () => ({
+        annotations: [{ ...SHOWER, entity_ids: ["sensor.water"] }],
+      }),
+    });
+    await until(() => next.el.rows().includes("sensor.water"), "water row");
+    next.el["_addEntity"]("sensor.gas");
+    expect(next.el.rows()).toEqual(["sensor.gas", "sensor.water"]);
+    window.localStorage.clear();
+  });
+
   it("uses fixed entities on a card", async () => {
     const { hass } = fakeHass();
     const el = document.createElement(

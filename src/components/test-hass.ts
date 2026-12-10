@@ -23,6 +23,15 @@ export function fakeHass(
   });
   const hass = {
     states: {
+      "sensor.water": {
+        entity_id: "sensor.water",
+        state: "500",
+        attributes: {
+          friendly_name: "Water",
+          state_class: "total_increasing",
+          unit_of_measurement: "gal",
+        },
+      },
       "sensor.gas": {
         entity_id: "sensor.gas",
         state: "1010",
