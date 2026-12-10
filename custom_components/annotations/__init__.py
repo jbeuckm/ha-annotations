@@ -57,7 +57,8 @@ _FIELDS = {
 }
 CREATE_SCHEMA = vol.Schema(
     {
-        vol.Required("entity_id"): cv.entity_ids,
+        # Without entities it is a general annotation ("on holiday").
+        vol.Optional("entity_id", default=list): cv.entity_ids,
         vol.Required("label"): vol.All(cv.string, vol.Length(min=1, max=MAX_LABEL)),
         vol.Optional("start"): cv.datetime,
         **_FIELDS,

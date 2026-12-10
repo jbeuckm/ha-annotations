@@ -26,6 +26,10 @@ export interface ListFilters {
   entity_ids?: string[];
   label?: string;
   tag?: string;
+  /** With entity_ids: also general annotations (on no entity). */
+  include_general?: boolean;
+  /** Only general annotations. */
+  general?: boolean;
   limit?: number;
 }
 

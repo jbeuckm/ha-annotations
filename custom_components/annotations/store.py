@@ -313,9 +313,13 @@ class AnnotationStore:
         label: str | None = None,
         tag: str | None = None,
         limit: int = 200,
+        include_general: bool = False,
+        general: bool = False,
     ) -> list[dict[str, Any]]:
         """Newest first; filters combine. Spans overlapping [start, end] match,
-        and points inside it."""
+        and points inside it. With `include_general`, an entity filter also
+        lets through general annotations (those on no entity); `general`
+        keeps only those."""
         clauses: list[str] = []
         params: list[Any] = []
         if start_ms is not None:
@@ -324,11 +328,20 @@ class AnnotationStore:
         if end_ms is not None:
             clauses.append("start_ms <= ?")
             params.append(end_ms)
-        if entity_ids:
+        no_entities = (
+            "NOT EXISTS (SELECT 1 FROM annotation_entities e "
+            "WHERE e.annotation_id = annotations.id)"
+        )
+        if general:
+            clauses.append(no_entities)
+        elif entity_ids:
             marks = ",".join("?" * len(entity_ids))
-            clauses.append(
+            on_them = (
                 "EXISTS (SELECT 1 FROM annotation_entities e WHERE "
                 f"e.annotation_id = annotations.id AND e.entity_id IN ({marks}))"
+            )
+            clauses.append(
+                f"({on_them} OR {no_entities})" if include_general else on_them
             )
             params.extend(entity_ids)
         if label:

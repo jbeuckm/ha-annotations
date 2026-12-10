@@ -48,7 +48,7 @@ describe("annotations-timeline", () => {
       "annotations/list": () => ({ annotations: [SHOWER] }),
     });
     await until(
-      () => !!el.shadowRoot?.querySelector("annotation-chart"),
+      () => !!el.shadowRoot?.querySelector("annotation-chart:not([lane])"),
       "chart"
     );
     expect(el.rows()).toEqual(["sensor.gas"]);
@@ -74,10 +74,10 @@ describe("annotations-timeline", () => {
       }),
     });
     await until(
-      () => !!el.shadowRoot?.querySelector("annotation-chart"),
+      () => !!el.shadowRoot?.querySelector("annotation-chart:not([lane])"),
       "chart"
     );
-    const chart = el.shadowRoot!.querySelector("annotation-chart")!;
+    const chart = el.shadowRoot!.querySelector("annotation-chart:not([lane])")!;
     chart.dispatchEvent(
       new CustomEvent("annotate", {
         detail: {
@@ -123,11 +123,11 @@ describe("annotations-timeline", () => {
       "annotations/list": () => ({ annotations: [SHOWER] }),
     });
     await until(
-      () => !!el.shadowRoot?.querySelector("annotation-chart"),
+      () => !!el.shadowRoot?.querySelector("annotation-chart:not([lane])"),
       "chart"
     );
     el.shadowRoot!.querySelector<HTMLButtonElement>(
-      ".row header button"
+      ".row:not(.general-row) header button"
     )!.click();
     await el.updateComplete;
     expect(el.rows()).toEqual([]);
@@ -142,7 +142,7 @@ describe("annotations-timeline", () => {
     el.entities = ["sensor.gas"];
     document.body.appendChild(el);
     await until(
-      () => !!el.shadowRoot?.querySelector("annotation-chart"),
+      () => !!el.shadowRoot?.querySelector("annotation-chart:not([lane])"),
       "chart"
     );
     expect(el.shadowRoot!.querySelector(".add")).toBeNull();
@@ -176,10 +176,10 @@ describe("unlabeled changes", () => {
       }),
     });
     await until(
-      () => !!el.shadowRoot?.querySelector("annotation-chart"),
+      () => !!el.shadowRoot?.querySelector("annotation-chart:not([lane])"),
       "chart"
     );
-    const chart = el.shadowRoot!.querySelector("annotation-chart")!;
+    const chart = el.shadowRoot!.querySelector("annotation-chart:not([lane])")!;
     await until(
       () => !!chart.shadowRoot?.querySelector("[data-change]"),
       "change"

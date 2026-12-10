@@ -130,6 +130,9 @@ export class AnnotationEditor extends LitElement {
         padding: 0 8px 0 0;
         float: left;
       }
+      input.attach {
+        width: 12em;
+      }
       label.check {
         display: inline-flex;
         gap: 4px;
@@ -297,6 +300,13 @@ export class AnnotationEditor extends LitElement {
     }
   }
 
+  /** Attach an entity (any, not only those on screen). */
+  attach(value: string): void {
+    const id = value.trim();
+    if (!id || !this.hass?.states[id] || this._entities.includes(id)) return;
+    this._entities = [...this._entities, id];
+  }
+
   /** " · 12 ft³" for an entity measured as part of a change together. */
   private _partText(id: string): string {
     const part = this._parts?.[id];
@@ -323,7 +333,8 @@ export class AnnotationEditor extends LitElement {
       }}
     >
       <div class="muted">
-        ${editing ? "Edit annotation" : "New annotation"} ·
+        ${editing ? "Edit" : "New"}
+        ${this._entities.length ? "annotation" : "general annotation"} ·
         ${formatSpan(this._start, this._end, hass.locale?.language)}
       </div>
       <div class="grid">
@@ -418,8 +429,6 @@ export class AnnotationEditor extends LitElement {
                 <input
                   type="checkbox"
                   .checked=${this._entities.includes(id)}
-                  ?disabled=${this._entities.length === 1 &&
-                  this._entities[0] === id}
                   @change=${(e: Event) => {
                     const on = (e.target as HTMLInputElement).checked;
                     this._entities = on
@@ -430,6 +439,31 @@ export class AnnotationEditor extends LitElement {
                 ${entityName(hass, id)}${this._partText(id)}
               </label>`
           )}
+          <input
+            class="attach"
+            list="annotation-editor-entities"
+            placeholder="+ entity"
+            aria-label="Attach an entity"
+            @change=${(e: Event) => {
+              const input = e.target as HTMLInputElement;
+              this.attach(input.value);
+              input.value = "";
+            }}
+          />
+          <datalist id="annotation-editor-entities">
+            ${Object.keys(hass.states)
+              .filter((id) => !this._entities.includes(id))
+              .sort()
+              .map(
+                (id) =>
+                  html`<option value=${id}>${entityName(hass, id)}</option>`
+              )}
+          </datalist>
+          ${this._entities.length
+            ? nothing
+            : html`<span class="muted general-hint"
+                >General: on no entity, shown across every chart.</span
+              >`}
         </fieldset>
         <label class="wide"
           >Note
@@ -451,13 +485,15 @@ export class AnnotationEditor extends LitElement {
         <button class="primary" type="submit" ?disabled=${this._busy}>
           Save
         </button>
-        <button
-          type="button"
-          @click=${() => this.snap()}
-          ?disabled=${this._busy}
-        >
-          Snap to change
-        </button>
+        ${this._entities.length
+          ? html`<button
+              type="button"
+              @click=${() => this.snap()}
+              ?disabled=${this._busy}
+            >
+              Snap to change
+            </button>`
+          : nothing}
         <button
           type="button"
           class="quiet"

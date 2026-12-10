@@ -4,7 +4,9 @@ A Home Assistant integration for noting what happened on your sensors: "that
 gas use was a shower", "the dryer ran 2–3 pm", "the temperature dropped
 because the window was open". Annotations cover a time span or a single
 moment, carry a label, tags and a note, and are linked to one or more
-entities.
+entities, or to none: a **general annotation** such as "on holiday",
+"guests staying" or "furnace filter changed" is about the household, not a
+sensor.
 
 Nothing is annotated automatically. You add the integration once, then
 annotate entities when you want to. If you like, Annotations can also notice
@@ -16,15 +18,15 @@ it only saves what you answer.
 Annotations works in Home Assistant's own screens, and you can run it
 without its sidebar panel.
 
-| Home Assistant screen                                                 | View                                                        | Create / edit                                                     |
-| --------------------------------------------------------------------- | ----------------------------------------------------------- | ----------------------------------------------------------------- |
-| **Calendar** (`calendar.annotations`): Calendar panel, calendar cards | every annotation, at the time it happened                   | create, edit, delete                                              |
-| **To-do** (`todo.what_was_that`): To-do panel, to-do cards            | open "What was that?" prompts with best guesses             | rename an item to what it was to save it; check it off to dismiss |
-| **Activity** (logbook)                                                | an entry when an annotation is made, on its first entity    | —                                                                 |
-| **History**, Logbook, automations (`event.annotation`)                | created / updated / deleted, with label, entities and times | trigger automations on them                                       |
-| **Assist** (voice or chat)                                            | "what did I annotate today?"                                | "the gas just now was my shower", "what was that?"                |
-| **Notifications** (mobile app)                                        | "What was that?" with the best guess                        | quick-label buttons, or type an answer on iOS                     |
-| **Actions** for scripts, automations, dashboard buttons, NFC tags     | —                                                           | `annotations.annotate_change`, `create`, `update`, `delete`       |
+| Home Assistant screen                                                 | View                                                                                       | Create / edit                                                     |
+| --------------------------------------------------------------------- | ------------------------------------------------------------------------------------------ | ----------------------------------------------------------------- |
+| **Calendar** (`calendar.annotations`): Calendar panel, calendar cards | every annotation, at the time it happened                                                  | create, edit, delete                                              |
+| **To-do** (`todo.what_was_that`): To-do panel, to-do cards            | open "What was that?" prompts with best guesses                                            | rename an item to what it was to save it; check it off to dismiss |
+| **Activity** (logbook)                                                | an entry when an annotation is made, on its first entity (a general one has its own entry) | —                                                                 |
+| **History**, Logbook, automations (`event.annotation`)                | created / updated / deleted, with label, entities and times                                | trigger automations on them                                       |
+| **Assist** (voice or chat)                                            | "what did I annotate today?"                                                               | "the gas just now was my shower", "what was that?"                |
+| **Notifications** (mobile app)                                        | "What was that?" with the best guess                                                       | quick-label buttons, or type an answer on iOS                     |
+| **Actions** for scripts, automations, dashboard buttons, NFC tags     | —                                                                                          | `annotations.annotate_change`, `create`, `update`, `delete`       |
 
 Calendar is the only one of these that shows annotations at the time they
 happened. Logbook and History show them when they were made, because Home
@@ -53,6 +55,26 @@ tap_action:
 ```
 
 If there's no change to label, it saves nothing and says so.
+
+### General annotations
+
+A general annotation is on no entity: "on holiday" from Friday to Sunday,
+"guests staying", "furnace filter changed" at a moment. Use them for what
+explains a whole period of readings rather than one change.
+
+- **Make one** in the panel's **General** lane at the top of the timeline
+  (drag across it for a span, tap for a moment), with **+ Add annotation**
+  (a moment now, to edit), in the Calendar panel (a new event with no
+  `Entities:` line), by voice ("note that we were away from Friday to
+  Sunday"), or with `annotations.create` and no `entity_id`.
+- **See them** as faint full-height bands (spans) or thin dashed lines
+  (moments) across every chart in the period, in the General lane and the
+  all-annotations lane, in the **List** tab (as "General"; tick **General
+  only** to see just those), in the Calendar and in the Logbook.
+- **Edit:** in the editor, untick every entity to make an annotation
+  general, or type an entity id into **+ entity** to attach one.
+- They never train the library of known changes and never cause a "What
+  was that?" prompt.
 
 ### The Annotations panel and card
 
@@ -204,6 +226,12 @@ the Home Assistant API, you can talk to Annotations:
 - "What was that at 3 on the gas?" finds the change and offers its best
   guess from the library.
 - "What do you know about my gas meter?" lists its known changes.
+- "Note that we were away from Friday to Sunday", "guests are staying this
+  weekend", "I changed the furnace filter today": saved as a general
+  annotation over that period (whole days, midnight to midnight) or at that
+  moment, and read back. Periods it understands: "from Friday to Sunday",
+  "until Tuesday", "since Monday", "this weekend", "last week", "the last 3
+  days", "yesterday", "2026-12-01 to 2026-12-03".
 - "What did I annotate today?", "change that to laundry", "delete that".
 
 ## "What was that?" prompts (optional)
@@ -301,19 +329,21 @@ restart.
 
 ## Services
 
-| Service              | Fields                                                             |
-| -------------------- | ------------------------------------------------------------------ |
-| `annotations.create` | `entity_id`, `label`, `start` (default now), `end`, `note`, `tags` |
-| `annotations.update` | `annotation_id` and any field to change                            |
-| `annotations.delete` | `annotation_id`                                                    |
+| Service              | Fields                                                                                             |
+| -------------------- | -------------------------------------------------------------------------------------------------- |
+| `annotations.create` | `entity_id` (none for a general annotation), `label`, `start` (default now), `end`, `note`, `tags` |
+| `annotations.update` | `annotation_id` and any field to change                                                            |
+| `annotations.delete` | `annotation_id`                                                                                    |
 
 `annotations.create` and `annotations.update` return the annotation.
 
 ## Websocket API
 
 - **Annotations:** `annotations/list` (`start_ms`, `end_ms`, `entity_ids`,
-  `label`, `tag`, `limit`), `annotations/create`, `annotations/update`,
-  `annotations/delete` and `annotations/labels`.
+  `include_general` to also get general annotations with `entity_ids`,
+  `general` for only those, `label`, `tag`, `limit`), `annotations/create`
+  (`entity_ids` optional), `annotations/update`, `annotations/delete` and
+  `annotations/labels`.
 - **Finding changes:** `annotations/propose` (`entity_id`, `start_ms`,
   `end_ms`) returns candidate spans and saves nothing.
 - **Prompts:** `annotations/pending`, `annotations/answer` and

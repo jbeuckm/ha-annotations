@@ -56,6 +56,10 @@ export function selection(
   return { start, end: Math.round(msOf(b, range, width)) };
 }
 
+/** A general annotation is on no entity: "on holiday", "guests staying". */
+export const isGeneral = (a: Pick<Annotation, "entity_ids">): boolean =>
+  a.entity_ids.length === 0;
+
 /** Entities that have annotations in view, in first-seen order: the
  * timeline plots these automatically. */
 export function entitiesWithAnnotations(annotations: Annotation[]): string[] {

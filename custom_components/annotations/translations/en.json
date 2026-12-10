@@ -18,7 +18,7 @@
       "fields": {
         "entity_id": {
           "name": "Entities",
-          "description": "The entities the annotation is about."
+          "description": "The entities the annotation is about. Leave empty for a general annotation, such as \"on holiday\"."
         },
         "label": {
           "name": "Label",
@@ -52,7 +52,7 @@
         },
         "entity_id": {
           "name": "Entities",
-          "description": "The entities the annotation is about."
+          "description": "The entities the annotation is about. Leave empty for a general annotation, such as \"on holiday\"."
         },
         "label": {
           "name": "Label",

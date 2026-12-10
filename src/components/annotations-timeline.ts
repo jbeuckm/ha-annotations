@@ -18,6 +18,7 @@ import {
   PERIODS,
   colorFor,
   entitiesWithAnnotations,
+  isGeneral,
   lastPeriod,
   pan,
   plottedEntities,
@@ -142,6 +143,13 @@ export class AnnotationsTimeline extends LitElement {
       .row header .name {
         flex: 1;
       }
+      .general-row header .name {
+        flex: none;
+        font-weight: 500;
+      }
+      .general-row header .hint {
+        flex: 1;
+      }
       .add {
         display: flex;
         gap: 6px;
@@ -237,6 +245,7 @@ export class AnnotationsTimeline extends LitElement {
           start_ms: Math.floor(from),
           end_ms: Math.ceil(to),
           entity_ids: this.entities ?? undefined,
+          include_general: this.entities ? true : undefined,
           limit: 2000,
         }),
         fetchLabels(hass).catch(() => ({ labels: [], tags: [] })),
@@ -311,6 +320,18 @@ export class AnnotationsTimeline extends LitElement {
       group?: UnlabeledChange["group"];
       suggestions?: UnlabeledChange["suggestions"];
     };
+    if (!entityId) {
+      // The General lane: on no entity.
+      this._draft = {
+        start,
+        end,
+        label: "",
+        note: "",
+        tags: [],
+        entity_ids: [],
+      };
+      return;
+    }
     if (group) {
       // Meters that changed together: one annotation across all of them.
       const first = group.parts[0];
@@ -347,6 +368,18 @@ export class AnnotationsTimeline extends LitElement {
       tags: [],
       entity_ids: [entityId],
       amount,
+    };
+  }
+
+  /** A new general annotation from now, from the "Add annotation" button. */
+  addGeneral(): void {
+    this._draft = {
+      start: Math.round(Date.now() / 60_000) * 60_000,
+      end: null,
+      label: "",
+      note: "",
+      tags: [],
+      entity_ids: [],
     };
   }
 
@@ -439,6 +472,7 @@ export class AnnotationsTimeline extends LitElement {
     if (!hass) return nothing;
     const range = this.range;
     const rows = this.rows();
+    const general = this._annotations.filter(isGeneral);
     const span = range.to - range.from;
     const label = `${new Date(range.from).toLocaleString(
       hass.locale?.language,
@@ -491,6 +525,28 @@ export class AnnotationsTimeline extends LitElement {
         </button>
       </nav>
       ${this._renderLane()}
+      ${this.entities
+        ? nothing
+        : html`<div class="row general-row">
+            <header>
+              <span class="name">General</span>
+              <span class="muted hint">not on an entity</span>
+              <button class="add-general" @click=${() => this.addGeneral()}>
+                + Add annotation
+              </button>
+            </header>
+            <annotation-chart
+              lane
+              entity-id=""
+              .range=${range}
+              .annotations=${general}
+              .highlight=${this._draft && !this._draft.entity_ids.length
+                ? { start: this._draft.start, end: this._draft.end }
+                : null}
+              @annotate=${this._onAnnotate}
+              @edit-annotation=${this._onEdit}
+            ></annotation-chart>
+          </div>`}
       <annotation-editor
         ?hidden=${!this._draft}
         .hass=${hass}
@@ -527,6 +583,7 @@ export class AnnotationsTimeline extends LitElement {
                   .annotations=${this._annotations.filter((a) =>
                     a.entity_ids.includes(id)
                   )}
+                  .general=${general}
                   .highlight=${this._draft &&
                   this._draft.entity_ids.includes(id)
                     ? { start: this._draft.start, end: this._draft.end }
@@ -584,7 +641,8 @@ export class AnnotationsTimeline extends LitElement {
             </label>
             <span class="muted"
               >Drag across a chart to annotate a span; tap for a moment; tap a
-              dashed change to say what it was.</span
+              dashed change to say what it was. Use the General lane for things
+              on no entity, like a holiday.</span
             >
           </div>`}`;
   }

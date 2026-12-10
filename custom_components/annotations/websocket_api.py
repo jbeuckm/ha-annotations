@@ -71,7 +71,8 @@ _FIELDS = {
     vol.Optional("label"): vol.All(str, vol.Length(min=1, max=MAX_LABEL)),
     vol.Optional("note"): vol.All(str, vol.Length(max=MAX_NOTE)),
     vol.Optional("tags"): [str],
-    vol.Optional("entity_ids"): vol.All([str], vol.Length(min=1)),
+    # None or [] is a general annotation: on no entity ("on holiday").
+    vol.Optional("entity_ids"): vol.Any(None, [str]),
     vol.Optional("color"): vol.Any(None, str),
     # The amount the panel measured or snapped to, e.g. 12 ft³ on a gas meter.
     vol.Optional("amount"): vol.Any(None, vol.Coerce(float)),
@@ -97,6 +98,10 @@ async def _run(connection, msg: dict, coro, key: str | None) -> None:
         vol.Optional("entity_ids"): [str],
         vol.Optional("label"): str,
         vol.Optional("tag"): str,
+        # With entity_ids: also general annotations (on no entity).
+        vol.Optional("include_general"): bool,
+        # Only general annotations.
+        vol.Optional("general"): bool,
         vol.Optional("limit", default=200): vol.All(int, vol.Range(min=1, max=2000)),
     }
 )
@@ -104,7 +109,16 @@ async def _run(connection, msg: dict, coro, key: str | None) -> None:
 async def ws_list(hass: HomeAssistant, connection, msg: dict[str, Any]) -> None:
     filters = {
         key: msg[key]
-        for key in ("start_ms", "end_ms", "entity_ids", "label", "tag", "limit")
+        for key in (
+            "start_ms",
+            "end_ms",
+            "entity_ids",
+            "label",
+            "tag",
+            "include_general",
+            "general",
+            "limit",
+        )
         if key in msg
     }
     await _run(connection, msg, async_list(hass, **filters), "annotations")
@@ -115,8 +129,7 @@ async def ws_list(hass: HomeAssistant, connection, msg: dict[str, Any]) -> None:
         vol.Required("type"): f"{DOMAIN}/create",
         vol.Required("start_ms"): int,
         vol.Required("label"): vol.All(str, vol.Length(min=1, max=MAX_LABEL)),
-        vol.Required("entity_ids"): vol.All([str], vol.Length(min=1)),
-        **{k: v for k, v in _FIELDS.items() if str(k) not in ("label", "entity_ids")},
+        **{k: v for k, v in _FIELDS.items() if str(k) != "label"},
     }
 )
 @websocket_api.async_response

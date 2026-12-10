@@ -63,21 +63,15 @@ async def _async_close_answered(hass: HomeAssistant, annotation: dict) -> None:
 
 
 async def _async_logbook(hass: HomeAssistant, annotation: dict[str, Any]) -> None:
-    """A logbook line on the first entity, as Data Points does."""
+    """A logbook line on the first entity, as Data Points does. A general
+    annotation (no entities) gets a line of its own."""
     if not hass.services.has_service("logbook", "log"):
         return
+    data = {"name": "Annotation", "message": annotation["label"], "domain": DOMAIN}
+    if annotation["entity_ids"]:
+        data["entity_id"] = annotation["entity_ids"][0]
     with contextlib.suppress(HomeAssistantError):
-        await hass.services.async_call(
-            "logbook",
-            "log",
-            {
-                "name": "Annotation",
-                "message": annotation["label"],
-                "entity_id": annotation["entity_ids"][0],
-                "domain": DOMAIN,
-            },
-            blocking=False,
-        )
+        await hass.services.async_call("logbook", "log", data, blocking=False)
 
 
 async def async_import(hass: HomeAssistant, items: list[dict]) -> dict[str, int]:

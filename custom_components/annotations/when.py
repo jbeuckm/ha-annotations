@@ -118,3 +118,110 @@ def parse_when(phrase: str | None, now: datetime) -> Window:
         start = datetime.combine(now.date(), time(0), now.tzinfo)
         return start, now, now
     return now - RECENT, now, now
+
+
+_WEEKDAYS = {
+    name: i
+    for i, names in enumerate(
+        (
+            ("monday", "mon"),
+            ("tuesday", "tue", "tues"),
+            ("wednesday", "wed"),
+            ("thursday", "thu", "thur", "thurs"),
+            ("friday", "fri"),
+            ("saturday", "sat"),
+            ("sunday", "sun"),
+        )
+    )
+    for name in names
+}
+_RANGE = re.compile(
+    r"^(?:from\s+|between\s+)?(?P<a>.+?)\s+(?:to|until|till|through|thru|and|-)\s+(?P<b>.+)$"
+)
+_DATE = re.compile(r"^(\d{4})-(\d{2})-(\d{2})$")
+
+Period = tuple[datetime, datetime | None]
+
+
+def _midnight(day: datetime) -> datetime:
+    return day.replace(hour=0, minute=0, second=0, microsecond=0)
+
+
+def _day(text: str, now: datetime, forward: bool = False) -> datetime | None:
+    """The start of the day a word names: "today", "yesterday", "tomorrow",
+    "friday" (the most recent one, today included; with `forward` the next
+    one), "last friday", "next friday", or 2026-12-04."""
+    text = text.strip().removeprefix("on ").strip()
+    today = _midnight(now)
+    if text in ("today", "now"):
+        return today
+    if text == "yesterday":
+        return today - timedelta(days=1)
+    if text == "tomorrow":
+        return today + timedelta(days=1)
+    if match := _DATE.match(text):
+        year, month, day = (int(g) for g in match.groups())
+        try:
+            return today.replace(year=year, month=month, day=day)
+        except ValueError:
+            return None
+    words = text.split()
+    if not words or words[-1] not in _WEEKDAYS:
+        return None
+    weekday = _WEEKDAYS[words[-1]]
+    if words[0] == "next" or (forward and words[0] != "last"):
+        ahead = (weekday - now.weekday()) % 7 or (7 if words[0] == "next" else 0)
+        return today + timedelta(days=ahead)
+    back = (now.weekday() - weekday) % 7
+    if words[0] == "last" and back == 0:
+        back = 7
+    return today - timedelta(days=back)
+
+
+def parse_period(phrase: str | None, now: datetime) -> Period:
+    """A period or a moment from speech, for a general note ("we were away
+    from Friday to Sunday", "guests until Tuesday", "this weekend", "last
+    week", "the furnace filter was changed this morning"): (start, end), or
+    (moment, None). Whole days run from midnight to midnight. Phrases
+    parse_when knows that name a time of day give that moment."""
+    text = " ".join((phrase or "").lower().replace(",", " ").split())
+    day = timedelta(days=1)
+    today = _midnight(now)
+
+    if text.startswith(("until ", "till ", "through ")):
+        end = _day(text.split(" ", 1)[1], now, forward=True)
+        if end is not None:
+            return today, end + day
+    if text.startswith("since "):
+        start = _day(text.split(" ", 1)[1], now)
+        if start is not None:
+            return start, now
+    if match := _RANGE.match(text):
+        start = _day(match.group("a"), now)
+        end = _day(match.group("b"), now, forward=start is not None and start >= today)
+        if start is not None and end is not None:
+            while end < start:
+                end += timedelta(days=7)
+            return start, end + day
+    if "weekend" in text:
+        recent = today - timedelta(days=(now.weekday() - 5) % 7)  # latest Saturday
+        upcoming = today + timedelta(days=(5 - now.weekday()) % 7)
+        on_weekend = now.weekday() >= 5
+        if "last" in text:
+            saturday = recent - 7 * day if on_weekend else recent
+        elif "next" in text:
+            saturday = recent + 7 * day if on_weekend else upcoming
+        elif "this" in text:
+            saturday = recent if on_weekend else upcoming
+        else:
+            saturday = recent
+        return saturday, saturday + 2 * day
+    if text in ("this week", "last week", "next week"):
+        monday = today - timedelta(days=now.weekday())
+        monday += {"this": 0, "last": -7, "next": 7}[text.split()[0]] * day
+        return monday, monday + 7 * day
+    if match := re.match(r"^(?:for )?(?:the )?(?:last|past) (\d+) days?$", text):
+        return today - (int(match.group(1)) - 1) * day, now
+    if (start := _day(text, now)) is not None:
+        return start, start + day
+    return parse_when(phrase, now)[2], None
