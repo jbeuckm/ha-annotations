@@ -83,6 +83,22 @@ class DescribeGrouping:
         assert groups == []
         assert len(singles) == 2
 
+    def it_leaves_a_temperature_change_out_of_a_change_together(self):
+        house = {
+            "sensor.power": [change(at(10, 13, 2), 50, 4200, "on_off")],
+            "sensor.temperature": [
+                {
+                    "start_ms": at(10, 13, 0),
+                    "end_ms": at(10, 14, 0),
+                    "kind": "rise",
+                    "change": 2.4,
+                }
+            ],
+        }
+        groups, singles = group_changes(house)
+        assert groups == []
+        assert len(singles) == 2
+
     def it_adds_a_dishwashers_later_fills_to_its_water_part(self):
         groups, singles = group_changes(dishwasher_at(at(9, 20)))
         assert singles == []

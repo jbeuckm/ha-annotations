@@ -62,7 +62,13 @@ def group_changes(
         (abs(a[1]["start_ms"] - b[1]["start_ms"]), i, j)
         for i, a in enumerate(items)
         for j, b in enumerate(items)
-        if i < j and a[0] != b[0] and abs(a[1]["start_ms"] - b[1]["start_ms"]) <= lag_ms
+        if i < j
+        and a[0] != b[0]
+        and abs(a[1]["start_ms"] - b[1]["start_ms"]) <= lag_ms
+        # Only usage (meters, appliances on a power sensor) goes together: a
+        # room warming up as the dryer starts is not part of the dryer.
+        and "amount" in a[1]
+        and "amount" in b[1]
     )
     owner = list(range(len(items)))
 
