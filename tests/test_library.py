@@ -141,6 +141,11 @@ class DescribeMeasure:
         points = [(at(1, 7), 100.0), (at(1, 7, 4), 106.0), (at(1, 7, 10), 112.0)]
         assert measure(points, GAS, at(1, 7, 1), at(1, 7, 12)) == 12
 
+    def it_counts_a_reading_at_the_very_start_of_a_span(self):
+        # Quiet overnight, then the first new reading is where the change starts.
+        points = [(at(1, 1), 100.0), (at(1, 7), 102.0), (at(1, 7, 2), 104.0)]
+        assert measure(points, GAS, at(1, 7), at(1, 7, 2)) == 4
+
     def it_measures_energy_above_baseline_on_power(self):
         points = [(at(1, 14), 300.0), (at(1, 15), 5300.0), (at(1, 16), 300.0)]
         assert measure(points, POWER, at(1, 14, 50), at(1, 16, 10)) == 5000

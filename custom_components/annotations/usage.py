@@ -187,6 +187,11 @@ def measure(
     if after is None:
         return None
     if detect_mode(attributes) == "counter":
+        # A reading at the very start is usage inside the span: a change
+        # found after a quiet spell starts at its first new reading.
+        prior = [v for t, v in pts if t < start_ms]
+        if prior:
+            before = prior[-1]
         return round(max(0.0, after - before), 3)
     unit = str(attributes.get("unit_of_measurement") or "").strip().lower()
     if unit in _POWER_UNITS:
