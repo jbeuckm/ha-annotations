@@ -53,13 +53,17 @@ def find_edges(
         return []
     values = [v for _, v in pts]
     spread = max(values) - min(values)
-    threshold = min_step or max(5 * noise_floor(values), 0.02 * spread, 1e-9)
+    threshold = min_step or max(5 * noise_floor(values), 0.01 * spread, 1e-9)
     edges: list[dict[str, Any]] = []
     level = pts[0][1]
+    since = 0  # first reading of the current level
     i = 1
     while i < len(pts):
         t, v = pts[i]
-        if abs(v - level) < threshold:
+        # On top of a noisy appliance (a dryer's motor) a small step must
+        # also clear that appliance's own jitter.
+        limit = threshold if min_step else max(threshold, 5 * _jitter(pts, since, i))
+        if abs(v - level) < limit:
             # Track slow drift within the level.
             level = level + 0.2 * (v - level)
             i += 1
@@ -71,7 +75,7 @@ def find_edges(
         next_t = pts[i + 1][0] if i + 1 < len(pts) else None
         held_alone = len(window) == 1 and (next_t is None or next_t - t >= hold_ms)
         new_level = median(window)
-        if not held_alone and (len(window) < 2 or abs(new_level - level) < threshold):
+        if not held_alone and (len(window) < 2 or abs(new_level - level) < limit):
             i += 1
             continue
         delta = new_level - level
@@ -83,11 +87,28 @@ def find_edges(
             edges[-1]["after"] = new_level
             edges[-1]["delta"] = new_level - edges[-1]["before"]
         else:
-            edges.append({"t": t, "before": level, "after": new_level, "delta": delta})
+            edges.append(
+                {
+                    "t": t,
+                    "before": level,
+                    "after": new_level,
+                    "delta": delta,
+                    "limit": limit,
+                }
+            )
         level = new_level
         # Skip the readings that formed the new level.
         i += max(1, len(window))
-    return [e for e in edges if abs(e["delta"]) >= threshold]
+        since = i
+    return [e for e in edges if abs(e["delta"]) >= max(threshold, e.pop("limit"))]
+
+
+def _jitter(pts: list[tuple[float, float]], since: int, i: int, n: int = 10) -> float:
+    """Typical reading-to-reading jitter of the current level (readings
+    `since`..`i`), from its last `n` readings."""
+    before = [v for _t, v in pts[max(since, i - n) : i]]
+    diffs = [abs(b - a) for a, b in zip(before, before[1:], strict=False)]
+    return median(diffs) if diffs else 0.0
 
 
 def pair_edges(

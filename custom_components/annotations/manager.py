@@ -492,6 +492,7 @@ async def async_changes(
         gap_minutes=GAP_MINUTES,
         min_share=LEVEL_MIN_SHARE,
         step=None,
+        small=True,
     )
     examples = await hass.async_add_executor_job(
         partial(store.list, entity_ids=[entity_id], limit=500)

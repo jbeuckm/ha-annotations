@@ -62,6 +62,28 @@ class DescribeOnOffRuns:
     def it_works_on_sensors_that_report_only_on_change(self):
         assert spans(on_off_runs(SPARSE, POWER)) == [(60, 110, 5000), (80, 83, 1800)]
 
+    def it_finds_a_fridge_on_a_day_with_a_dryer_and_a_kettle(self):
+        # Base load jitters ±15 W, the dryer's motor ±60 W: the 120 W fridge
+        # is found on either side of the dryer, and the dryer's own jitter
+        # is not taken for small appliances.
+        rng = random.Random(3)
+        points = []
+        for m in range(6 * 60):
+            v = 290 + rng.uniform(-15, 15)
+            if m % 60 >= 10 and m % 60 < 30 and not 120 <= m < 180:
+                v += 120
+            if 120 <= m < 170:
+                v += 5000 + rng.uniform(-60, 60)
+            if 140 <= m < 143:
+                v += 1800
+            points.append((m * M, v))
+        found = spans(on_off_runs(points, POWER))
+        assert (120, 170, 5000) in found
+        assert (140, 143, 1800) in found
+        fridge = [(a, b) for a, b, step in found if step == 100]
+        assert fridge == [(10, 30), (70, 90), (190, 210), (250, 270), (310, 330)]
+        assert len(found) == 7
+
     def it_ignores_glitches_shorter_than_a_minute(self):
         assert all(r["start_ms"] != 200 * M for r in on_off_runs(noisy_house(), POWER))
 
