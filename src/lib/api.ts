@@ -1,124 +1,212 @@
-import type { ActivityEvent, DatapointNote, HassLike } from "./types";
+import type {
+  Annotation,
+  AnnotationDraft,
+  DatapointNote,
+  HassLike,
+  HistoryPoint,
+  PendingChange,
+  SpanProposal,
+  Watched,
+} from "./types";
 
-const DOMAIN = "household_activity";
-export const EVENTS_CHANGED = `${DOMAIN}_events_changed`;
+const DOMAIN = "annotations";
+export const CHANGED_EVENT = `${DOMAIN}_changed`;
 
-export async function fetchEvents(
-  hass: HassLike,
-  status: ActivityEvent["status"] | null = "new",
-  limit = 50
-): Promise<ActivityEvent[]> {
-  const result = await hass.connection.sendMessagePromise<{
-    events: ActivityEvent[];
-  }>({ type: `${DOMAIN}/events`, status, limit });
-  return result.events ?? [];
+function send<T>(hass: HassLike, message: Record<string, unknown>): Promise<T> {
+  return hass.connection.sendMessagePromise<T>(message);
 }
 
-export async function fetchLabels(hass: HassLike): Promise<string[]> {
-  const result = await hass.connection.sendMessagePromise<{
-    labels: string[];
-  }>({ type: `${DOMAIN}/labels` });
-  return result.labels ?? [];
+export interface ListFilters {
+  start_ms?: number;
+  end_ms?: number;
+  entity_ids?: string[];
+  label?: string;
+  tag?: string;
+  limit?: number;
 }
 
-export function labelEvent(
+export async function listAnnotations(
   hass: HassLike,
-  eventId: string,
+  filters: ListFilters = {}
+): Promise<Annotation[]> {
+  const clean = Object.fromEntries(
+    Object.entries(filters).filter(([, v]) => v !== undefined && v !== "")
+  );
+  const result = await send<{ annotations: Annotation[] }>(hass, {
+    type: `${DOMAIN}/list`,
+    ...clean,
+  });
+  return result.annotations ?? [];
+}
+
+function fields(draft: AnnotationDraft): Record<string, unknown> {
+  const out: Record<string, unknown> = {
+    start_ms: Math.round(draft.start),
+    end_ms: draft.end === null ? null : Math.round(draft.end),
+    label: draft.label.trim(),
+    note: draft.note,
+    tags: draft.tags,
+    entity_ids: draft.entity_ids,
+  };
+  if (draft.amount !== undefined && draft.amount !== null) {
+    out.amount = draft.amount;
+  }
+  return out;
+}
+
+export async function saveAnnotation(
+  hass: HassLike,
+  draft: AnnotationDraft
+): Promise<Annotation> {
+  const result = draft.id
+    ? await send<{ annotation: Annotation }>(hass, {
+        type: `${DOMAIN}/update`,
+        annotation_id: draft.id,
+        ...fields(draft),
+      })
+    : await send<{ annotation: Annotation }>(hass, {
+        type: `${DOMAIN}/create`,
+        ...fields(draft),
+      });
+  return result.annotation;
+}
+
+export function deleteAnnotation(hass: HassLike, id: string): Promise<unknown> {
+  return send(hass, { type: `${DOMAIN}/delete`, annotation_id: id });
+}
+
+export async function fetchLabels(
+  hass: HassLike
+): Promise<{ labels: string[]; tags: string[] }> {
+  const result = await send<{ labels: string[]; tags: string[] }>(hass, {
+    type: `${DOMAIN}/labels`,
+  });
+  return { labels: result.labels ?? [], tags: result.tags ?? [] };
+}
+
+export async function proposeSpans(
+  hass: HassLike,
+  entityId: string,
+  start: number,
+  end: number
+): Promise<SpanProposal[]> {
+  const result = await send<{ spans: SpanProposal[] }>(hass, {
+    type: `${DOMAIN}/propose`,
+    entity_id: entityId,
+    start_ms: Math.round(start),
+    end_ms: Math.round(end),
+  });
+  return result.spans ?? [];
+}
+
+export async function fetchPending(hass: HassLike): Promise<PendingChange[]> {
+  const result = await send<{ pending: PendingChange[] }>(hass, {
+    type: `${DOMAIN}/pending`,
+  });
+  return result.pending ?? [];
+}
+
+export function answerPending(
+  hass: HassLike,
+  pendingId: string,
   label: string
 ): Promise<unknown> {
-  return hass.connection.sendMessagePromise({
-    type: `${DOMAIN}/label`,
-    event_id: eventId,
-    label,
+  return send(hass, {
+    type: `${DOMAIN}/answer`,
+    pending_id: pendingId,
+    label: label.trim(),
   });
 }
 
-export function ignoreEvent(hass: HassLike, eventId: string): Promise<unknown> {
-  return hass.connection.sendMessagePromise({
-    type: `${DOMAIN}/ignore`,
-    event_id: eventId,
+export function dismissPending(
+  hass: HassLike,
+  pendingId: string
+): Promise<unknown> {
+  return send(hass, { type: `${DOMAIN}/dismiss`, pending_id: pendingId });
+}
+
+export async function fetchWatched(hass: HassLike): Promise<Watched[]> {
+  const result = await send<{ watched: Watched[] }>(hass, {
+    type: `${DOMAIN}/watched`,
   });
+  return result.watched ?? [];
 }
 
-/** Unlabelled events like this one: same meters, similar amount and length. */
-export async function fetchSimilar(
+export async function setWatched(
   hass: HassLike,
-  eventId: string
-): Promise<ActivityEvent[]> {
-  const result = await hass.connection.sendMessagePromise<{
-    events: ActivityEvent[];
-  }>({ type: `${DOMAIN}/similar`, event_id: eventId });
-  return result.events ?? [];
+  entityId: string,
+  changes: { enabled?: boolean; min_steps?: number | null }
+): Promise<Watched[]> {
+  const result = await send<{ watched: Watched[] }>(hass, {
+    type: `${DOMAIN}/set_watched`,
+    entity_id: entityId,
+    ...changes,
+  });
+  return result.watched ?? [];
 }
 
-export async function labelMany(
+export async function importItems(
   hass: HassLike,
-  eventIds: string[],
-  label: string
-): Promise<number> {
-  const result = await hass.connection.sendMessagePromise<{
-    labelled: number;
-  }>({ type: `${DOMAIN}/label_many`, event_ids: eventIds, label });
-  return result.labelled ?? 0;
+  items: Record<string, unknown>[]
+): Promise<{ imported: number; skipped: number; invalid: number }> {
+  const result = await send<{
+    result: { imported: number; skipped: number; invalid: number };
+  }>(hass, { type: `${DOMAIN}/import`, items });
+  return result.result;
 }
 
-export async function ignoreMany(
-  hass: HassLike,
-  eventIds: string[]
-): Promise<number> {
-  const result = await hass.connection.sendMessagePromise<{
-    ignored: number;
-  }>({ type: `${DOMAIN}/ignore_many`, event_ids: eventIds });
-  return result.ignored ?? 0;
-}
-
-/** Data Points notes overlapping a range. Empty when Data Points is missing. */
-export async function fetchNotes(
+/** All Data Points notes in a range; empty when Data Points is missing. */
+export async function fetchDatapointNotes(
   hass: HassLike,
   start: Date,
   end: Date
-): Promise<DatapointNote[]> {
+): Promise<DatapointNote[] | null> {
   try {
-    const result = await hass.connection.sendMessagePromise<{
-      events: DatapointNote[];
-    }>({
+    const result = await send<{ events: DatapointNote[] }>(hass, {
       type: "hass_datapoints/events",
       start_time: start.toISOString(),
       end_time: end.toISOString(),
     });
     return result.events ?? [];
   } catch {
-    return [];
+    return null;
   }
 }
 
-export type HistoryPoint = [number, number];
-
-/** Numeric history for one entity as [ms, value] points. */
+/** Numeric history as [ms, value] points, per entity. */
 export async function fetchHistory(
   hass: HassLike,
-  entityId: string,
-  start: Date,
-  end: Date
-): Promise<HistoryPoint[]> {
-  const result = await hass.connection.sendMessagePromise<
+  entityIds: string[],
+  start: number,
+  end: number
+): Promise<Record<string, HistoryPoint[]>> {
+  if (!entityIds.length) return {};
+  const result = await send<
     Record<string, Array<{ s: string; lu?: number; lc?: number }>>
-  >({
+  >(hass, {
     type: "history/history_during_period",
-    start_time: start.toISOString(),
-    end_time: end.toISOString(),
-    entity_ids: [entityId],
+    start_time: new Date(start).toISOString(),
+    end_time: new Date(end).toISOString(),
+    entity_ids: entityIds,
     minimal_response: true,
     no_attributes: true,
     include_start_time_state: true,
   });
-  const points: HistoryPoint[] = [];
-  for (const row of result[entityId] ?? []) {
-    const value = Number(row.s);
-    const seconds = row.lu ?? row.lc;
-    if (Number.isFinite(value) && typeof seconds === "number") {
-      points.push([seconds * 1000, value]);
+  const out: Record<string, HistoryPoint[]> = {};
+  for (const entityId of entityIds) {
+    const points: HistoryPoint[] = [];
+    for (const row of result[entityId] ?? []) {
+      const value = Number(row.s);
+      const seconds = row.lu ?? row.lc;
+      if (
+        row.s !== "" &&
+        Number.isFinite(value) &&
+        typeof seconds === "number"
+      ) {
+        points.push([seconds * 1000, value]);
+      }
     }
+    out[entityId] = points;
   }
-  return points;
+  return out;
 }

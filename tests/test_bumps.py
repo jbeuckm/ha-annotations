@@ -1,9 +1,9 @@
 # Derived from tests/test_bumps.py in HASS-Data-Points (Apache License 2.0).
-"""Tests for custom_components.household_activity.bumps."""
+"""Tests for custom_components.annotations.bumps."""
 
 from __future__ import annotations
 
-from custom_components.household_activity.bumps import (
+from custom_components.annotations.bumps import (
     counter_bumps,
     default_threshold,
     detect_mode,

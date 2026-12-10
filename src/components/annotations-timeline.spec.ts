@@ -1,0 +1,193 @@
+import { afterEach, describe, expect, it } from "vitest";
+import "./annotations-timeline";
+import type { AnnotationsTimeline } from "./annotations-timeline";
+import type { AnnotationEditor } from "./annotation-editor";
+import type { Annotation } from "../lib/types";
+import { fakeHass, until } from "./test-hass";
+
+const NOW = Date.now();
+const SHOWER: Annotation = {
+  id: "a1",
+  start: NOW - 3_600_000,
+  end: NOW - 3_000_000,
+  label: "shower",
+  note: "",
+  tags: [],
+  entity_ids: ["sensor.gas"],
+  color: null,
+};
+
+async function mount(handlers = {}) {
+  const { hass, sendMessagePromise } = fakeHass(handlers);
+  const el = document.createElement(
+    "annotations-timeline"
+  ) as AnnotationsTimeline;
+  el.hass = hass;
+  document.body.appendChild(el);
+  return { el, sendMessagePromise };
+}
+
+afterEach(() => document.body.replaceChildren());
+
+describe("annotations-timeline", () => {
+  it("plots each entity that has annotations in view", async () => {
+    const { el, sendMessagePromise } = await mount({
+      "annotations/list": () => ({ annotations: [SHOWER] }),
+    });
+    await until(
+      () => !!el.shadowRoot?.querySelector("annotation-chart"),
+      "chart"
+    );
+    expect(el.rows()).toEqual(["sensor.gas"]);
+    expect(sendMessagePromise).toHaveBeenCalledWith(
+      expect.objectContaining({
+        type: "history/history_during_period",
+        entity_ids: ["sensor.gas"],
+      })
+    );
+  });
+
+  it("opens the editor from a drag and saves the annotation", async () => {
+    const { el, sendMessagePromise } = await mount({
+      "annotations/list": () => ({ annotations: [SHOWER] }),
+      "history/history_during_period": () => ({
+        "sensor.gas": [
+          { s: "1000", lu: (NOW - 7_200_000) / 1000 },
+          { s: "1012", lu: (NOW - 1_200_000) / 1000 },
+        ],
+      }),
+      "annotations/create": (msg: Record<string, unknown>) => ({
+        annotation: { ...SHOWER, id: "new", label: msg.label },
+      }),
+    });
+    await until(
+      () => !!el.shadowRoot?.querySelector("annotation-chart"),
+      "chart"
+    );
+    const chart = el.shadowRoot!.querySelector("annotation-chart")!;
+    chart.dispatchEvent(
+      new CustomEvent("annotate", {
+        detail: {
+          entityId: "sensor.gas",
+          start: NOW - 1_800_000,
+          end: NOW - 600_000,
+        },
+        bubbles: true,
+        composed: true,
+      })
+    );
+    await until(
+      () => !!el.shadowRoot?.querySelector("annotation-editor"),
+      "editor"
+    );
+    const editor = el.shadowRoot!.querySelector(
+      "annotation-editor"
+    ) as AnnotationEditor;
+    await editor.updateComplete;
+    const label =
+      editor.shadowRoot!.querySelector<HTMLInputElement>("input[name=label]")!;
+    label.value = "laundry";
+    label.dispatchEvent(new Event("input"));
+    await editor.save();
+    expect(sendMessagePromise).toHaveBeenCalledWith(
+      expect.objectContaining({
+        type: "annotations/create",
+        label: "laundry",
+        entity_ids: ["sensor.gas"],
+        start_ms: NOW - 1_800_000,
+        end_ms: NOW - 600_000,
+        amount: 12,
+      })
+    );
+    await until(
+      () => !!el.shadowRoot?.querySelector("annotation-editor[hidden]"),
+      "closed"
+    );
+  });
+
+  it("lets you remove an automatic row and add another entity", async () => {
+    const { el } = await mount({
+      "annotations/list": () => ({ annotations: [SHOWER] }),
+    });
+    await until(
+      () => !!el.shadowRoot?.querySelector("annotation-chart"),
+      "chart"
+    );
+    el.shadowRoot!.querySelector<HTMLButtonElement>(
+      ".row header button"
+    )!.click();
+    await el.updateComplete;
+    expect(el.rows()).toEqual([]);
+  });
+
+  it("uses fixed entities on a card", async () => {
+    const { hass } = fakeHass();
+    const el = document.createElement(
+      "annotations-timeline"
+    ) as AnnotationsTimeline;
+    el.hass = hass;
+    el.entities = ["sensor.gas"];
+    document.body.appendChild(el);
+    await until(
+      () => !!el.shadowRoot?.querySelector("annotation-chart"),
+      "chart"
+    );
+    expect(el.shadowRoot!.querySelector(".add")).toBeNull();
+  });
+});
+
+describe("annotation-editor", () => {
+  it("edits and deletes an existing annotation", async () => {
+    const { hass, sendMessagePromise } = fakeHass({
+      "annotations/update": () => ({ annotation: SHOWER }),
+    });
+    await import("./annotation-editor");
+    const editor = document.createElement(
+      "annotation-editor"
+    ) as AnnotationEditor;
+    editor.hass = hass;
+    editor.draft = { ...SHOWER, amount: null };
+    document.body.appendChild(editor);
+    await editor.updateComplete;
+    const tags =
+      editor.shadowRoot!.querySelector<HTMLInputElement>("input[name=tags]")!;
+    tags.value = "bath, Bath, hot";
+    tags.dispatchEvent(new Event("input"));
+    await editor.save();
+    expect(sendMessagePromise).toHaveBeenCalledWith(
+      expect.objectContaining({
+        type: "annotations/update",
+        annotation_id: "a1",
+        tags: ["bath", "hot"],
+      })
+    );
+    globalThis.confirm = () => true;
+    await editor.remove();
+    expect(sendMessagePromise).toHaveBeenCalledWith({
+      type: "annotations/delete",
+      annotation_id: "a1",
+    });
+  });
+
+  it("asks for a label before saving", async () => {
+    const { hass, sendMessagePromise } = fakeHass();
+    const editor = document.createElement(
+      "annotation-editor"
+    ) as AnnotationEditor;
+    editor.hass = hass;
+    editor.draft = {
+      start: 0,
+      end: null,
+      label: "",
+      note: "",
+      tags: [],
+      entity_ids: ["sensor.gas"],
+    };
+    document.body.appendChild(editor);
+    await editor.updateComplete;
+    await editor.save();
+    await editor.updateComplete;
+    expect(editor.shadowRoot!.textContent).toContain("Add a label first.");
+    expect(sendMessagePromise).not.toHaveBeenCalled();
+  });
+});

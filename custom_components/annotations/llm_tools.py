@@ -1,0 +1,344 @@
+"""Voice and chat tools: say what an apparent change was, answer "what was
+that?" prompts, and list, edit or delete annotations.
+
+Finding a change is read-only. Saving happens only through annotations__create
+or annotations__answer, which the prompt tells the model to call after the
+user confirms.
+"""
+
+from __future__ import annotations
+
+from datetime import datetime
+
+import probatio as p
+from homeassistant.core import HomeAssistant
+from homeassistant.exceptions import HomeAssistantError, Unauthorized
+from homeassistant.helpers import llm
+from homeassistant.util import dt as dt_util
+
+from .const import DOMAIN, KEY_PROMPTER, MAX_LABEL, MAX_NOTE
+from .entities import resolve_entity
+from .manager import (
+    async_create,
+    async_delete,
+    async_list,
+    async_propose,
+    async_update,
+)
+from .when import parse_when
+
+FIND_CHANGE = p.Schema(
+    {
+        p.Required(
+            "entity",
+            description="The sensor in the user's words ('the gas', 'dryer power') "
+            "or an entity id.",
+        ): str,
+        p.Optional(
+            "when",
+            default="just now",
+            description="When, in the user's words: 'just now', 'this morning', "
+            "'at 3', 'around 5:20', '20 minutes ago', 'yesterday evening'.",
+        ): str,
+    }
+)
+CREATE = p.Schema(
+    {
+        p.Required("entity_ids", description="Entities the annotation is on."): [str],
+        p.Required("label", description="What happened, in a few words."): p.All(
+            str, p.Length(min=1, max=MAX_LABEL)
+        ),
+        p.Required("start", description="Start, ISO 8601 as find_change gave it."): str,
+        p.Optional("end", description="End, ISO 8601. Omit for a moment."): str,
+        p.Optional("note", description="Longer note."): p.All(
+            str, p.Length(max=MAX_NOTE)
+        ),
+        p.Optional("tags", description="Extra tags."): [str],
+        p.Optional(
+            "amount", description="The candidate's save_with_amount, if any."
+        ): p.Any(None, float, int),
+    }
+)
+LIST = p.Schema(
+    {
+        p.Optional(
+            "when", default="today", description="Period in the user's words."
+        ): str,
+        p.Optional("label", description="Only this label."): str,
+        p.Optional("entity", description="Only annotations on this sensor."): str,
+        p.Optional("limit", default=20): p.All(int, p.Range(min=1, max=100)),
+    }
+)
+UPDATE = p.Schema(
+    {
+        p.Required(
+            "annotation_id", description="The id, or 'last' for the most recent."
+        ): str,
+        p.Optional("label"): p.All(str, p.Length(min=1, max=MAX_LABEL)),
+        p.Optional("note"): p.All(str, p.Length(max=MAX_NOTE)),
+        p.Optional("tags"): [str],
+        p.Optional("start", description="New start, ISO 8601."): str,
+        p.Optional("end", description="New end, ISO 8601."): str,
+    }
+)
+BY_ID = p.Schema(
+    {
+        p.Required(
+            "annotation_id", description="The id, or 'last' for the most recent."
+        ): str
+    }
+)
+PENDING = p.Schema({p.Optional("limit", default=3): p.All(int, p.Range(1, 20))})
+ANSWER = p.Schema(
+    {
+        p.Required("pending_id"): str,
+        p.Required("label", description="What the user said it was."): p.All(
+            str, p.Length(min=1, max=MAX_LABEL)
+        ),
+    }
+)
+DISMISS = p.Schema({p.Required("pending_id"): str})
+
+
+def iso(ms: float | None, zone) -> str | None:
+    if ms is None:
+        return None
+    return datetime.fromtimestamp(ms / 1000, zone).isoformat(timespec="seconds")
+
+
+def parse_ms(value: str) -> int:
+    parsed = dt_util.parse_datetime(value)
+    if parsed is None:
+        raise HomeAssistantError(f"Not a date and time: {value}")
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=dt_util.get_default_time_zone())
+    return int(parsed.timestamp() * 1000)
+
+
+def summarize(annotation: dict, zone) -> dict:
+    return {
+        "id": annotation["id"],
+        "label": annotation["label"],
+        "start": iso(annotation["start"], zone),
+        "end": iso(annotation["end"], zone),
+        "entity_ids": annotation["entity_ids"],
+        "tags": annotation["tags"],
+        "note": annotation["note"],
+    }
+
+
+def _resolve(hass: HomeAssistant, phrase: str) -> list[str]:
+    candidates = [
+        (
+            state.entity_id,
+            str(state.attributes.get("friendly_name") or ""),
+            dict(state.attributes),
+        )
+        for state in hass.states.async_all()
+    ]
+    return resolve_entity(phrase, candidates)
+
+
+def _window(phrase: str):
+    now = dt_util.now()
+    return parse_when(phrase, now)
+
+
+class AnnotationsTool(llm.Tool):
+    """Admin-only adapter."""
+
+    integration = DOMAIN
+
+    def __init__(self, name, description, parameters, handler, read_only) -> None:
+        self.name = f"{DOMAIN}__{name}"
+        self.description = description
+        self.parameters = parameters
+        self._handler = handler
+        self.annotations = llm.ToolAnnotations(
+            read_only=read_only,
+            destructive=name == "delete",
+            idempotent=read_only,
+            open_world=False,
+        )
+
+    async def async_call(
+        self,
+        hass: HomeAssistant,
+        tool_input: llm.ToolInput,
+        llm_context: llm.LLMContext,
+    ) -> llm.ToolResult:
+        user_id = llm_context.context.user_id if llm_context.context else None
+        user = await hass.auth.async_get_user(user_id) if user_id else None
+        if user is None or not user.is_admin:
+            raise Unauthorized
+        try:
+            args = self.parameters(tool_input.tool_args)
+        except p.Invalid as err:
+            raise HomeAssistantError(str(err)) from err
+        return llm.ToolResult(data=await self._handler(hass, args))
+
+
+async def _find_change(hass: HomeAssistant, args: dict) -> dict:
+    zone = dt_util.get_default_time_zone()
+    matches = _resolve(hass, args["entity"])
+    if not matches:
+        return {"error": f"No sensor matches '{args['entity']}'", "saved": False}
+    entity_id = matches[0]
+    start, end, around = _window(args["when"])
+    spans = await async_propose(hass, entity_id, start, end, around)
+    state = hass.states.get(entity_id)
+    unit = state.attributes.get("unit_of_measurement") if state else None
+    return {
+        "entity_id": entity_id,
+        "other_matches": matches[1:],
+        "searched": {
+            "from": start.isoformat(timespec="minutes"),
+            "to": end.isoformat(timespec="minutes"),
+        },
+        "candidates": [
+            {
+                "start": iso(span["start_ms"], zone),
+                "end": iso(span["end_ms"], zone),
+                "kind": span["kind"],
+                "amount": span.get("amount"),
+                "change": span.get("change"),
+                "save_with_amount": span.get("amount", span.get("change")),
+                "unit": unit,
+            }
+            for span in spans
+        ],
+        "saved": False,
+    }
+
+
+async def _create(hass: HomeAssistant, args: dict) -> dict:
+    data = {
+        "entity_ids": args["entity_ids"],
+        "label": args["label"],
+        "start_ms": parse_ms(args["start"]),
+        "end_ms": parse_ms(args["end"]) if args.get("end") else None,
+        "note": args.get("note", ""),
+        "tags": args.get("tags", []),
+        "amount": args.get("amount"),
+    }
+    created = await async_create(hass, data)
+    return {"annotation": summarize(created, dt_util.get_default_time_zone())}
+
+
+async def _id(hass: HomeAssistant, annotation_id: str) -> str:
+    if annotation_id.strip().lower() not in ("last", "latest", "that"):
+        return annotation_id
+    # Most recently created, not most recent start.
+    recent = await async_list(hass, limit=50)
+    if not recent:
+        raise HomeAssistantError("There are no annotations yet")
+    return max(recent, key=lambda a: a["created"])["id"]
+
+
+async def _list(hass: HomeAssistant, args: dict) -> dict:
+    zone = dt_util.get_default_time_zone()
+    start, end, _around = _window(args["when"])
+    entity_ids = _resolve(hass, args["entity"])[:1] if args.get("entity") else None
+    found = await async_list(
+        hass,
+        start_ms=int(start.timestamp() * 1000),
+        end_ms=int(end.timestamp() * 1000),
+        entity_ids=entity_ids,
+        label=args.get("label"),
+        limit=args["limit"],
+    )
+    return {"annotations": [summarize(a, zone) for a in found], "count": len(found)}
+
+
+async def _update(hass: HomeAssistant, args: dict) -> dict:
+    changes: dict = {k: args[k] for k in ("label", "note", "tags") if k in args}
+    if "start" in args:
+        changes["start_ms"] = parse_ms(args["start"])
+    if "end" in args:
+        changes["end_ms"] = parse_ms(args["end"])
+    updated = await async_update(hass, await _id(hass, args["annotation_id"]), changes)
+    return {"annotation": summarize(updated, dt_util.get_default_time_zone())}
+
+
+async def _delete(hass: HomeAssistant, args: dict) -> dict:
+    annotation_id = await _id(hass, args["annotation_id"])
+    await async_delete(hass, annotation_id)
+    return {"deleted": annotation_id}
+
+
+def _prompter(hass: HomeAssistant):
+    prompter = hass.data.get(DOMAIN, {}).get(KEY_PROMPTER)
+    if prompter is None:
+        raise HomeAssistantError("Annotations is not set up")
+    return prompter
+
+
+async def _pending(hass: HomeAssistant, args: dict) -> dict:
+    prompter = _prompter(hass)
+    items = await hass.async_add_executor_job(
+        prompter.store.open_pending, args["limit"]
+    )
+    return {
+        "pending": [
+            {
+                "pending_id": item["id"],
+                "description": prompter.describe(item),
+                "looks_like": [
+                    {"label": s["label"], "confidence": s["confidence"]}
+                    for s in await prompter.async_suggest(item)
+                ],
+            }
+            for item in items
+        ]
+    }
+
+
+async def _answer(hass: HomeAssistant, args: dict) -> dict:
+    created = await _prompter(hass).async_answer(args["pending_id"], args["label"])
+    return {"annotation": summarize(created, dt_util.get_default_time_zone())}
+
+
+async def _dismiss(hass: HomeAssistant, args: dict) -> dict:
+    await _prompter(hass).async_dismiss(args["pending_id"])
+    return {"dismissed": args["pending_id"]}
+
+
+def create_tools() -> list[llm.Tool]:
+    def tool(name, description, schema, handler, read_only):
+        return AnnotationsTool(name, description, schema, handler, read_only)
+
+    return [
+        tool(
+            "find_change",
+            "Find the change the user means on a sensor (usage on a meter, a "
+            "spike, a rise or a drop) near a time. Read-only: saves nothing.",
+            FIND_CHANGE,
+            _find_change,
+            True,
+        ),
+        tool(
+            "create",
+            "Save an annotation. Only after the user confirmed label and span.",
+            CREATE,
+            _create,
+            False,
+        ),
+        tool("list", "List annotations in a period.", LIST, _list, True),
+        tool("update", "Change an annotation.", UPDATE, _update, False),
+        tool("delete", "Delete an annotation.", BY_ID, _delete, False),
+        tool(
+            "pending",
+            "Changes waiting for an answer to 'what was that?', newest first.",
+            PENDING,
+            _pending,
+            True,
+        ),
+        tool(
+            "answer",
+            "Answer a 'what was that?' prompt with the user's label; saves it.",
+            ANSWER,
+            _answer,
+            False,
+        ),
+        tool("dismiss", "Drop a 'what was that?' prompt.", DISMISS, _dismiss, False),
+    ]

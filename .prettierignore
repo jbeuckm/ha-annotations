@@ -1,4 +1,4 @@
-custom_components/household_activity/frontend/
+custom_components/annotations/frontend/
 pnpm-lock.yaml
 .venv/
 node_modules/

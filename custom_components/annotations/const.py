@@ -1,0 +1,51 @@
+"""Constants for Annotations."""
+
+from __future__ import annotations
+
+DOMAIN = "annotations"
+DB_FILENAME = "annotations.db"
+KEY_STORE = "store"
+KEY_PROMPTER = "prompter"
+
+# The panel lives at /annotations, so static files need their own prefix.
+FRONTEND_URL = "/annotations_static/annotations.js"
+PANEL_URL_PATH = "annotations"
+PANEL_COMPONENT = "annotations-panel"
+PANEL_TITLE = "Annotations"
+PANEL_ICON = "mdi:tag-text-outline"
+
+EVENT_CHANGED = f"{DOMAIN}_changed"
+
+MAX_LABEL = 64
+MAX_NOTE = 2000
+MAX_TAGS = 20
+MAX_ENTITIES = 50
+
+# "What was that?" prompts. Entities are watched once they have an annotation.
+CONF_DETECT = "detect"
+CONF_NOTIFY_TARGETS = "notify_targets"
+CONF_QUICK_LABELS = "quick_labels"
+CONF_ANNOUNCE_ENTITY = "announce_entity"
+CONF_THROTTLE_MINUTES = "throttle_minutes"
+CONF_QUIET_START = "quiet_start"
+CONF_QUIET_END = "quiet_end"
+CONF_MIN_STEPS = "min_steps"
+
+DEFAULT_DETECT = True
+DEFAULT_QUICK_LABELS = True
+DEFAULT_THROTTLE_MINUTES = 30
+DEFAULT_QUIET_START = "22:00:00"
+DEFAULT_QUIET_END = "07:00:00"
+DEFAULT_MIN_STEPS = 3
+
+SCAN_MINUTES = 10
+SCAN_LOOKBACK_HOURS = 6
+GAP_MINUTES = 10
+# A change that ended this recently may still be going; wait for it to settle.
+SETTLE_MINUTES = 10
+PENDING_TTL_HOURS = 24
+# A level sensor's change must be this share of its range over a day.
+LEVEL_MIN_SHARE = 0.25
+
+ACTION_PREFIX = "ANNOTATIONS"
+NOTIFY_LABEL_COUNT = 3

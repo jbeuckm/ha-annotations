@@ -1,0 +1,209 @@
+"""Tests for "what was that?" prompts: detection, throttling and answers."""
+
+from __future__ import annotations
+
+from datetime import UTC, datetime, timedelta
+from types import SimpleNamespace
+from unittest.mock import AsyncMock, MagicMock
+
+import pytest
+from homeassistant.exceptions import ServiceValidationError
+
+from custom_components.annotations import runtime as runtime_module
+from custom_components.annotations.const import DOMAIN, KEY_STORE
+from custom_components.annotations.detect import encode_action
+from custom_components.annotations.runtime import Prompter
+from custom_components.annotations.store import AnnotationStore
+
+NOW = datetime(2026, 1, 15, 16, 0, tzinfo=UTC)
+MIN = 60_000
+GAS = SimpleNamespace(
+    attributes={
+        "state_class": "total_increasing",
+        "device_class": "gas",
+        "unit_of_measurement": "ft³",
+        "friendly_name": "gas_meter Total",
+    }
+)
+
+
+def _ms(dt):
+    return int(dt.timestamp() * 1000)
+
+
+@pytest.fixture(autouse=True)
+def clock(monkeypatch):
+    monkeypatch.setattr(
+        runtime_module,
+        "dt_util",
+        SimpleNamespace(
+            utcnow=lambda: NOW,
+            as_local=lambda d: d,
+            get_default_time_zone=lambda: UTC,
+        ),
+    )
+
+
+@pytest.fixture
+def store(tmp_path):
+    return AnnotationStore(str(tmp_path / "a.db"))
+
+
+@pytest.fixture
+def hass(store):
+    async def run(fn, *args):
+        return fn(*args)
+
+    hass = MagicMock()
+    hass.async_add_executor_job = AsyncMock(side_effect=run)
+    hass.services.async_call = AsyncMock()
+    hass.services.has_service = MagicMock(return_value=False)
+    hass.states.get = MagicMock(return_value=GAS)
+    hass.data = {DOMAIN: {KEY_STORE: store}}
+    return hass
+
+
+def _shower_points():
+    """Quiet, then 6 × 2 ft³ ticks starting 40 minutes ago."""
+    start = NOW - timedelta(minutes=40)
+    pts = [(_ms(NOW - timedelta(hours=5)), 1000.0)]
+    for i in range(7):
+        pts.append((_ms(start + timedelta(minutes=2 * i)), 1000.0 + 2 * (i + 1)))
+    return pts
+
+
+def _prompter(hass, store, **options):
+    prompter = Prompter(
+        hass, store, {"quiet_start": "00:00", "quiet_end": "00:00", **options}
+    )
+    prompter._async_points = AsyncMock(return_value=_shower_points())
+    return prompter
+
+
+def _annotate(store, label="shower", hours_ago=24, amount=14):
+    start = _ms(NOW - timedelta(hours=hours_ago))
+    return store.create(
+        {
+            "label": label,
+            "start_ms": start,
+            "end_ms": start + 12 * MIN,
+            "entity_ids": ["sensor.gas"],
+            "amount": amount,
+        }
+    )
+
+
+class DescribeScan:
+    async def it_watches_only_annotated_entities(self, hass, store):
+        prompter = _prompter(hass, store)
+        assert await prompter.async_scan() == []
+        prompter._async_points.assert_not_called()
+
+    async def it_raises_a_prompt_but_saves_no_annotation(self, hass, store):
+        _annotate(store)
+        prompter = _prompter(hass, store)
+        [item] = await prompter.async_scan()
+        assert item["amount"] == 14
+        assert len(store.list()) == 1  # only the user's own annotation
+        assert store.open_pending()[0]["id"] == item["id"]
+
+    async def it_notifies_with_the_best_guesses_first(self, hass, store):
+        _annotate(store, "laundry", hours_ago=30, amount=60)
+        _annotate(store, "shower", hours_ago=24, amount=14)
+        prompter = _prompter(hass, store, notify_targets=["notify.mobile_app_phone"])
+        [item] = await prompter.async_scan()
+        call = hass.services.async_call.call_args_list[0]
+        assert call.args[:2] == ("notify", "mobile_app_phone")
+        data = call.args[2]
+        assert "Looks like shower?" in data["message"]
+        titles = [a["title"] for a in data["data"]["actions"]]
+        assert titles[0] == "shower"
+        assert titles[-2:] == ["Something else…", "Dismiss"]
+        assert data["data"]["actions"][0]["action"] == encode_action(
+            item["id"], "label", "shower"
+        )
+
+    async def it_leaves_out_quick_labels_when_turned_off(self, hass, store):
+        _annotate(store)
+        prompter = _prompter(
+            hass, store, notify_targets=["mobile_app_phone"], quick_labels=False
+        )
+        await prompter.async_scan()
+        titles = [
+            a["title"]
+            for a in hass.services.async_call.call_args.args[2]["data"]["actions"]
+        ]
+        assert titles == ["Something else…", "Dismiss"]
+
+    async def it_throttles_and_respects_quiet_hours(self, hass, store):
+        _annotate(store)
+        store.mark_prompted("sensor.gas", _ms(NOW - timedelta(minutes=10)))
+        prompter = _prompter(hass, store, notify_targets=["mobile_app_phone"])
+        assert len(await prompter.async_scan()) == 1
+        hass.services.async_call.assert_not_called()
+
+        quiet = _prompter(
+            hass, store, notify_targets=["p"], quiet_start="15:00", quiet_end="17:00"
+        )
+        store.mark_prompted("sensor.gas", 0)
+        store.close_pending(store.open_pending()[0]["id"], "dismissed")
+        store.expire_pending(_ms(NOW) + 1)
+        assert len(await quiet.async_scan()) == 1
+        hass.services.async_call.assert_not_called()
+
+    async def it_can_announce_out_loud(self, hass, store):
+        _annotate(store)
+        prompter = _prompter(hass, store, announce_entity="assist_satellite.kitchen")
+        await prompter.async_scan()
+        domain, service, data = hass.services.async_call.call_args.args
+        assert (domain, service) == ("assist_satellite", "announce")
+        assert data["message"].startswith("What was that?")
+
+    async def it_does_nothing_when_turned_off_or_per_entity_off(self, hass, store):
+        _annotate(store)
+        assert await _prompter(hass, store, detect=False).async_scan() == []
+        store.set_watched("sensor.gas", enabled=False)
+        assert await _prompter(hass, store).async_scan() == []
+
+    async def it_uses_a_per_entity_minimum(self, hass, store):
+        _annotate(store)
+        store.set_watched("sensor.gas", min_steps=20)
+        assert await _prompter(hass, store).async_scan() == []
+
+
+class DescribeAnswer:
+    async def it_creates_the_annotation_from_the_answer(self, hass, store):
+        _annotate(store)
+        prompter = _prompter(hass, store)
+        [item] = await prompter.async_scan()
+        created = await prompter.async_answer(item["id"], "hot shower")
+        assert created["label"] == "hot shower"
+        assert (created["start"], created["end"]) == (item["start"], item["end"])
+        assert created["amount"] == 14
+        assert store.open_pending() == []
+        with pytest.raises(ServiceValidationError):
+            await prompter.async_answer(item["id"], "again")
+
+    async def it_answers_from_notification_buttons_and_replies(self, hass, store):
+        _annotate(store)
+        prompter = _prompter(hass, store)
+        [item] = await prompter.async_scan()
+        await prompter._handle_action(
+            SimpleNamespace(
+                data={
+                    "action": encode_action(item["id"], "reply"),
+                    "reply_text": "bath",
+                }
+            )
+        )
+        assert store.list(label="bath")
+
+    async def it_dismisses(self, hass, store):
+        _annotate(store)
+        prompter = _prompter(hass, store)
+        [item] = await prompter.async_scan()
+        await prompter._handle_action(
+            SimpleNamespace(data={"action": encode_action(item["id"], "dismiss")})
+        )
+        assert store.open_pending() == []
+        assert len(store.list()) == 1

@@ -1,0 +1,69 @@
+create:
+  fields:
+    entity_id:
+      required: true
+      selector:
+        entity:
+          multiple: true
+    label:
+      required: true
+      example: shower
+      selector:
+        text:
+    start:
+      required: false
+      selector:
+        datetime:
+    end:
+      required: false
+      selector:
+        datetime:
+    note:
+      required: false
+      selector:
+        text:
+          multiline: true
+    tags:
+      required: false
+      selector:
+        text:
+          multiple: true
+update:
+  fields:
+    annotation_id:
+      required: true
+      selector:
+        text:
+    entity_id:
+      required: false
+      selector:
+        entity:
+          multiple: true
+    label:
+      required: false
+      selector:
+        text:
+    start:
+      required: false
+      selector:
+        datetime:
+    end:
+      required: false
+      selector:
+        datetime:
+    note:
+      required: false
+      selector:
+        text:
+          multiline: true
+    tags:
+      required: false
+      selector:
+        text:
+          multiple: true
+delete:
+  fields:
+    annotation_id:
+      required: true
+      selector:
+        text:

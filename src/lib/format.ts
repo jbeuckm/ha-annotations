@@ -1,14 +1,32 @@
-import type { ActivityEvent, HassLike } from "./types";
+import type { HassLike } from "./types";
 
-export function meterName(hass: HassLike, entityId: string): string {
+export function entityName(hass: HassLike, entityId: string): string {
   const name = hass.states[entityId]?.attributes.friendly_name;
-  // Device-derived names such as "gas_meter Reading" read better with spaces.
+  // Device-derived names such as "gas_meter Total" read better with spaces.
   return typeof name === "string" && name ? name.replace(/_/g, " ") : entityId;
 }
 
-export function meterUnit(hass: HassLike, entityId: string): string {
+export function entityUnit(hass: HassLike, entityId: string): string {
   const unit = hass.states[entityId]?.attributes.unit_of_measurement;
   return typeof unit === "string" ? unit : "";
+}
+
+export function isCumulative(hass: HassLike, entityId: string): boolean {
+  const stateClass = hass.states[entityId]?.attributes.state_class;
+  return stateClass === "total" || stateClass === "total_increasing";
+}
+
+/** Sensors with a numeric state, for the "add entity" picker. */
+export function numericEntities(hass: HassLike): string[] {
+  return Object.values(hass.states)
+    .filter(
+      (s) =>
+        /^(sensor|number|input_number)\./.test(s.entity_id) &&
+        s.state !== "" &&
+        Number.isFinite(Number(s.state))
+    )
+    .map((s) => s.entity_id)
+    .sort();
 }
 
 /** "40 L" or "1.25 kWh": at most two decimals, no trailing zeros. */
@@ -25,10 +43,10 @@ function clock(ms: number, locale?: string, timeZone?: string): string {
   });
 }
 
-/** "Thu 15 Jan, 15:00–15:12" in the given locale and time zone. */
+/** "Thu 15 Jan, 15:00–15:12", or one time for a point. */
 export function formatSpan(
   start: number,
-  end: number,
+  end: number | null,
   locale?: string,
   timeZone?: string
 ): string {
@@ -39,18 +57,65 @@ export function formatSpan(
     timeZone,
   });
   const from = clock(start, locale, timeZone);
-  if (end <= start) return `${day}, ${from}`;
-  return `${day}, ${from}–${clock(end, locale, timeZone)}`;
+  if (end === null || end <= start) return `${day}, ${from}`;
+  const sameDay =
+    new Date(start).toDateString() === new Date(end).toDateString();
+  const to = sameDay
+    ? clock(end, locale, timeZone)
+    : formatSpan(end, null, locale, timeZone);
+  return `${day}, ${from}–${to}`;
 }
 
-export function eventAmounts(hass: HassLike, event: ActivityEvent): string[] {
-  return Object.keys(event.meters)
-    .sort()
-    .map(
-      (entityId) =>
-        `${meterName(hass, entityId)} ${formatAmount(
-          event.meters[entityId].amount,
-          meterUnit(hass, entityId)
-        )}`
-    );
+/** Value of a step series at a time (the last reading at or before it). */
+export function valueAt(
+  points: [number, number][],
+  ms: number
+): number | undefined {
+  let value: number | undefined;
+  for (const [t, v] of points) {
+    if (t > ms) break;
+    value = v;
+  }
+  return value;
+}
+
+/** For a cumulative meter, how much it used over a span. */
+export function amountOver(
+  points: [number, number][],
+  start: number,
+  end: number
+): number | null {
+  const a = valueAt(points, start);
+  const b = valueAt(points, end);
+  if (a === undefined || b === undefined || b < a) return null;
+  return Math.round((b - a) * 1000) / 1000;
+}
+
+/** "a, b, c" text to clean tags. */
+export function parseTags(text: string): string[] {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const raw of text.split(",")) {
+    const tag = raw.trim().replace(/\s+/g, " ");
+    if (tag && !seen.has(tag.toLowerCase())) {
+      seen.add(tag.toLowerCase());
+      out.push(tag);
+    }
+  }
+  return out;
+}
+
+/** Local "YYYY-MM-DDTHH:MM" for datetime-local inputs, and back. */
+export function toLocalInput(ms: number): string {
+  const d = new Date(ms);
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(
+    d.getHours()
+  )}:${pad(d.getMinutes())}`;
+}
+
+export function fromLocalInput(value: string): number | null {
+  if (!value) return null;
+  const ms = new Date(value).getTime();
+  return Number.isFinite(ms) ? ms : null;
 }

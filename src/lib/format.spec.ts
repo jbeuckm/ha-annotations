@@ -1,22 +1,33 @@
 import { describe, expect, it } from "vitest";
-import { eventAmounts, formatAmount, formatSpan, meterName } from "./format";
-import type { ActivityEvent, HassLike } from "./types";
+import {
+  amountOver,
+  entityName,
+  formatAmount,
+  formatSpan,
+  fromLocalInput,
+  parseTags,
+  toLocalInput,
+  valueAt,
+} from "./format";
+import type { HassLike } from "./types";
 
 const hass = {
   states: {
-    "sensor.water": {
-      entity_id: "sensor.water",
-      state: "1",
-      attributes: { friendly_name: "Water meter", unit_of_measurement: "L" },
-    },
     "sensor.gas": {
       entity_id: "sensor.gas",
       state: "1",
-      attributes: { friendly_name: "gas_meter Reading" },
+      attributes: { friendly_name: "gas_meter Total" },
     },
   },
   connection: { sendMessagePromise: async () => ({}) },
 } as unknown as HassLike;
+
+describe("entityName", () => {
+  it("replaces underscores and falls back to the id", () => {
+    expect(entityName(hass, "sensor.gas")).toBe("gas meter Total");
+    expect(entityName(hass, "sensor.none")).toBe("sensor.none");
+  });
+});
 
 describe("formatAmount", () => {
   it("rounds to two decimals and adds the unit", () => {
@@ -25,42 +36,61 @@ describe("formatAmount", () => {
   });
 });
 
-describe("meterName", () => {
-  it("replaces underscores in device-derived names", () => {
-    expect(meterName(hass, "sensor.gas")).toBe("gas meter Reading");
-    expect(meterName(hass, "sensor.none")).toBe("sensor.none");
-  });
-});
-
 describe("formatSpan", () => {
-  it("shows the day and both times in the given zone", () => {
+  it("shows the day and both times", () => {
     const start = Date.parse("2026-01-15T14:00:00Z");
-    const text = formatSpan(
-      start,
-      start + 12 * 60_000,
-      "en-GB",
-      "Europe/Berlin"
-    );
-    expect(text).toBe("Thu 15 Jan, 15:00–15:12");
+    expect(
+      formatSpan(start, start + 12 * 60_000, "en-GB", "Europe/Berlin")
+    ).toBe("Thu 15 Jan, 15:00–15:12");
   });
 
-  it("shows one time for an instant", () => {
+  it("shows one time for a moment", () => {
     const start = Date.parse("2026-01-15T14:00:00Z");
-    expect(formatSpan(start, start, "en-GB", "UTC")).toBe("Thu 15 Jan, 14:00");
+    expect(formatSpan(start, null, "en-GB", "UTC")).toBe("Thu 15 Jan, 14:00");
   });
 });
 
-describe("eventAmounts", () => {
-  it("names each meter, falling back to the entity id", () => {
-    const event = {
-      meters: {
-        "sensor.water": { amount: 40, start: 0, end: 0 },
-        "sensor.other": { amount: 2, start: 0, end: 0 },
-      },
-    } as unknown as ActivityEvent;
-    expect(eventAmounts(hass, event)).toEqual([
-      "sensor.other 2",
-      "Water meter 40 L",
+describe("amountOver", () => {
+  const points: [number, number][] = [
+    [0, 100],
+    [10, 102],
+    [20, 110],
+  ];
+
+  it("is how much a meter used over a span", () => {
+    expect(valueAt(points, 15)).toBe(102);
+    expect(amountOver(points, 5, 25)).toBe(10);
+  });
+
+  it("is null without readings or after a reset", () => {
+    expect(amountOver(points, -5, 5)).toBeNull();
+    expect(
+      amountOver(
+        [
+          [0, 5],
+          [1, 1],
+        ],
+        0,
+        1
+      )
+    ).toBeNull();
+  });
+});
+
+describe("parseTags", () => {
+  it("splits, trims and de-duplicates", () => {
+    expect(parseTags(" bath, Bath,, hot  water ")).toEqual([
+      "bath",
+      "hot water",
     ]);
+  });
+});
+
+describe("local datetime inputs", () => {
+  it("round-trips to the minute", () => {
+    const ms = new Date(2026, 0, 15, 7, 5).getTime();
+    expect(toLocalInput(ms)).toBe("2026-01-15T07:05");
+    expect(fromLocalInput("2026-01-15T07:05")).toBe(ms);
+    expect(fromLocalInput("")).toBeNull();
   });
 });

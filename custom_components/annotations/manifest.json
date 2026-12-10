@@ -1,0 +1,20 @@
+{
+  "domain": "annotations",
+  "name": "Annotations",
+  "codeowners": ["@jbeuckm"],
+  "config_flow": true,
+  "dependencies": [
+    "frontend",
+    "http",
+    "panel_custom",
+    "recorder",
+    "websocket_api"
+  ],
+  "documentation": "https://github.com/jbeuckm/ha-annotations",
+  "integration_type": "service",
+  "iot_class": "calculated",
+  "issue_tracker": "https://github.com/jbeuckm/ha-annotations/issues",
+  "requirements": [],
+  "single_config_entry": true,
+  "version": "0.2.0"
+}

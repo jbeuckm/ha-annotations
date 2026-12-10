@@ -1,0 +1,496 @@
+import { LitElement, css, html, nothing, svg } from "lit";
+import {
+  CHANGED_EVENT,
+  fetchHistory,
+  fetchLabels,
+  listAnnotations,
+} from "../lib/api";
+import {
+  amountOver,
+  entityName,
+  isCumulative,
+  numericEntities,
+} from "../lib/format";
+import {
+  HOUR,
+  PERIODS,
+  colorFor,
+  entitiesWithAnnotations,
+  lastPeriod,
+  pan,
+  plottedEntities,
+  xOf,
+  zoom,
+  type Range,
+} from "../lib/timeline";
+import type {
+  Annotation,
+  AnnotationDraft,
+  HassLike,
+  HistoryPoint,
+} from "../lib/types";
+import "./annotation-chart";
+import "./annotation-editor";
+import { buttonStyles } from "./shared-styles";
+
+/** The timeline graph: every annotation in a period as bands, and a chart
+ * row for each entity that has annotations in view (plus any you add).
+ * `entities` fixes the rows instead (the card). */
+export class AnnotationsTimeline extends LitElement {
+  static properties = {
+    hass: { attribute: false },
+    entities: { attribute: false },
+    hours: { type: Number },
+    range: { attribute: false },
+    _annotations: { state: true },
+    _history: { state: true },
+    _added: { state: true },
+    _removed: { state: true },
+    _draft: { state: true },
+    _labels: { state: true },
+    _adding: { state: true },
+    _loading: { state: true },
+  };
+
+  declare hass?: HassLike;
+  declare entities: string[] | null;
+  declare hours: number;
+  declare range: Range;
+  declare _annotations: Annotation[];
+  declare _history: Record<string, HistoryPoint[]>;
+  declare _added: string[];
+  declare _removed: string[];
+  declare _draft: AnnotationDraft | null;
+  declare _labels: string[];
+  declare _adding: boolean;
+  declare _loading: boolean;
+
+  private _loadedKey = "";
+  private _unsubscribe?: () => void;
+  private _subscribed = false;
+
+  constructor() {
+    super();
+    this.entities = null;
+    this.hours = 24;
+    this.range = lastPeriod(24 * HOUR, Date.now());
+    this._annotations = [];
+    this._history = {};
+    this._added = [];
+    this._removed = [];
+    this._draft = null;
+    this._labels = [];
+    this._adding = false;
+    this._loading = false;
+  }
+
+  static styles = [
+    buttonStyles,
+    css`
+      :host {
+        display: block;
+      }
+      nav {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 6px;
+        padding: 8px 16px;
+      }
+      nav .range {
+        flex: 1 1 12em;
+        text-align: center;
+        font-weight: 500;
+      }
+      nav button[aria-pressed="true"] {
+        border-color: var(--primary-color);
+        color: var(--primary-color);
+      }
+      .lane {
+        display: block;
+        width: 100%;
+        height: 40px;
+      }
+      .lane text {
+        font-size: 11px;
+        fill: var(--primary-text-color);
+        pointer-events: none;
+      }
+      .lane rect {
+        cursor: pointer;
+      }
+      .row {
+        padding: 4px 16px 8px;
+        border-top: 1px solid var(--divider-color, #eee);
+      }
+      .row header {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        font-size: 0.9em;
+      }
+      .row header .name {
+        flex: 1;
+      }
+      .add {
+        display: flex;
+        gap: 6px;
+        padding: 8px 16px;
+        align-items: center;
+      }
+      .add input {
+        flex: 1;
+      }
+      .empty {
+        padding: 16px;
+      }
+      [hidden] {
+        display: none !important;
+      }
+      .axis {
+        font-size: 11px;
+        fill: var(--secondary-text-color);
+      }
+    `,
+  ];
+
+  connectedCallback(): void {
+    super.connectedCallback();
+    this._subscribed = false;
+  }
+
+  disconnectedCallback(): void {
+    super.disconnectedCallback();
+    this._unsubscribe?.();
+    this._unsubscribe = undefined;
+  }
+
+  protected willUpdate(changed: Map<string, unknown>): void {
+    if (changed.has("hours") && !changed.has("range") && this.hours) {
+      this.range = lastPeriod(this.hours * HOUR, Date.now());
+    }
+  }
+
+  protected updated(): void {
+    if (!this.hass) return;
+    if (!this._subscribed) {
+      this._subscribed = true;
+      void this._subscribe();
+    }
+    const key = `${this.range.from}|${this.range.to}|${this.rows().join(",")}`;
+    if (key !== this._loadedKey) {
+      this._loadedKey = key;
+      void this.reload();
+    }
+  }
+
+  private async _subscribe() {
+    const subscribe = this.hass?.connection.subscribeEvents;
+    if (!subscribe) return;
+    try {
+      this._unsubscribe = await subscribe.call(
+        this.hass!.connection,
+        () => {
+          this._loadedKey = "";
+          void this.reload();
+        },
+        CHANGED_EVENT
+      );
+    } catch {
+      // Non-admin users cannot subscribe to custom events; reload on save.
+    }
+  }
+
+  /** The entity rows shown. */
+  rows(): string[] {
+    if (this.entities) return this.entities;
+    return plottedEntities(
+      entitiesWithAnnotations(this._annotations),
+      this._added,
+      this._removed
+    );
+  }
+
+  async reload(): Promise<void> {
+    if (!this.hass) return;
+    const hass = this.hass;
+    const { from, to } = this.range;
+    this._loading = true;
+    try {
+      const [annotations, labels] = await Promise.all([
+        listAnnotations(hass, {
+          start_ms: Math.floor(from),
+          end_ms: Math.ceil(to),
+          entity_ids: this.entities ?? undefined,
+          limit: 2000,
+        }),
+        fetchLabels(hass).catch(() => ({ labels: [], tags: [] })),
+      ]);
+      this._annotations = annotations;
+      this._labels = labels.labels;
+      const rows = this.rows();
+      this._history = await fetchHistory(hass, rows, from, to).catch(
+        () => ({})
+      );
+    } finally {
+      this._loading = false;
+    }
+  }
+
+  setRange(range: Range): void {
+    this.range = range;
+  }
+
+  private _period(ms: number) {
+    this.range = lastPeriod(ms, Date.now());
+  }
+
+  private _onAnnotate(ev: CustomEvent) {
+    const { entityId, start, end } = ev.detail as {
+      entityId: string;
+      start: number;
+      end: number | null;
+    };
+    const hass = this.hass;
+    const points = this._history[entityId] ?? [];
+    const amount =
+      hass && end !== null && isCumulative(hass, entityId)
+        ? amountOver(points, start, end)
+        : null;
+    this._draft = {
+      start,
+      end,
+      label: "",
+      note: "",
+      tags: [],
+      entity_ids: [entityId],
+      amount,
+    };
+  }
+
+  private _onEdit(ev: CustomEvent) {
+    this.edit((ev.detail as { annotation: Annotation }).annotation);
+  }
+
+  edit(a: Annotation): void {
+    this._draft = {
+      id: a.id,
+      start: a.start,
+      end: a.end,
+      label: a.label,
+      note: a.note,
+      tags: a.tags,
+      entity_ids: a.entity_ids,
+      amount: a.amount ?? null,
+    };
+  }
+
+  private _closeEditor() {
+    this._draft = null;
+    this._loadedKey = "";
+    void this.reload();
+  }
+
+  private _addEntity(value: string) {
+    const id = value.trim();
+    if (!id || !this.hass?.states[id]) return;
+    this._removed = this._removed.filter((e) => e !== id);
+    if (!this._added.includes(id)) this._added = [...this._added, id];
+    this._adding = false;
+  }
+
+  private _removeEntity(id: string) {
+    this._added = this._added.filter((e) => e !== id);
+    if (!this._removed.includes(id)) this._removed = [...this._removed, id];
+  }
+
+  private _renderLane() {
+    const width = 1000;
+    const range = this.range;
+    const sorted = [...this._annotations].sort((a, b) => a.start - b.start);
+    // Stack overlapping bands into up to three tracks.
+    const trackEnds: number[] = [];
+    const placed = sorted.map((a) => {
+      const end = a.end ?? a.start;
+      let track = trackEnds.findIndex((e) => e < a.start);
+      if (track === -1) {
+        track = Math.min(trackEnds.length, 2);
+      }
+      trackEnds[track] = Math.max(trackEnds[track] ?? 0, end);
+      return { a, track };
+    });
+    const ticks = 6;
+    return html`<svg
+      class="lane"
+      viewBox="0 0 ${width} 40"
+      preserveAspectRatio="none"
+      role="img"
+      aria-label="All annotations in this period"
+    >
+      ${Array.from({ length: ticks + 1 }, (_, i) => {
+        const ms = range.from + ((range.to - range.from) * i) / ticks;
+        const x = (width * i) / ticks;
+        const text = new Date(ms).toLocaleString(this.hass?.locale?.language, {
+          hour: "2-digit",
+          minute: "2-digit",
+          ...(range.to - range.from > 36 * HOUR
+            ? { day: "numeric", month: "short" }
+            : {}),
+        });
+        return svg`<text class="axis" x=${Math.min(width - 60, x + 2)} y="39">${text}</text>`;
+      })}
+      ${placed.map(({ a, track }) => {
+        const x0 = Math.max(0, xOf(a.start, range, width));
+        const x1 = Math.min(width, xOf(a.end ?? a.start, range, width));
+        const w = Math.max(3, x1 - x0);
+        const y = 2 + track * 10;
+        return svg`<g @click=${() => this.edit(a)}>
+          <rect x=${x0} y=${y} width=${w} height="9" rx="2" fill=${colorFor(a)} fill-opacity="0.8"><title>${a.label}</title></rect>
+          ${w > 40 ? svg`<text x=${x0 + 3} y=${y + 8}>${a.label}</text>` : nothing}
+        </g>`;
+      })}
+    </svg>`;
+  }
+
+  render() {
+    const hass = this.hass;
+    if (!hass) return nothing;
+    const range = this.range;
+    const rows = this.rows();
+    const span = range.to - range.from;
+    const label = `${new Date(range.from).toLocaleString(
+      hass.locale?.language,
+      {
+        dateStyle: "medium",
+        timeStyle: "short",
+      }
+    )} – ${new Date(range.to).toLocaleString(hass.locale?.language, {
+      dateStyle:
+        new Date(range.from).toDateString() !==
+        new Date(range.to).toDateString()
+          ? "medium"
+          : undefined,
+      timeStyle: "short",
+    })}`;
+    return html`<nav aria-label="Period">
+        ${PERIODS.map(
+          (p) =>
+            html`<button
+              aria-pressed=${Math.abs(span - p.ms) < 60_000 ? "true" : "false"}
+              @click=${() => this._period(p.ms)}
+            >
+              ${p.label}
+            </button>`
+        )}
+        <span class="range">${label}</span>
+        <button
+          aria-label="Earlier"
+          @click=${() => (this.range = pan(range, -0.5))}
+        >
+          ‹
+        </button>
+        <button
+          aria-label="Zoom out"
+          @click=${() => (this.range = zoom(range, 2))}
+        >
+          −
+        </button>
+        <button
+          aria-label="Zoom in"
+          @click=${() => (this.range = zoom(range, 0.5))}
+        >
+          +
+        </button>
+        <button
+          aria-label="Later"
+          @click=${() => (this.range = pan(range, 0.5))}
+        >
+          ›
+        </button>
+      </nav>
+      ${this._renderLane()}
+      <annotation-editor
+        ?hidden=${!this._draft}
+        .hass=${hass}
+        .draft=${this._draft}
+        .labels=${this._labels}
+        @saved=${this._closeEditor}
+        @deleted=${this._closeEditor}
+        @cancel=${() => (this._draft = null)}
+      ></annotation-editor>
+      ${rows.length
+        ? rows.map(
+            (id) =>
+              html`<div class="row">
+                <header>
+                  <span class="name">${entityName(hass, id)}</span>
+                  ${this.entities
+                    ? nothing
+                    : html`<button
+                        class="quiet"
+                        aria-label="Remove ${entityName(
+                          hass,
+                          id
+                        )} from the graph"
+                        @click=${() => this._removeEntity(id)}
+                      >
+                        ✕
+                      </button>`}
+                </header>
+                <annotation-chart
+                  entity-id=${id}
+                  .range=${range}
+                  .points=${this._history[id] ?? []}
+                  .annotations=${this._annotations.filter((a) =>
+                    a.entity_ids.includes(id)
+                  )}
+                  .highlight=${this._draft &&
+                  this._draft.entity_ids.includes(id)
+                    ? { start: this._draft.start, end: this._draft.end }
+                    : null}
+                  @annotate=${this._onAnnotate}
+                  @edit-annotation=${this._onEdit}
+                ></annotation-chart>
+              </div>`
+          )
+        : html`<div class="empty muted">
+            ${this._loading
+              ? "Loading…"
+              : "No annotations in this period. Add an entity below, then drag across its chart to annotate."}
+          </div>`}
+      ${this.entities
+        ? nothing
+        : html`<div class="add">
+            ${this._adding
+              ? html`<input
+                    list="annotations-entities"
+                    placeholder="sensor.…"
+                    aria-label="Entity to add"
+                    @keydown=${(e: KeyboardEvent) => {
+                      if (e.key === "Enter")
+                        this._addEntity((e.target as HTMLInputElement).value);
+                    }}
+                    @change=${(e: Event) =>
+                      this._addEntity((e.target as HTMLInputElement).value)}
+                  />
+                  <datalist id="annotations-entities">
+                    ${numericEntities(hass).map(
+                      (id) =>
+                        html`<option value=${id}>
+                          ${entityName(hass, id)}
+                        </option>`
+                    )}
+                  </datalist>`
+              : html`<button @click=${() => (this._adding = true)}>
+                  + Add entity
+                </button>`}
+            <span class="muted"
+              >Drag across a chart to annotate a span; tap for a moment.</span
+            >
+          </div>`}`;
+  }
+}
+
+if (!customElements.get("annotations-timeline")) {
+  customElements.define("annotations-timeline", AnnotationsTimeline);
+}

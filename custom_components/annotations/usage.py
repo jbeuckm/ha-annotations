@@ -1,0 +1,142 @@
+"""Read-only help for annotating an apparent change: find the burst of usage
+or the change an entity had near a time, to propose a span.
+
+Cumulative meters (gas, water, energy totals) use the bump finder: runs of
+increases. Other sensors (power, temperature, humidity) use both level spikes
+and sustained rises or drops. Nothing here saves anything.
+"""
+
+from __future__ import annotations
+
+from typing import Any
+
+from .bumps import detect_mode, find_bumps
+
+_UNUSABLE = {"unknown", "unavailable", "none", ""}
+# Within a rise or drop, a reversal smaller than this fraction of the move
+# so far is noise, not the end of the move.
+_REVERSAL = 0.2
+# Windows shorter than this rank candidates by closeness, longer ones by size.
+NEAREST_WINDOW_MS = 90 * 60_000
+
+
+def states_to_points(states: list[Any]) -> list[tuple[float, float | None]]:
+    """Recorder states (``.state``, ``.last_changed``) as ``(ms, value)``.
+    Unusable states become ``None``, a gap for the bump finder."""
+    points: list[tuple[float, float | None]] = []
+    for item in states:
+        when = getattr(item, "last_changed", None)
+        if when is None:
+            continue
+        ms = when.timestamp() * 1000
+        raw = getattr(item, "state", None)
+        if raw is None or str(raw).strip().lower() in _UNUSABLE:
+            points.append((ms, None))
+            continue
+        try:
+            points.append((ms, float(raw)))
+        except (TypeError, ValueError):
+            points.append((ms, None))
+    points.sort(key=lambda point: point[0])
+    return points
+
+
+def change_runs(points: list[tuple[float, float | None]]) -> list[dict[str, Any]]:
+    """Sustained rises and drops: runs of movement in one direction, allowing
+    small reversals. Each is {start, end, change, kind}."""
+    pts = [(t, v) for t, v in points if v is not None]
+    runs: list[dict[str, Any]] = []
+    i = 0
+    while i < len(pts) - 1:
+        j = i + 1
+        while j < len(pts) and pts[j][1] == pts[i][1]:
+            j += 1
+        if j >= len(pts):
+            break
+        # The move starts at the last reading before the value changed.
+        start_t, start_v = pts[j - 1]
+        direction = 1 if pts[j][1] > start_v else -1
+        best = j
+        k = j + 1
+        while k < len(pts):
+            moved = (pts[best][1] - start_v) * direction
+            back = (pts[best][1] - pts[k][1]) * direction
+            if (pts[k][1] - pts[best][1]) * direction > 0:
+                best = k
+            elif back > _REVERSAL * moved:
+                break
+            k += 1
+        change = pts[best][1] - start_v
+        runs.append(
+            {
+                "start": start_t,
+                "end": pts[best][0],
+                "change": change,
+                "kind": "rise" if change > 0 else "drop",
+            }
+        )
+        i = best
+    return runs
+
+
+def _rank(
+    candidates: list[dict[str, Any]], window: tuple[float, float], around: float
+) -> list[dict[str, Any]]:
+    start, end = window
+
+    def overlaps(c: dict) -> bool:
+        return c["start_ms"] <= end and c["end_ms"] >= start
+
+    def distance(c: dict) -> float:
+        if c["start_ms"] <= around <= c["end_ms"]:
+            return 0.0
+        return min(abs(c["start_ms"] - around), abs(c["end_ms"] - around))
+
+    def size(c: dict) -> float:
+        return abs(c.get("amount") or c.get("change") or 0)
+
+    if end - start <= NEAREST_WINDOW_MS:
+        key = lambda c: (not overlaps(c), distance(c), -size(c))  # noqa: E731
+    else:
+        key = lambda c: (not overlaps(c), -size(c), distance(c))  # noqa: E731
+    return sorted(candidates, key=key)
+
+
+def propose_spans(
+    points: list[tuple[float, float | None]],
+    attributes: dict[str, Any],
+    window: tuple[float, float],
+    around_ms: float,
+    gap_minutes: float = 10,
+    limit: int = 3,
+) -> list[dict[str, Any]]:
+    """Candidate spans for an apparent change, best first."""
+    mode = detect_mode(attributes)
+    candidates: list[dict[str, Any]] = []
+    for bump in find_bumps(
+        [list(point) for point in points], mode=mode, gap_minutes=gap_minutes
+    ):
+        candidate = {
+            "start_ms": int(bump["start"]),
+            "end_ms": int(bump["end"]),
+            "kind": "usage" if mode == "counter" else "spike",
+            "amount": round(float(bump["amount"]), 3),
+        }
+        if "peak" in bump:
+            candidate["peak"] = bump["peak"]
+        candidates.append(candidate)
+    if mode != "counter":
+        values = [v for _t, v in points if v is not None]
+        spread = (max(values) - min(values)) if values else 0
+        for run in change_runs(points):
+            # Ignore wiggles: a move must be a tenth of the window's range.
+            if spread and abs(run["change"]) >= 0.1 * spread:
+                candidates.append(
+                    {
+                        "start_ms": int(run["start"]),
+                        "end_ms": int(run["end"]),
+                        "kind": run["kind"],
+                        "change": round(run["change"], 3),
+                    }
+                )
+    return _rank(candidates, window, around_ms)[:limit]

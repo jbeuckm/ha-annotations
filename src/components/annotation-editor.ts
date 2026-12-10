@@ -1,0 +1,342 @@
+import { LitElement, css, html, nothing } from "lit";
+import { deleteAnnotation, proposeSpans, saveAnnotation } from "../lib/api";
+import {
+  entityName,
+  formatAmount,
+  entityUnit,
+  formatSpan,
+  fromLocalInput,
+  parseTags,
+  toLocalInput,
+} from "../lib/format";
+import type { AnnotationDraft, HassLike } from "../lib/types";
+import { buttonStyles } from "./shared-styles";
+
+/** Create or edit one annotation. Emits `saved`, `deleted` and `cancel`. */
+export class AnnotationEditor extends LitElement {
+  static properties = {
+    hass: { attribute: false },
+    draft: { attribute: false },
+    labels: { attribute: false },
+    _label: { state: true },
+    _tags: { state: true },
+    _note: { state: true },
+    _start: { state: true },
+    _end: { state: true },
+    _entities: { state: true },
+    _busy: { state: true },
+    _error: { state: true },
+    _snapped: { state: true },
+  };
+
+  declare hass?: HassLike;
+  declare draft: AnnotationDraft | null;
+  declare labels: string[];
+  declare _label: string;
+  declare _tags: string;
+  declare _note: string;
+  declare _start: number;
+  declare _end: number | null;
+  declare _entities: string[];
+  declare _busy: boolean;
+  declare _error: string;
+  declare _snapped: string;
+  private _amount: number | null = null;
+  private _loadedFor: AnnotationDraft | null = null;
+
+  constructor() {
+    super();
+    this.labels = [];
+    this._label = "";
+    this._tags = "";
+    this._note = "";
+    this._start = 0;
+    this._end = null;
+    this._entities = [];
+    this._busy = false;
+    this._error = "";
+    this._snapped = "";
+  }
+
+  static styles = [
+    buttonStyles,
+    css`
+      :host {
+        display: block;
+        padding: 12px 16px;
+        border-top: 1px solid var(--divider-color, #e0e0e0);
+        background: var(--secondary-background-color, #f7f7f7);
+      }
+      .grid {
+        display: grid;
+        gap: 8px;
+        grid-template-columns: 1fr;
+      }
+      @media (min-width: 640px) {
+        .grid {
+          grid-template-columns: 1fr 1fr;
+        }
+        .wide {
+          grid-column: 1 / -1;
+        }
+      }
+      label {
+        display: grid;
+        gap: 4px;
+        font-size: 0.9em;
+      }
+      .chips,
+      .actions {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px;
+        align-items: center;
+      }
+      .actions {
+        margin-top: 10px;
+      }
+      .spacer {
+        flex: 1;
+      }
+      textarea {
+        min-height: 3em;
+      }
+    `,
+  ];
+
+  protected willUpdate(): void {
+    if (!this.draft) this._loadedFor = null;
+    if (this.draft && this.draft !== this._loadedFor) {
+      this._loadedFor = this.draft;
+      this._label = this.draft.label;
+      this._tags = this.draft.tags.join(", ");
+      this._note = this.draft.note;
+      this._start = this.draft.start;
+      this._end = this.draft.end;
+      this._entities = [...this.draft.entity_ids];
+      this._amount = this.draft.amount ?? null;
+      this._error = "";
+      this._snapped = "";
+    }
+  }
+
+  private _emit(name: string, detail: unknown = {}) {
+    this.dispatchEvent(
+      new CustomEvent(name, { detail, bubbles: true, composed: true })
+    );
+  }
+
+  async save(): Promise<void> {
+    if (!this.hass) return;
+    if (!this._label.trim()) {
+      this._error = "Add a label first.";
+      return;
+    }
+    this._busy = true;
+    try {
+      const saved = await saveAnnotation(this.hass, {
+        id: this.draft?.id,
+        start: this._start,
+        end: this._end,
+        label: this._label,
+        note: this._note,
+        tags: parseTags(this._tags),
+        entity_ids: this._entities,
+        amount: this._amount,
+      });
+      this._emit("saved", { annotation: saved });
+    } catch (err) {
+      this._error = (err as { message?: string })?.message ?? String(err);
+    } finally {
+      this._busy = false;
+    }
+  }
+
+  async remove(): Promise<void> {
+    const id = this.draft?.id;
+    if (!this.hass || !id) return;
+    if (!confirm(`Delete "${this.draft?.label}"?`)) return;
+    this._busy = true;
+    try {
+      await deleteAnnotation(this.hass, id);
+      this._emit("deleted", { id });
+    } catch (err) {
+      this._error = (err as { message?: string })?.message ?? String(err);
+    } finally {
+      this._busy = false;
+    }
+  }
+
+  /** Narrow a rough selection to the change inside it. */
+  async snap(): Promise<void> {
+    if (!this.hass || !this._entities.length) return;
+    const entityId = this._entities[0];
+    const end = this._end ?? this._start + 30 * 60_000;
+    const start = this._end === null ? this._start - 30 * 60_000 : this._start;
+    try {
+      const [best] = await proposeSpans(this.hass, entityId, start, end);
+      if (!best) {
+        this._snapped = "No clear change in that span.";
+        return;
+      }
+      this._start = best.start_ms;
+      this._end = best.end_ms > best.start_ms ? best.end_ms : null;
+      const size = best.amount ?? best.change;
+      if (best.amount !== undefined) this._amount = best.amount;
+      this._snapped =
+        size === undefined
+          ? `Snapped to the ${best.kind}.`
+          : `Snapped to the ${best.kind}: ${formatAmount(
+              size,
+              entityUnit(this.hass, entityId)
+            )}.`;
+    } catch (err) {
+      this._snapped = (err as { message?: string })?.message ?? String(err);
+    }
+  }
+
+  render() {
+    const hass = this.hass;
+    if (!hass || !this.draft) return nothing;
+
+    const editing = Boolean(this.draft.id);
+
+    return html`<form
+      @submit=${(ev: Event) => {
+        ev.preventDefault();
+        void this.save();
+      }}
+    >
+      <div class="muted">
+        ${editing ? "Edit annotation" : "New annotation"} ·
+        ${formatSpan(this._start, this._end, hass.locale?.language)}
+      </div>
+      <div class="grid">
+        <label class="wide"
+          >What happened?
+          <input
+            name="label"
+            autofocus
+            maxlength="64"
+            .value=${this._label}
+            @input=${(e: Event) =>
+              (this._label = (e.target as HTMLInputElement).value)}
+          />
+        </label>
+        ${this.labels.length
+          ? html`<div class="chips wide">
+              <span class="muted">Label as:</span>
+              ${this.labels
+                .slice(0, 10)
+                .map(
+                  (label) =>
+                    html`<button
+                      type="button"
+                      class="chip"
+                      @click=${() => (this._label = label)}
+                    >
+                      ${label}
+                    </button>`
+                )}
+            </div>`
+          : nothing}
+        <label
+          >Start
+          <input
+            type="datetime-local"
+            .value=${toLocalInput(this._start)}
+            @change=${(e: Event) => {
+              const ms = fromLocalInput((e.target as HTMLInputElement).value);
+              if (ms !== null) this._start = ms;
+            }}
+          />
+        </label>
+        <label
+          >End (empty for a moment)
+          <input
+            type="datetime-local"
+            .value=${this._end === null ? "" : toLocalInput(this._end)}
+            @change=${(e: Event) =>
+              (this._end = fromLocalInput(
+                (e.target as HTMLInputElement).value
+              ))}
+          />
+        </label>
+        <label
+          >Tags
+          <input
+            name="tags"
+            placeholder="comma, separated"
+            .value=${this._tags}
+            @input=${(e: Event) =>
+              (this._tags = (e.target as HTMLInputElement).value)}
+          />
+        </label>
+        <div class="chips">
+          ${this._entities.map(
+            (id) =>
+              html`<button
+                type="button"
+                class="quiet"
+                title="Remove from this annotation"
+                ?disabled=${this._entities.length === 1}
+                @click=${() =>
+                  (this._entities = this._entities.filter((e) => e !== id))}
+              >
+                ${entityName(hass, id)} ✕
+              </button>`
+          )}
+        </div>
+        <label class="wide"
+          >Note
+          <textarea
+            name="note"
+            .value=${this._note}
+            @input=${(e: Event) =>
+              (this._note = (e.target as HTMLTextAreaElement).value)}
+          ></textarea>
+        </label>
+      </div>
+      ${this._error
+        ? html`<div class="error" role="alert">${this._error}</div>`
+        : nothing}
+      ${this._snapped
+        ? html`<div class="muted">${this._snapped}</div>`
+        : nothing}
+      <div class="actions">
+        <button class="primary" type="submit" ?disabled=${this._busy}>
+          Save
+        </button>
+        <button
+          type="button"
+          @click=${() => this.snap()}
+          ?disabled=${this._busy}
+        >
+          Snap to change
+        </button>
+        <button
+          type="button"
+          class="quiet"
+          @click=${() => this._emit("cancel")}
+        >
+          Cancel
+        </button>
+        <span class="spacer"></span>
+        ${editing
+          ? html`<button
+              type="button"
+              class="quiet error"
+              @click=${() => this.remove()}
+              ?disabled=${this._busy}
+            >
+              Delete
+            </button>`
+          : nothing}
+      </div>
+    </form>`;
+  }
+}
+
+if (!customElements.get("annotation-editor")) {
+  customElements.define("annotation-editor", AnnotationEditor);
+}

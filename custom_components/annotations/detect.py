@@ -1,0 +1,146 @@
+"""Detection for "what was that?" prompts. Pure, no Home Assistant imports.
+
+A change is worth asking about when it has settled and is big enough: on a
+cumulative meter, at least `min_steps` of the meter's smallest increment (a
+gas meter counting in 2 ft³ needs 6 ft³ at the default 3); on other sensors,
+a rise or drop of at least a quarter of the range seen in the scan window
+(and at least `min_steps` of its resolution).
+"""
+
+from __future__ import annotations
+
+from datetime import time
+from typing import Any
+
+from .bumps import detect_mode, find_bumps
+from .usage import change_runs
+
+
+def meter_step(points: list[tuple[float, float | None]]) -> float | None:
+    """The meter's resolution: its smallest positive change between readings."""
+    step: float | None = None
+    previous: float | None = None
+    for _t, value in points:
+        if value is None:
+            continue
+        if previous is not None:
+            diff = round(value - previous, 9)
+            if diff > 0 and (step is None or diff < step):
+                step = diff
+        previous = value
+    return step
+
+
+def detect_changes(
+    points: list[tuple[float, float | None]],
+    attributes: dict[str, Any],
+    since_ms: float,
+    now_ms: float,
+    settle_ms: float,
+    min_steps: float,
+    gap_minutes: float,
+    min_share: float,
+    step: float | None = None,
+) -> list[dict[str, Any]]:
+    """Settled changes that end after `since_ms`, as
+    {start_ms, end_ms, kind, amount | change}."""
+    mode = detect_mode(attributes)
+    found: list[dict[str, Any]] = []
+    if mode == "counter":
+        step = step or meter_step(points)
+        minimum = min_steps * step if step else 0
+        for bump in find_bumps(
+            [list(p) for p in points], mode=mode, gap_minutes=gap_minutes
+        ):
+            if bump["amount"] + 1e-9 < minimum or bump["amount"] <= 0:
+                continue
+            found.append(
+                {
+                    "start_ms": int(bump["start"]),
+                    "end_ms": int(bump["end"]),
+                    "kind": "usage",
+                    "amount": round(float(bump["amount"]), 3),
+                }
+            )
+    else:
+        values = [v for _t, v in points if v is not None]
+        spread = (max(values) - min(values)) if values else 0
+        if spread <= 0:
+            return []
+        step = step or meter_step(points) or 0
+        floor = max(min_share * spread, min_steps * step)
+        for run in change_runs(points):
+            if abs(run["change"]) + 1e-9 >= floor:
+                found.append(
+                    {
+                        "start_ms": int(run["start"]),
+                        "end_ms": int(run["end"]),
+                        "kind": run["kind"],
+                        "change": round(run["change"], 3),
+                    }
+                )
+    return sorted(
+        (
+            c
+            for c in found
+            if c["end_ms"] > since_ms and now_ms - c["end_ms"] >= settle_ms
+        ),
+        key=lambda c: c["start_ms"],
+    )
+
+
+def in_quiet_hours(now: time, start: time, end: time) -> bool:
+    """Whether `now` falls in [start, end), which may wrap past midnight."""
+    if start == end:
+        return False
+    if start < end:
+        return start <= now < end
+    return now >= start or now < end
+
+
+def encode_action(pending_id: str, kind: str, label: str | None = None) -> str:
+    from .const import ACTION_PREFIX  # noqa: PLC0415
+
+    parts = [ACTION_PREFIX, pending_id, kind]
+    if label:
+        parts.append(label)
+    return "|".join(parts)
+
+
+def parse_action(action: str) -> tuple[str, str, str | None] | None:
+    """(pending_id, kind, label) for our notification actions, else None."""
+    from .const import ACTION_PREFIX  # noqa: PLC0415
+
+    parts = action.split("|", 3)
+    if len(parts) < 3 or parts[0] != ACTION_PREFIX:
+        return None
+    if parts[2] not in ("label", "reply", "dismiss"):
+        return None
+    label = parts[3] if len(parts) > 3 else None
+    if parts[2] == "label" and not label:
+        return None
+    return parts[1], parts[2], label
+
+
+def describe(
+    item: dict[str, Any], name: str, unit: str, zone, now_ms: float | None = None
+) -> str:
+    """'12 ft³ on Gas meter, 10:06–10:18' for notifications and voice."""
+    from datetime import datetime  # noqa: PLC0415
+
+    def clock(ms: float) -> str:
+        return datetime.fromtimestamp(ms / 1000, zone).strftime("%H:%M")
+
+    amount = item.get("amount")
+    unit_text = f" {unit}" if unit else ""
+    if item["kind"] == "usage":
+        what = f"{amount:g}{unit_text} on {name}"
+    elif item["kind"] in ("rise", "drop"):
+        verb = "rose" if item["kind"] == "rise" else "dropped"
+        what = f"{name} {verb} {abs(amount or 0):g}{unit_text}"
+    else:
+        what = f"a spike on {name}"
+    span = clock(item["start"])
+    if item["end"] > item["start"]:
+        span += f"–{clock(item['end'])}"
+    return f"{what}, {span}"

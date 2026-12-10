@@ -1,0 +1,125 @@
+"""Config flow: one step, nothing to choose. Annotations are made later.
+
+The options hold the "what was that?" prompts, all opt-in.
+"""
+
+from __future__ import annotations
+
+from typing import Any
+
+import voluptuous as vol
+from homeassistant.config_entries import (
+    ConfigEntry,
+    ConfigFlow,
+    ConfigFlowResult,
+    OptionsFlow,
+)
+from homeassistant.core import callback
+from homeassistant.helpers import selector
+
+from .const import (
+    CONF_ANNOUNCE_ENTITY,
+    CONF_DETECT,
+    CONF_MIN_STEPS,
+    CONF_NOTIFY_TARGETS,
+    CONF_QUICK_LABELS,
+    CONF_QUIET_END,
+    CONF_QUIET_START,
+    CONF_THROTTLE_MINUTES,
+    DEFAULT_DETECT,
+    DEFAULT_MIN_STEPS,
+    DEFAULT_QUICK_LABELS,
+    DEFAULT_QUIET_END,
+    DEFAULT_QUIET_START,
+    DEFAULT_THROTTLE_MINUTES,
+    DOMAIN,
+)
+
+
+class AnnotationsConfigFlow(ConfigFlow, domain=DOMAIN):
+    """One entry per Home Assistant."""
+
+    VERSION = 1
+
+    async def async_step_user(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        await self.async_set_unique_id(DOMAIN)
+        self._abort_if_unique_id_configured()
+        if user_input is not None:
+            return self.async_create_entry(title="Annotations", data={})
+        return self.async_show_form(step_id="user")
+
+    @staticmethod
+    @callback
+    def async_get_options_flow(config_entry: ConfigEntry) -> OptionsFlow:
+        return AnnotationsOptionsFlow()
+
+
+class AnnotationsOptionsFlow(OptionsFlow):
+    """Prompts: on/off, where to ask, how often, and how big a change is."""
+
+    async def async_step_init(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        if user_input is not None:
+            return self.async_create_entry(data=user_input)
+        current = dict(self.config_entry.options)
+        notify_services = sorted(self.hass.services.async_services().get("notify", {}))
+
+        def suggested(key: str, default: Any = None) -> dict:
+            return {"suggested_value": current.get(key, default)}
+
+        schema = vol.Schema(
+            {
+                vol.Required(
+                    CONF_DETECT, default=current.get(CONF_DETECT, DEFAULT_DETECT)
+                ): selector.BooleanSelector(),
+                vol.Optional(
+                    CONF_NOTIFY_TARGETS, description=suggested(CONF_NOTIFY_TARGETS, [])
+                ): selector.SelectSelector(
+                    selector.SelectSelectorConfig(
+                        options=notify_services,
+                        multiple=True,
+                        custom_value=True,
+                        mode=selector.SelectSelectorMode.DROPDOWN,
+                    )
+                ),
+                vol.Required(
+                    CONF_QUICK_LABELS,
+                    default=current.get(CONF_QUICK_LABELS, DEFAULT_QUICK_LABELS),
+                ): selector.BooleanSelector(),
+                vol.Optional(
+                    CONF_ANNOUNCE_ENTITY, description=suggested(CONF_ANNOUNCE_ENTITY)
+                ): selector.EntitySelector(
+                    selector.EntitySelectorConfig(domain="assist_satellite")
+                ),
+                vol.Required(
+                    CONF_THROTTLE_MINUTES,
+                    default=current.get(
+                        CONF_THROTTLE_MINUTES, DEFAULT_THROTTLE_MINUTES
+                    ),
+                ): selector.NumberSelector(
+                    selector.NumberSelectorConfig(
+                        min=0, max=1440, step=5, unit_of_measurement="min"
+                    )
+                ),
+                vol.Required(
+                    CONF_QUIET_START,
+                    default=current.get(CONF_QUIET_START, DEFAULT_QUIET_START),
+                ): selector.TimeSelector(),
+                vol.Required(
+                    CONF_QUIET_END,
+                    default=current.get(CONF_QUIET_END, DEFAULT_QUIET_END),
+                ): selector.TimeSelector(),
+                vol.Required(
+                    CONF_MIN_STEPS,
+                    default=current.get(CONF_MIN_STEPS, DEFAULT_MIN_STEPS),
+                ): selector.NumberSelector(
+                    selector.NumberSelectorConfig(
+                        min=1, max=100, step=1, mode=selector.NumberSelectorMode.BOX
+                    )
+                ),
+            }
+        )
+        return self.async_show_form(step_id="init", data_schema=schema)

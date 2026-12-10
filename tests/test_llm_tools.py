@@ -1,30 +1,47 @@
-"""Tests for the LLM tool output."""
+"""Tests for the voice tool helpers."""
 
 from __future__ import annotations
 
 from datetime import UTC, datetime
 from zoneinfo import ZoneInfo
 
-from custom_components.household_activity.llm_tools import LIST_UNLABELLED, summarize
+from custom_components.annotations.llm_tools import (
+    CREATE,
+    FIND_CHANGE,
+    LIST,
+    summarize,
+)
 
 
-def it_summarizes_events_in_local_time():
+def it_summarizes_in_local_time():
     start = datetime(2026, 1, 15, 14, 0, tzinfo=UTC).timestamp() * 1000
-    event = {
-        "id": "abc",
+    annotation = {
+        "id": "a1",
+        "label": "shower",
         "start": start,
-        "end": start + 600_000,
-        "meters": {"sensor.water": {"amount": 40.12345, "start": 0, "end": 0}},
+        "end": None,
+        "entity_ids": ["sensor.gas"],
+        "tags": [],
+        "note": "",
     }
-    assert summarize([event], {"sensor.water": "L"}, ZoneInfo("Europe/Berlin")) == [
-        {
-            "event_id": "abc",
-            "start": "2026-01-15T15:00:00+01:00",
-            "end": "2026-01-15T15:10:00+01:00",
-            "meters": [{"entity_id": "sensor.water", "amount": 40.123, "unit": "L"}],
-        }
-    ]
+    assert summarize(annotation, ZoneInfo("America/Chicago")) == {
+        "id": "a1",
+        "label": "shower",
+        "start": "2026-01-15T08:00:00-06:00",
+        "end": None,
+        "entity_ids": ["sensor.gas"],
+        "tags": [],
+        "note": "",
+    }
 
 
-def it_defaults_and_bounds_the_limit():
-    assert LIST_UNLABELLED({}) == {"limit": 10}
+def it_defaults_the_time_phrases():
+    assert FIND_CHANGE({"entity": "the gas"})["when"] == "just now"
+    assert LIST({})["when"] == "today"
+
+
+def it_requires_a_confirmed_span_to_create():
+    args = CREATE(
+        {"entity_ids": ["sensor.gas"], "label": "shower", "start": "2026-01-15T08:00"}
+    )
+    assert args["label"] == "shower"

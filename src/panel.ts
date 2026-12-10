@@ -1,26 +1,33 @@
 import { LitElement, css, html } from "lit";
-import "./components/activity-inbox";
-import "./components/activity-timeline";
-import type { HassLike } from "./lib/types";
+import "./components/annotations-list";
+import "./components/annotations-prompts";
+import "./components/annotations-settings";
+import "./components/annotations-timeline";
+import type { AnnotationsTimeline } from "./components/annotations-timeline";
+import { HOUR } from "./lib/timeline";
+import type { Annotation, HassLike } from "./lib/types";
 
-type Tab = "inbox" | "timeline";
+type Tab = "timeline" | "prompts" | "list" | "settings";
 
-/** The sidebar panel: Inbox and Timeline tabs. */
-export class HouseholdActivityPanel extends LitElement {
+/** The sidebar panel. Opens on the timeline graph. */
+export class AnnotationsPanel extends LitElement {
   static properties = {
     hass: { attribute: false },
     narrow: { type: Boolean },
     _tab: { state: true },
+    _pending: { state: true },
   };
 
   declare hass?: HassLike;
   declare narrow: boolean;
   declare _tab: Tab;
+  declare _pending: number;
 
   constructor() {
     super();
     this.narrow = false;
-    this._tab = "inbox";
+    this._tab = "timeline";
+    this._pending = 0;
   }
 
   static styles = css`
@@ -32,10 +39,11 @@ export class HouseholdActivityPanel extends LitElement {
     }
     header {
       display: flex;
+      flex-wrap: wrap;
       align-items: center;
-      gap: 16px;
+      gap: 8px 16px;
       padding: 0 16px;
-      height: 56px;
+      min-height: 56px;
       background: var(--app-header-background-color, var(--primary-color));
       color: var(--app-header-text-color, #fff);
     }
@@ -46,8 +54,9 @@ export class HouseholdActivityPanel extends LitElement {
     }
     [role="tablist"] {
       display: flex;
-      gap: 4px;
+      gap: 2px;
       margin-left: auto;
+      overflow-x: auto;
     }
     [role="tab"] {
       font: inherit;
@@ -55,16 +64,27 @@ export class HouseholdActivityPanel extends LitElement {
       border: 0;
       color: inherit;
       opacity: 0.75;
-      padding: 8px 12px;
+      padding: 8px 10px;
       cursor: pointer;
       border-bottom: 2px solid transparent;
+      white-space: nowrap;
     }
     [role="tab"][aria-selected="true"] {
       opacity: 1;
       border-bottom-color: currentColor;
     }
+    .badge {
+      display: inline-block;
+      min-width: 1.4em;
+      padding: 0 4px;
+      border-radius: 10px;
+      background: var(--accent-color, #ff9800);
+      color: #fff;
+      font-size: 0.8em;
+      text-align: center;
+    }
     main {
-      max-width: 960px;
+      max-width: 1200px;
       margin: 16px auto;
       background: var(--card-background-color, #fff);
       border-radius: var(--ha-card-border-radius, 12px);
@@ -72,37 +92,71 @@ export class HouseholdActivityPanel extends LitElement {
     }
   `;
 
-  private _tabButton(tab: Tab, label: string) {
+  private _tabButton(tab: Tab, label: string, badge = 0) {
     return html`<button
       role="tab"
       aria-selected=${this._tab === tab ? "true" : "false"}
       @click=${() => (this._tab = tab)}
     >
-      ${label}
+      ${label} ${badge ? html`<span class="badge">${badge}</span>` : ""}
     </button>`;
+  }
+
+  private async _show(annotation: Annotation) {
+    this._tab = "timeline";
+    await this.updateComplete;
+    const timeline = this.renderRoot.querySelector(
+      "annotations-timeline"
+    ) as AnnotationsTimeline | null;
+    if (!timeline) return;
+    const end = annotation.end ?? annotation.start;
+    const pad = Math.max(2 * HOUR, (end - annotation.start) * 2);
+    timeline.setRange({ from: annotation.start - pad, to: end + pad });
+    timeline.edit(annotation);
+  }
+
+  private _body() {
+    switch (this._tab) {
+      case "prompts":
+        return html`<annotations-prompts
+          .hass=${this.hass}
+        ></annotations-prompts>`;
+      case "list":
+        return html`<annotations-list
+          .hass=${this.hass}
+          @show-annotation=${(e: CustomEvent) =>
+            this._show((e.detail as { annotation: Annotation }).annotation)}
+        ></annotations-list>`;
+      case "settings":
+        return html`<annotations-settings
+          .hass=${this.hass}
+        ></annotations-settings>`;
+      default:
+        return html`<annotations-timeline
+          .hass=${this.hass}
+        ></annotations-timeline>`;
+    }
   }
 
   render() {
     return html`<header>
-        <h1>Activity</h1>
+        <h1>Annotations</h1>
         <div role="tablist">
-          ${this._tabButton("inbox", "Inbox")}
           ${this._tabButton("timeline", "Timeline")}
+          ${this._tabButton("prompts", "What was that?", this._pending)}
+          ${this._tabButton("list", "List")}
+          ${this._tabButton("settings", "Settings")}
         </div>
       </header>
-      <main>
-        ${this._tab === "inbox"
-          ? html`<household-activity-inbox
-              .hass=${this.hass}
-              .limit=${50}
-            ></household-activity-inbox>`
-          : html`<household-activity-timeline
-              .hass=${this.hass}
-            ></household-activity-timeline>`}
+      <main
+        @pending-count=${(e: CustomEvent) =>
+          (this._pending = (e.detail as { count: number }).count)}
+      >
+        ${this._body()}
       </main>`;
   }
 }
 
-if (!customElements.get("household-activity-panel")) {
-  customElements.define("household-activity-panel", HouseholdActivityPanel);
+if (!customElements.get("annotations-panel")) {
+  customElements.define("annotations-panel", AnnotationsPanel);
 }

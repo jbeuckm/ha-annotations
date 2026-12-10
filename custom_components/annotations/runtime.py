@@ -1,0 +1,389 @@
+"""'What was that?' prompts: watch annotated entities, ask about changes.
+
+Nothing here creates an annotation by itself. A detected change becomes a
+pending prompt; the user's answer (notification button, voice, panel)
+creates the annotation, and a dismissal drops it.
+"""
+
+from __future__ import annotations
+
+import logging
+from datetime import datetime, time, timedelta
+from functools import partial
+from typing import Any
+
+from homeassistant.core import Event, HomeAssistant, callback
+from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
+from homeassistant.helpers.event import async_track_time_interval
+from homeassistant.util import dt as dt_util
+
+from .const import (
+    CONF_ANNOUNCE_ENTITY,
+    CONF_DETECT,
+    CONF_MIN_STEPS,
+    CONF_NOTIFY_TARGETS,
+    CONF_QUICK_LABELS,
+    CONF_QUIET_END,
+    CONF_QUIET_START,
+    CONF_THROTTLE_MINUTES,
+    DEFAULT_DETECT,
+    DEFAULT_MIN_STEPS,
+    DEFAULT_QUICK_LABELS,
+    DEFAULT_QUIET_END,
+    DEFAULT_QUIET_START,
+    DEFAULT_THROTTLE_MINUTES,
+    DOMAIN,
+    EVENT_CHANGED,
+    GAP_MINUTES,
+    LEVEL_MIN_SHARE,
+    NOTIFY_LABEL_COUNT,
+    PANEL_URL_PATH,
+    PENDING_TTL_HOURS,
+    SCAN_LOOKBACK_HOURS,
+    SCAN_MINUTES,
+    SETTLE_MINUTES,
+)
+from .detect import (
+    describe,
+    detect_changes,
+    encode_action,
+    in_quiet_hours,
+    meter_step,
+    parse_action,
+)
+from .manager import async_create
+from .store import AnnotationStore
+from .suggest import rank_labels
+from .usage import states_to_points
+
+_LOGGER = logging.getLogger(__name__)
+META_STEP = "step:"
+
+
+def _time(value: str | None, default: str) -> time:
+    try:
+        return time.fromisoformat(value or default)
+    except ValueError:
+        return time.fromisoformat(default)
+
+
+class Prompter:
+    """One per config entry."""
+
+    def __init__(
+        self, hass: HomeAssistant, store: AnnotationStore, options: dict
+    ) -> None:
+        self.hass = hass
+        self.store = store
+        self.options = options
+        self._unsubs: list = []
+
+    # ── options ───────────────────────────────────────────────────────────
+
+    @property
+    def enabled(self) -> bool:
+        return bool(self.options.get(CONF_DETECT, DEFAULT_DETECT))
+
+    @property
+    def notify_services(self) -> list[str]:
+        targets = self.options.get(CONF_NOTIFY_TARGETS) or []
+        if isinstance(targets, str):
+            targets = [targets]
+        return [t.strip().removeprefix("notify.") for t in targets if t and t.strip()]
+
+    @property
+    def quick_labels(self) -> bool:
+        return bool(self.options.get(CONF_QUICK_LABELS, DEFAULT_QUICK_LABELS))
+
+    @property
+    def announce_entity(self) -> str | None:
+        return (self.options.get(CONF_ANNOUNCE_ENTITY) or "").strip() or None
+
+    @property
+    def throttle_ms(self) -> float:
+        minutes = float(
+            self.options.get(CONF_THROTTLE_MINUTES, DEFAULT_THROTTLE_MINUTES)
+        )
+        return minutes * 60_000
+
+    @property
+    def min_steps(self) -> float:
+        return float(self.options.get(CONF_MIN_STEPS, DEFAULT_MIN_STEPS))
+
+    def quiet(self, now: datetime) -> bool:
+        local = dt_util.as_local(now).time()
+        return in_quiet_hours(
+            local,
+            _time(self.options.get(CONF_QUIET_START), DEFAULT_QUIET_START),
+            _time(self.options.get(CONF_QUIET_END), DEFAULT_QUIET_END),
+        )
+
+    # ── lifecycle ─────────────────────────────────────────────────────────
+
+    async def async_start(self) -> None:
+        self._unsubs.append(
+            async_track_time_interval(
+                self.hass, self._scheduled, timedelta(minutes=SCAN_MINUTES)
+            )
+        )
+        self._unsubs.append(
+            self.hass.bus.async_listen(
+                "mobile_app_notification_action", self._handle_action
+            )
+        )
+        self.hass.async_create_task(self.async_scan())
+
+    @callback
+    def async_stop(self) -> None:
+        while self._unsubs:
+            self._unsubs.pop()()
+
+    async def _scheduled(self, _now: datetime) -> None:
+        await self.async_scan()
+
+    # ── detection ─────────────────────────────────────────────────────────
+
+    async def async_scan(self) -> list[dict[str, Any]]:
+        """Look for settled changes on watched entities; prompt for new ones."""
+        now = dt_util.utcnow()
+        now_ms = int(now.timestamp() * 1000)
+        run = self.hass.async_add_executor_job
+        await run(self.store.expire_pending, now_ms - PENDING_TTL_HOURS * 3_600_000)
+        if not self.enabled:
+            return []
+        start = now - timedelta(hours=SCAN_LOOKBACK_HOURS)
+        added: list[dict[str, Any]] = []
+        for watch in await run(self.store.watched):
+            if not watch["enabled"]:
+                continue
+            entity_id = watch["entity_id"]
+            state = self.hass.states.get(entity_id)
+            if state is None:
+                continue
+            points = await self._async_points(entity_id, start, now)
+            step = await self._async_step(entity_id, points)
+            changes = detect_changes(
+                points,
+                dict(state.attributes),
+                since_ms=start.timestamp() * 1000,
+                now_ms=now_ms,
+                settle_ms=SETTLE_MINUTES * 60_000,
+                min_steps=watch["min_steps"] or self.min_steps,
+                gap_minutes=GAP_MINUTES,
+                min_share=LEVEL_MIN_SHARE,
+                step=step,
+            )
+            new = await run(self.store.add_pending, entity_id, changes, now_ms)
+            if not new:
+                continue
+            added.extend(new)
+            last = watch["last_prompt"] or 0
+            if now_ms - last >= self.throttle_ms and not self.quiet(now):
+                await self._async_prompt(new[-1])
+                await run(self.store.mark_prompted, entity_id, now_ms)
+        if added:
+            self._changed()
+        return added
+
+    async def _async_step(
+        self, entity_id: str, points: list[tuple[float, float | None]]
+    ) -> float | None:
+        """The entity's resolution, remembered across scans."""
+        key = META_STEP + entity_id
+        run = self.hass.async_add_executor_job
+        stored = await run(self.store.get_meta, key)
+        known = float(stored) if stored else None
+        seen = meter_step(points)
+        options = [x for x in (known, seen) if x]
+        step = min(options) if options else None
+        if step and step != known:
+            await run(self.store.set_meta, key, str(step))
+        return step
+
+    async def _async_points(
+        self, entity_id: str, start: datetime, end: datetime
+    ) -> list[tuple[float, float | None]]:
+        from homeassistant.components.recorder import get_instance  # noqa: PLC0415
+        from homeassistant.components.recorder.history import (  # noqa: PLC0415
+            state_changes_during_period,
+        )
+
+        states = await get_instance(self.hass).async_add_executor_job(
+            partial(
+                state_changes_during_period,
+                self.hass,
+                start,
+                end,
+                entity_id,
+                no_attributes=True,
+                include_start_time_state=True,
+            )
+        )
+        return states_to_points(states.get(entity_id, []))
+
+    # ── answering ─────────────────────────────────────────────────────────
+
+    async def async_answer(
+        self, pending_id: str, label: str, note: str | None = None
+    ) -> dict[str, Any]:
+        """Create the annotation the user described, then close the prompt."""
+        item = await self._async_open(pending_id)
+        if not label or not label.strip():
+            raise ServiceValidationError("A label is required")
+        annotation = await async_create(
+            self.hass,
+            {
+                "entity_ids": [item["entity_id"]],
+                "start_ms": item["start"],
+                "end_ms": item["end"],
+                "label": label,
+                "note": note or "",
+                "amount": item["amount"],
+            },
+        )
+        await self.hass.async_add_executor_job(
+            self.store.close_pending, pending_id, "answered"
+        )
+        await self._async_clear(pending_id)
+        self._changed()
+        return annotation
+
+    async def async_dismiss(self, pending_id: str) -> None:
+        await self._async_open(pending_id)
+        await self.hass.async_add_executor_job(
+            self.store.close_pending, pending_id, "dismissed"
+        )
+        await self._async_clear(pending_id)
+        self._changed()
+
+    async def _async_open(self, pending_id: str) -> dict[str, Any]:
+        item = await self.hass.async_add_executor_job(
+            self.store.get_pending, pending_id
+        )
+        if item is None:
+            raise ServiceValidationError(f"Unknown or expired prompt: {pending_id}")
+        if item["status"] != "open":
+            raise ServiceValidationError(f"Already {item['status']}")
+        return item
+
+    @callback
+    def _changed(self) -> None:
+        self.hass.bus.async_fire(EVENT_CHANGED, {"action": "pending"})
+
+    # ── prompting ─────────────────────────────────────────────────────────
+
+    def name_and_unit(self, entity_id: str) -> tuple[str, str]:
+        state = self.hass.states.get(entity_id)
+        if state is None:
+            return entity_id, ""
+        name = state.attributes.get("friendly_name") or entity_id
+        return str(name).replace("_", " "), state.attributes.get(
+            "unit_of_measurement", ""
+        )
+
+    async def async_suggest(self, item: dict[str, Any]) -> list[dict[str, Any]]:
+        """Labels this change most looks like, from the entity's history."""
+        examples = await self.hass.async_add_executor_job(
+            partial(self.store.list, entity_ids=[item["entity_id"]], limit=500)
+        )
+        return rank_labels(item, examples, dt_util.get_default_time_zone())
+
+    async def async_quick_labels(self, item: dict[str, Any]) -> list[str]:
+        """Best guesses first, then the entity's recent labels."""
+        ranked = [s["label"] for s in await self.async_suggest(item)]
+        recent = await self.hass.async_add_executor_job(
+            self.store.labels_for, item["entity_id"], NOTIFY_LABEL_COUNT
+        )
+        out: list[str] = []
+        for label in ranked + recent:
+            if label.lower() not in {x.lower() for x in out}:
+                out.append(label)
+        return out[:NOTIFY_LABEL_COUNT]
+
+    def describe(self, item: dict[str, Any]) -> str:
+        name, unit = self.name_and_unit(item["entity_id"])
+        return describe(item, name, unit, dt_util.get_default_time_zone())
+
+    async def _async_prompt(self, item: dict[str, Any]) -> None:
+        message = self.describe(item)
+        best = await self.async_suggest(item)
+        if best and best[0]["confidence"] >= 0.5:
+            message += f". Looks like {best[0]['label']}?"
+        if self.notify_services:
+            labels = await self.async_quick_labels(item) if self.quick_labels else []
+            actions = [
+                {"action": encode_action(item["id"], "label", label), "title": label}
+                for label in labels
+            ]
+            actions.append(
+                {
+                    "action": encode_action(item["id"], "reply"),
+                    "title": "Something else…",
+                    "behavior": "textInput",
+                    "textInputButtonTitle": "Save",
+                    "textInputPlaceholder": "What was it?",
+                }
+            )
+            actions.append(
+                {"action": encode_action(item["id"], "dismiss"), "title": "Dismiss"}
+            )
+            for service in self.notify_services:
+                await self._async_call(
+                    "notify",
+                    service,
+                    {
+                        "title": "What was that?",
+                        "message": message,
+                        "data": {
+                            "tag": f"{DOMAIN}_{item['id']}",
+                            "url": f"/{PANEL_URL_PATH}",
+                            "clickAction": f"/{PANEL_URL_PATH}",
+                            "actions": actions,
+                        },
+                    },
+                )
+        if self.announce_entity:
+            await self._async_call(
+                "assist_satellite",
+                "announce",
+                {
+                    "entity_id": self.announce_entity,
+                    "message": f"What was that? {message}. Ask me to note it.",
+                },
+            )
+
+    async def _async_call(self, domain: str, service: str, data: dict) -> None:
+        try:
+            await self.hass.services.async_call(domain, service, data, blocking=False)
+        except HomeAssistantError as err:
+            _LOGGER.warning("Could not call %s.%s: %s", domain, service, err)
+
+    async def _async_clear(self, pending_id: str) -> None:
+        for service in self.notify_services:
+            if not self.hass.services.has_service("notify", service):
+                continue
+            await self._async_call(
+                "notify",
+                service,
+                {
+                    "message": "clear_notification",
+                    "data": {"tag": f"{DOMAIN}_{pending_id}"},
+                },
+            )
+
+    async def _handle_action(self, event: Event) -> None:
+        parsed = parse_action(str(event.data.get("action", "")))
+        if parsed is None:
+            return
+        pending_id, kind, label = parsed
+        try:
+            if kind == "label" and label:
+                await self.async_answer(pending_id, label)
+            elif kind == "reply":
+                reply = str(event.data.get("reply_text") or "").strip()
+                if reply:
+                    await self.async_answer(pending_id, reply)
+            else:
+                await self.async_dismiss(pending_id)
+        except HomeAssistantError as err:
+            _LOGGER.warning("Prompt action for %s failed: %s", pending_id, err)

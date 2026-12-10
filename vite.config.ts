@@ -2,13 +2,13 @@ import { defineConfig } from "vitest/config";
 
 export default defineConfig({
   build: {
-    outDir: "custom_components/household_activity/frontend",
+    outDir: "custom_components/annotations/frontend",
     emptyOutDir: false,
     sourcemap: false,
     lib: {
       entry: "src/index.ts",
       formats: ["es"],
-      fileName: () => "household-activity.js",
+      fileName: () => "annotations.js",
     },
   },
   test: {

@@ -31,7 +31,7 @@ jobs:
       - run: pnpm exec vitest run
       - run: pnpm build
       - name: Bundle is up to date
-        run: git diff --exit-code custom_components/household_activity/frontend/
+        run: git diff --exit-code custom_components/annotations/frontend/
 
   validate:
     runs-on: ubuntu-latest

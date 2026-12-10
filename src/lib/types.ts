@@ -17,31 +17,80 @@ export interface HassLike {
   connection: HassConnection;
   locale?: { language?: string };
   config?: { time_zone?: string };
+  user?: { is_admin?: boolean };
 }
 
-export interface MeterAmount {
-  amount: number;
-  start: number;
-  end: number;
-}
-
-/** A detected usage event, as the household_activity/events command returns it. */
-export interface ActivityEvent {
+/** An annotation as the annotations/* commands return it. Times are ms. */
+export interface Annotation {
   id: string;
   start: number;
-  end: number;
-  meters: Record<string, MeterAmount>;
-  status: "new" | "labelled" | "ignored";
-  label: string | null;
+  end: number | null;
+  label: string;
+  note: string;
+  tags: string[];
+  entity_ids: string[];
+  color: string | null;
+  amount?: number | null;
+  created?: number;
+  updated?: number;
 }
 
-/** A Data Points annotation, as hass_datapoints/events returns it. */
+/** Fields for creating or editing an annotation. */
+export interface AnnotationDraft {
+  id?: string;
+  start: number;
+  end: number | null;
+  label: string;
+  note: string;
+  tags: string[];
+  entity_ids: string[];
+  amount?: number | null;
+}
+
+export interface Suggestion {
+  label: string;
+  confidence: number;
+  examples: string[];
+}
+
+/** A detected change waiting for "what was that?". */
+export interface PendingChange {
+  id: string;
+  entity_id: string;
+  start: number;
+  end: number;
+  kind: "usage" | "rise" | "drop" | "spike";
+  amount: number | null;
+  description: string;
+  suggestions: Suggestion[];
+  labels: string[];
+}
+
+export interface Watched {
+  entity_id: string;
+  enabled: boolean;
+  min_steps: number | null;
+  last_prompt: number | null;
+}
+
+export interface SpanProposal {
+  start_ms: number;
+  end_ms: number;
+  kind: string;
+  amount?: number;
+  change?: number;
+}
+
+/** A Data Points note, as hass_datapoints/events returns it. */
 export interface DatapointNote {
   id: string;
   timestamp: string;
   end_timestamp?: string | null;
   message?: string;
+  annotation?: string;
   tags?: string[];
   entity_ids?: string[];
   color?: string | null;
 }
+
+export type HistoryPoint = [number, number];

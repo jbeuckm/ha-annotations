@@ -1,0 +1,103 @@
+"""A calendar of annotations, so they show, and can be made and edited, in
+Home Assistant's Calendar panel and calendar cards."""
+
+from __future__ import annotations
+
+from datetime import datetime
+from typing import Any
+
+from homeassistant.components.calendar import (
+    CalendarEntity,
+    CalendarEntityFeature,
+    CalendarEvent,
+)
+from homeassistant.config_entries import ConfigEntry
+from homeassistant.core import Event, HomeAssistant, callback
+from homeassistant.helpers.entity_platform import AddEntitiesCallback
+from homeassistant.util import dt as dt_util
+
+from .calendar_events import from_event, to_event
+from .const import EVENT_CHANGED
+from .manager import async_create, async_delete, async_list, async_update
+
+
+def _event(annotation: dict[str, Any]) -> CalendarEvent:
+    data = to_event(annotation, dt_util.get_default_time_zone())
+    return CalendarEvent(**data)
+
+
+async def async_setup_entry(
+    hass: HomeAssistant, entry: ConfigEntry, async_add_entities: AddEntitiesCallback
+) -> None:
+    async_add_entities([AnnotationsCalendar(entry)], update_before_add=True)
+
+
+class AnnotationsCalendar(CalendarEntity):
+    """All annotations as events."""
+
+    _attr_has_entity_name = True
+    _attr_name = "Annotations"
+    _attr_icon = "mdi:tag-text-outline"
+    _attr_supported_features = (
+        CalendarEntityFeature.CREATE_EVENT
+        | CalendarEntityFeature.UPDATE_EVENT
+        | CalendarEntityFeature.DELETE_EVENT
+    )
+
+    def __init__(self, entry: ConfigEntry) -> None:
+        self._attr_unique_id = f"{entry.entry_id}_calendar"
+        self._current: CalendarEvent | None = None
+
+    async def async_added_to_hass(self) -> None:
+        await super().async_added_to_hass()
+
+        @callback
+        def changed(_event: Event) -> None:
+            self.async_schedule_update_ha_state(True)
+
+        self.async_on_remove(self.hass.bus.async_listen(EVENT_CHANGED, changed))
+
+    @property
+    def event(self) -> CalendarEvent | None:
+        return self._current
+
+    async def async_update(self) -> None:
+        """The annotation going on now, else the latest one."""
+        now = int(dt_util.utcnow().timestamp() * 1000)
+        latest = await async_list(self.hass, end_ms=now, limit=1)
+        self._current = _event(latest[0]) if latest else None
+
+    async def async_get_events(
+        self, hass: HomeAssistant, start_date: datetime, end_date: datetime
+    ) -> list[CalendarEvent]:
+        found = await async_list(
+            hass,
+            start_ms=int(start_date.timestamp() * 1000),
+            end_ms=int(end_date.timestamp() * 1000),
+            limit=2000,
+        )
+        return [_event(a) for a in sorted(found, key=lambda a: a["start"])]
+
+    async def async_create_event(self, **kwargs: Any) -> None:
+        fields = from_event(kwargs, dt_util.get_default_time_zone())
+        fields.setdefault("entity_ids", [])
+        await async_create(self.hass, fields)
+
+    async def async_update_event(
+        self,
+        uid: str,
+        event: dict[str, Any],
+        recurrence_id: str | None = None,
+        recurrence_range: str | None = None,
+    ) -> None:
+        await async_update(
+            self.hass, uid, from_event(event, dt_util.get_default_time_zone())
+        )
+
+    async def async_delete_event(
+        self,
+        uid: str,
+        recurrence_id: str | None = None,
+        recurrence_range: str | None = None,
+    ) -> None:
+        await async_delete(self.hass, uid)

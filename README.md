@@ -1,115 +1,148 @@
-# Household Activity
+# Annotations
 
-A Home Assistant integration that finds bursts of usage on your meters and
-asks you what they were. Each answer is saved as a labelled time range, so you
-build up a record of what the household does: showers, dishwasher runs,
-laundry, and so on.
+A Home Assistant integration for noting what happened on your sensors: "that
+gas use was a shower", "the dryer ran 2–3 pm", "the temperature dropped
+because the window was open". Annotations cover a time span or a single
+moment, carry a label, tags and a note, and are linked to one or more
+entities.
 
-This is phase 1 of a larger plan. It detects events and makes labelling them
-quick. Later phases will recognise activities from past labels and report what
-each one uses and costs.
+Nothing is annotated automatically. You add the integration once, then
+annotate entities when you want to. If you like, Annotations can also notice
+changes on entities you have annotated before and ask "what was that?", but
+it only saves what you answer.
 
-## What it does
+## Where annotations appear
 
-- **Watches cumulative meters** such as gas, water or energy totals (any sensor
-  with state class `total` or `total_increasing`). Every 15 minutes it looks
-  at recorder history and finds usage bumps: runs of increases with no gap
-  longer than 10 minutes.
-- **Skips noise**: an event must use at least 3 of the meter's smallest
-  increments (a gas meter that counts in 2 ft³ steps needs 6 ft³), so a lone
-  furnace tick never reaches the inbox. Both this and a minimum duration are
-  options; raising them also clears queued events that no longer qualify.
-- **Groups bumps that overlap on different meters** into one event. Hot water
-  shows up on both the gas and the water meter, for example.
-- **Inbox panel** (sidebar: _Activity_): each unlabelled event shows its time
-  span, the amount per meter, a small chart of each meter around it, and chips
-  for labels you have used before. Tap a chip, or type a new label and press
-  Enter. **Ignore** removes an event without labelling it.
-- **Bulk actions**: after you label an event, the inbox offers to give the same
-  label to unlabelled events with the same meters and a similar amount and
-  length. **Ignore all like this** does the same for ignoring. Both ask first.
-- **Lovelace card** `custom:household-activity-inbox-card`, the same inbox for
-  a dashboard.
-- **Phone notifications (optional)**: for each new event, a notification asks
-  "What was that?" with your three most recent labels and Ignore as buttons.
-- **Timeline** tab: one lane per activity for a day, drawn from your labelled
-  ranges.
-- **Labels are stored in [Data Points](https://github.com/buggedcom/HASS-Data-Points)**
-  as range notes tagged with the activity name and linked to the meters. They
-  appear on Data Points charts like any other annotation.
+- **Annotations panel** (sidebar). Opens on a timeline graph of the last 24
+  hours, with 6 h / 24 h / 7 d / 30 d periods, zoom and pan. It shows every
+  annotation in the period as bands. Each entity that has annotations in view
+  gets its own chart automatically. **+ Add entity** plots another one, and
+  ✕ hides a row.
+  - **Drag across a chart** (mouse or touch) to annotate a span, or tap it
+    to annotate a moment. Tap a band to edit or delete it.
+  - **Snap to change** narrows a rough selection to the change inside it.
+  - The panel also has a filterable **List** and a **Settings** tab.
+- **Calendar.** `calendar.annotations` shows every annotation in Home
+  Assistant's Calendar panel and calendar cards. You can create, edit and
+  delete them there too. An annotation made in the calendar can have no
+  entity until you link one; add an `Entities: sensor.x` line to the event's
+  description.
+- **Logbook.** Each new annotation adds a logbook entry on its first entity.
+- **Dashboard card.** `custom:annotations-card` shows the same timeline graph
+  for chosen entities, with drag-to-annotate:
 
-## Requirements
+  ```yaml
+  type: custom:annotations-card
+  title: Utilities
+  entities:
+    - sensor.gas_meter
+    - sensor.grid_power
+  hours_to_show: 24
+  ```
 
-- Home Assistant 2024.8 or newer, with the recorder keeping history for the
-  meters you choose.
-- The Data Points integration with time-range support (`end_date` and `tags`
-  on `hass_datapoints.record`). Until that support is released upstream, use a
-  build that includes it.
-- For notifications, the Home Assistant Companion app (a `notify.mobile_app_*`
-  service).
+The panel and card are the only parts that aren't built-in Home Assistant
+screens. Home Assistant has no supported way to draw bands on its own History
+or Energy charts, so Annotations doesn't patch them.
+
+## Voice and Assist
+
+With Home Assistant 2026.11 or newer and an LLM conversation agent that has
+the Home Assistant API, you can talk to Annotations:
+
+- "The gas just now was my shower." Annotations finds the change on that
+  sensor near the time you gave. The assistant reads it back, for example
+  "12 ft³ from 10:06 to 10:18. Save as shower?", and saves only when you say
+  yes.
+  - Usage on meters, spikes, rises and drops are all found.
+  - Time phrases it understands: "just now", "20 minutes ago", "at 3",
+    "around 5:20", "this morning", "last night", "yesterday evening".
+- "What was that?" The assistant reads the latest detected change and its
+  best guess, and saves your answer.
+- "What did I annotate today?", "change that to laundry", "delete that".
+
+## "What was that?" prompts (optional)
+
+Annotations watches the entities you have annotated at least once. When one
+has a settled change big enough to matter, a prompt goes into the **What was
+that?** tab.
+
+- **Big enough:** on a cumulative meter, at least 3 of its smallest steps
+  (6 ft³ on a gas meter that counts in 2 ft³). On other sensors, a quarter of
+  their recent range.
+- **Best guess:** each prompt shows "Looks like: shower (82%)", from your past
+  annotations on that entity with a similar amount, length and time of day.
+- **Answering:** answer with a tap or your own words, and the annotation is
+  saved. Dismiss drops the prompt. Unanswered prompts expire after 24 hours.
+
+Configure it under Settings → Devices & services → Annotations → **Configure**:
+
+| Option                                                      | Default                             |
+| ----------------------------------------------------------- | ----------------------------------- |
+| Look for changes                                            | on (prompts only show in the panel) |
+| Ask on these phones (`notify.mobile_app_*`)                 | none                                |
+| Include quick-label buttons                                 | on                                  |
+| Also ask out loud on a voice assistant (`assist_satellite`) | off                                 |
+| At most one prompt per entity every                         | 30 min                              |
+| Quiet hours                                                 | 22:00–07:00                         |
+| Smallest change, in meter steps                             | 3                                   |
+
+In the panel's **Settings** tab you can turn prompts off for one entity or
+give it its own minimum.
+
+Phone notifications have buttons for the best guesses. On iOS, "Something
+else…" lets you type an answer. Android shows the buttons only; type your
+answer in the panel.
+
+## Moving from Data Points
+
+The panel's **Settings → Import Data Points notes** copies your Data Points
+notes (including time ranges and tags) into Annotations. Running it again
+skips notes it has already copied, and Data Points isn't changed. Notes that
+have no entities are left out.
 
 ## Install
 
 ### HACS
 
-1. HACS → Integrations → ⋮ → **Custom repositories**.
-2. Add `https://github.com/jbeuckm/ha-household-activity`, category
-   **Integration**.
-3. Install **Household Activity**, then restart Home Assistant.
+1. HACS → ⋮ → **Custom repositories** → add
+   `https://github.com/jbeuckm/ha-annotations`, type **Integration**.
+2. Download **Annotations**, then restart Home Assistant.
+3. Settings → Devices & services → **Add integration** → **Annotations**.
+   There's nothing to choose.
 
 ### Manual
 
-Copy `custom_components/household_activity` into your Home Assistant
-`config/custom_components/` folder and restart.
-
-## Set up
-
-1. Settings → Devices & services → **Add integration** → _Household Activity_.
-2. Choose the meters to watch.
-3. Optional: open the integration's **Configure** to choose a phone for
-   notifications, the scan interval, and the gap that splits one event from
-   the next.
-
-The first scan looks back 48 hours. Events older than two hours go to the
-inbox without a notification.
+Copy `custom_components/annotations` into `config/custom_components/` and
+restart.
 
 ## Services
 
-| Service                           | What it does                                                                     |
-| --------------------------------- | -------------------------------------------------------------------------------- |
-| `household_activity.label_event`  | Labels an event (`event_id`, `label`, optional `note`) and saves the range note. |
-| `household_activity.ignore_event` | Removes an event from the inbox.                                                 |
-| `household_activity.scan`         | Scans now instead of waiting for the next interval.                              |
+| Service              | Fields                                                             |
+| -------------------- | ------------------------------------------------------------------ |
+| `annotations.create` | `entity_id`, `label`, `start` (default now), `end`, `note`, `tags` |
+| `annotations.update` | `annotation_id` and any field to change                            |
+| `annotations.delete` | `annotation_id`                                                    |
+
+`annotations.create` and `annotations.update` return the annotation.
 
 ## Websocket API
 
-`household_activity/events` (`status`: `new`, `labelled`, `ignored` or null;
-`limit`; optional `start_ms`, `end_ms`), `household_activity/labels`,
-`household_activity/label`, `household_activity/ignore`,
-`household_activity/similar` (`event_id`), `household_activity/label_many`
-(`event_ids`, `label`), `household_activity/ignore_many` (`event_ids`),
-`household_activity/scan` (admin) and `household_activity/config`.
+- **Annotations:** `annotations/list` (`start_ms`, `end_ms`, `entity_ids`,
+  `label`, `tag`, `limit`), `annotations/create`, `annotations/update`,
+  `annotations/delete` and `annotations/labels`.
+- **Finding changes:** `annotations/propose` (`entity_id`, `start_ms`,
+  `end_ms`) returns candidate spans and saves nothing.
+- **Prompts:** `annotations/pending`, `annotations/answer` and
+  `annotations/dismiss`.
+- **Settings:** `annotations/watched` and `annotations/set_watched`, plus
+  `annotations/import` (admin).
 
-The event `household_activity_events_changed` fires whenever the inbox changes.
-
-## Voice and AI assistants
-
-On Home Assistant 2026.11 and newer, the administrator LLM API gets a
-read-only tool, `household_activity__list_unlabelled_events`, so an assistant
-can answer "what's waiting to be labelled?" and label an event through the
-`label_event` service.
+The `annotations_changed` event fires on every change.
 
 ## Data
 
-Detected events are stored in `household_activity.db` in your Home Assistant
-config folder. Labels live in Data Points, not in this file.
-
-## Notes on the Data Points API
-
-- `hass_datapoints.record` does not return the id of the note it creates, so
-  an event cannot be linked to its note by id. The tag carries the link.
-- There is no Python or service API to query notes, so the timeline reads them
-  in the browser through the `hass_datapoints/events` websocket command.
+Everything is stored in `annotations.db` in your Home Assistant config folder,
+and it's included in Home Assistant backups.
 
 ## Development
 
@@ -119,11 +152,11 @@ pnpm py:install       # Python venv with pytest and ruff
 pnpm test             # vitest, then pytest
 pnpm lint             # eslint, prettier, tsc
 pnpm lint:py          # ruff
-pnpm build            # writes custom_components/household_activity/frontend/household-activity.js
+pnpm build            # writes custom_components/annotations/frontend/annotations.js
 ```
 
 Commit messages follow [Conventional Commits](https://www.conventionalcommits.org/).
-The built bundle is committed so HACS installs work without a build step.
+The built bundle is committed, so a HACS install needs no build step.
 
 ## License
 

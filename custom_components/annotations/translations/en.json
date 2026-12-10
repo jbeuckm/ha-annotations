@@ -1,0 +1,115 @@
+{
+  "config": {
+    "abort": {
+      "already_configured": "Annotations is already set up.",
+      "single_instance_allowed": "Annotations is already set up."
+    },
+    "step": {
+      "user": {
+        "title": "Annotations",
+        "description": "Adds the Annotations panel and card. You choose entities later, when you annotate them."
+      }
+    }
+  },
+  "services": {
+    "create": {
+      "name": "Create annotation",
+      "description": "Annotate one or more entities over a time span, or at a moment when there is no end.",
+      "fields": {
+        "entity_id": {
+          "name": "Entities",
+          "description": "The entities the annotation is about."
+        },
+        "label": {
+          "name": "Label",
+          "description": "What happened."
+        },
+        "start": {
+          "name": "Start",
+          "description": "When it started. Defaults to now."
+        },
+        "end": {
+          "name": "End",
+          "description": "When it ended. Leave empty for a moment in time."
+        },
+        "note": {
+          "name": "Note",
+          "description": "Optional longer note."
+        },
+        "tags": {
+          "name": "Tags",
+          "description": "Optional extra tags."
+        }
+      }
+    },
+    "update": {
+      "name": "Update annotation",
+      "description": "Change an annotation. Fields left out keep their values.",
+      "fields": {
+        "annotation_id": {
+          "name": "Annotation ID",
+          "description": "The annotation to change."
+        },
+        "entity_id": {
+          "name": "Entities",
+          "description": "The entities the annotation is about."
+        },
+        "label": {
+          "name": "Label",
+          "description": "What happened."
+        },
+        "start": {
+          "name": "Start",
+          "description": "When it started."
+        },
+        "end": {
+          "name": "End",
+          "description": "When it ended."
+        },
+        "note": {
+          "name": "Note",
+          "description": "Longer note."
+        },
+        "tags": {
+          "name": "Tags",
+          "description": "Extra tags."
+        }
+      }
+    },
+    "delete": {
+      "name": "Delete annotation",
+      "description": "Delete an annotation.",
+      "fields": {
+        "annotation_id": {
+          "name": "Annotation ID",
+          "description": "The annotation to delete."
+        }
+      }
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "\"What was that?\" prompts",
+        "description": "Annotations can ask about changes on entities you have annotated before. Nothing is saved until you answer.",
+        "data": {
+          "detect": "Look for changes",
+          "notify_targets": "Ask on these phones",
+          "quick_labels": "Include quick-label buttons",
+          "announce_entity": "Also ask out loud on this voice assistant",
+          "throttle_minutes": "At most one prompt per entity every",
+          "quiet_start": "Quiet hours start",
+          "quiet_end": "Quiet hours end",
+          "min_steps": "Smallest change, in meter steps"
+        },
+        "data_description": {
+          "detect": "Off: no prompts, not even in the panel.",
+          "notify_targets": "mobile_app notify services. Leave empty for no notifications.",
+          "quick_labels": "Buttons with the entity's last three labels.",
+          "announce_entity": "Leave empty to stay silent.",
+          "min_steps": "A cumulative meter must change by this many of its smallest increments (a gas meter counting in 2 ft³ needs 6 ft³ at 3). Each entity can override it in the panel."
+        }
+      }
+    }
+  }
+}

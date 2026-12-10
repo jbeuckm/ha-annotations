@@ -1,15 +1,17 @@
 import { LitElement, css, html } from "lit";
-import "./components/activity-inbox";
+import "./components/annotations-timeline";
 import type { HassLike } from "./lib/types";
 
 interface CardConfig {
   type: string;
   title?: string;
-  limit?: number;
+  entities?: string[];
+  hours_to_show?: number;
 }
 
-/** Lovelace card: the inbox, for a dashboard. */
-export class HouseholdActivityInboxCard extends LitElement {
+/** Lovelace card: the timeline for chosen entities, with drag-to-annotate.
+ * Without `entities` it plots whatever has annotations in view. */
+export class AnnotationsCard extends LitElement {
   static properties = {
     hass: { attribute: false },
     _config: { state: true },
@@ -26,46 +28,49 @@ export class HouseholdActivityInboxCard extends LitElement {
   `;
 
   static getStubConfig(): CardConfig {
-    return { type: "custom:household-activity-inbox-card" };
+    return { type: "custom:annotations-card", hours_to_show: 24 };
   }
 
   setConfig(config: CardConfig): void {
     if (!config) throw new Error("Invalid configuration");
+    if (config.entities && !Array.isArray(config.entities)) {
+      throw new Error("entities must be a list of entity ids");
+    }
     this._config = config;
   }
 
   getCardSize(): number {
-    return 4;
+    return 2 + (this._config?.entities?.length ?? 2) * 2;
   }
 
   render() {
     return html`<ha-card>
-      <div class="header">${this._config?.title ?? "What was that?"}</div>
-      <household-activity-inbox
+      ${this._config?.title
+        ? html`<div class="header">${this._config.title}</div>`
+        : ""}
+      <annotations-timeline
         .hass=${this.hass}
-        .limit=${this._config?.limit ?? 5}
-      ></household-activity-inbox>
+        .entities=${this._config?.entities?.length
+          ? this._config.entities
+          : null}
+        .hours=${this._config?.hours_to_show ?? 24}
+      ></annotations-timeline>
     </ha-card>`;
   }
 }
 
-if (!customElements.get("household-activity-inbox-card")) {
-  customElements.define(
-    "household-activity-inbox-card",
-    HouseholdActivityInboxCard
-  );
+if (!customElements.get("annotations-card")) {
+  customElements.define("annotations-card", AnnotationsCard);
 }
 
 const registry = window as unknown as {
   customCards?: Array<Record<string, unknown>>;
 };
 registry.customCards = registry.customCards ?? [];
-if (
-  !registry.customCards.some((c) => c.type === "household-activity-inbox-card")
-) {
+if (!registry.customCards.some((c) => c.type === "annotations-card")) {
   registry.customCards.push({
-    type: "household-activity-inbox-card",
-    name: "Household Activity inbox",
-    description: "Label recent usage events with one tap.",
+    type: "annotations-card",
+    name: "Annotations",
+    description: "History with annotations as bands; drag to annotate.",
   });
 }

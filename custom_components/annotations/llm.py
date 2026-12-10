@@ -1,0 +1,44 @@
+"""Annotations tools for Home Assistant's administrative LLM API."""
+
+from __future__ import annotations
+
+from typing import TYPE_CHECKING
+
+from homeassistant.core import HomeAssistant, callback
+
+from .const import DOMAIN, KEY_STORE
+
+if TYPE_CHECKING:
+    from homeassistant.components.llm import LLMTools
+    from homeassistant.helpers.llm import LLMContext
+
+PROMPT = (
+    "Annotations record what happened on the user's sensors. Never save one the "
+    "user has not confirmed.\n"
+    "- 'What was that?': call annotations__pending, read the newest change back "
+    "(its description), and when the user says what it was call "
+    "annotations__answer with its id and their label.\n"
+    "- When the user explains a change they noticed ('the gas just now was my "
+    "shower', 'that power spike at 3 was the dryer', 'the temperature drop this "
+    "morning was the window'): call annotations__find_change with their words "
+    "for the sensor and the time. Read the best candidate back with its times "
+    "and amount, ask 'Save as <label>?', and only on yes call "
+    "annotations__create with that span.\n"
+    "- 'What did I annotate today?': annotations__list. 'Change that to "
+    "laundry' or 'delete that': annotations__update or annotations__delete; "
+    "'that' is the most recent annotation (annotation_id 'last')."
+)
+
+
+@callback
+def async_get_tools(
+    hass: HomeAssistant, llm_context: LLMContext, api_id: str
+) -> LLMTools | None:
+    """Contribute to the HA 2026.11+ administrator tool set only."""
+    if api_id != "homeassistant" or KEY_STORE not in hass.data.get(DOMAIN, {}):
+        return None
+    from homeassistant.components.llm import LLMTools  # noqa: PLC0415
+
+    from .llm_tools import create_tools  # noqa: PLC0415
+
+    return LLMTools(tools=create_tools(), prompt=PROMPT)

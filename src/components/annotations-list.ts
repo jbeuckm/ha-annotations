@@ -1,0 +1,151 @@
+import { LitElement, css, html, nothing } from "lit";
+import { listAnnotations } from "../lib/api";
+import { entityName, formatSpan } from "../lib/format";
+import { colorFor } from "../lib/timeline";
+import type { Annotation, HassLike } from "../lib/types";
+import { buttonStyles } from "./shared-styles";
+
+/** All annotations, filterable by entity, label and tag. Emits
+ * `show-annotation` {annotation} to open one on the timeline. */
+export class AnnotationsList extends LitElement {
+  static properties = {
+    hass: { attribute: false },
+    _items: { state: true },
+    _entity: { state: true },
+    _label: { state: true },
+    _tag: { state: true },
+  };
+
+  declare hass?: HassLike;
+  declare _items: Annotation[] | null;
+  declare _entity: string;
+  declare _label: string;
+  declare _tag: string;
+  private _key = "";
+
+  constructor() {
+    super();
+    this._items = null;
+    this._entity = "";
+    this._label = "";
+    this._tag = "";
+  }
+
+  static styles = [
+    buttonStyles,
+    css`
+      :host {
+        display: block;
+      }
+      .filters {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+        padding: 12px 16px;
+      }
+      ul {
+        list-style: none;
+        margin: 0;
+        padding: 0;
+      }
+      li {
+        display: flex;
+        gap: 10px;
+        align-items: baseline;
+        padding: 8px 16px;
+        border-top: 1px solid var(--divider-color, #eee);
+        cursor: pointer;
+      }
+      li:hover {
+        background: var(--secondary-background-color, #f7f7f7);
+      }
+      .dot {
+        width: 10px;
+        height: 10px;
+        border-radius: 50%;
+        flex: none;
+      }
+      .label {
+        font-weight: 500;
+      }
+      .meta {
+        flex: 1;
+      }
+      .empty {
+        padding: 16px;
+      }
+    `,
+  ];
+
+  protected updated(): void {
+    const key = `${this._entity}|${this._label}|${this._tag}`;
+    if (this.hass && key !== this._key) {
+      this._key = key;
+      void this.refresh();
+    }
+  }
+
+  async refresh(): Promise<void> {
+    if (!this.hass) return;
+    this._items = await listAnnotations(this.hass, {
+      entity_ids: this._entity ? [this._entity] : undefined,
+      label: this._label || undefined,
+      tag: this._tag || undefined,
+      limit: 500,
+    });
+  }
+
+  private _filter(name: "_entity" | "_label" | "_tag", placeholder: string) {
+    return html`<input
+      placeholder=${placeholder}
+      aria-label=${placeholder}
+      .value=${this[name]}
+      @change=${(e: Event) =>
+        (this[name] = (e.target as HTMLInputElement).value.trim())}
+    />`;
+  }
+
+  render() {
+    const hass = this.hass;
+    if (!hass) return nothing;
+    return html`<div class="filters">
+        ${this._filter("_entity", "Entity id")}
+        ${this._filter("_label", "Label")} ${this._filter("_tag", "Tag")}
+      </div>
+      ${this._items === null
+        ? html`<div class="empty muted">Loading…</div>`
+        : this._items.length
+          ? html`<ul>
+              ${this._items.map(
+                (a) =>
+                  html`<li
+                    @click=${() =>
+                      this.dispatchEvent(
+                        new CustomEvent("show-annotation", {
+                          detail: { annotation: a },
+                          bubbles: true,
+                          composed: true,
+                        })
+                      )}
+                  >
+                    <span class="dot" style="background:${colorFor(a)}"></span>
+                    <span class="meta">
+                      <span class="label">${a.label}</span>
+                      <span class="muted">
+                        · ${formatSpan(a.start, a.end, hass.locale?.language)}
+                        ${a.entity_ids.length
+                          ? `· ${a.entity_ids.map((id) => entityName(hass, id)).join(", ")}`
+                          : ""}
+                        ${a.tags.length ? `· #${a.tags.join(" #")}` : ""}
+                      </span>
+                    </span>
+                  </li>`
+              )}
+            </ul>`
+          : html`<div class="empty muted">No annotations match.</div>`}`;
+  }
+}
+
+if (!customElements.get("annotations-list")) {
+  customElements.define("annotations-list", AnnotationsList);
+}
