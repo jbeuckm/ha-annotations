@@ -13,7 +13,7 @@ from datetime import time
 from typing import Any
 
 from .bumps import counter_bumps, detect_mode, find_bumps
-from .edges import applies, near_runs, on_off_runs
+from .edges import applies, near_runs, on_off_runs, same_span
 from .usage import change_runs
 
 
@@ -157,6 +157,24 @@ def covered(
         if not any(_fit(a_start, a_end, s, e) > fit for s, e in rivals):
             return True
     return False
+
+
+def answers(part: dict[str, Any], start: float, end: float | None) -> bool:
+    """Whether an annotation saved over [start, end] (end None for a moment)
+    says what a prompted change was, so its prompt can close. An appliance's
+    on/off needs about its own span (a dryer's annotation doesn't answer the
+    kettle on top of it, nor the kettle's the dryer). Other changes need a
+    span mostly the same, or one inside them (a rough drag, a moment tapped
+    on it); a long annotation that merely contains them doesn't answer them
+    (a dishwasher run doesn't answer the toilet flush during it)."""
+    p_start, p_end = part["start_ms"], part["end_ms"]
+    if part.get("kind") == "on_off":
+        return end is not None and same_span(start, end, p_start, p_end)
+    if end is None:
+        return p_start <= start <= p_end
+    if p_start <= start and end <= p_end:
+        return True
+    return _fit(start, end, p_start, p_end) >= 0.5
 
 
 def _fit(a_start: float, a_end: float, b_start: float, b_end: float) -> float:

@@ -168,6 +168,7 @@ class Prompter:
             return []
         start = now - timedelta(hours=SCAN_LOOKBACK_HOURS)
         found: dict[str, list[dict[str, Any]]] = {}
+        everything: dict[str, list[dict[str, Any]]] = {}
         watches: dict[str, dict[str, Any]] = {}
         for watch in await run(self.store.watched):
             if not watch["enabled"]:
@@ -190,6 +191,7 @@ class Prompter:
                 step=step,
                 small=applies(dict(state.attributes)),
             )
+            everything[entity_id] = changes
             minimum = watch.get("min_power")
             found[entity_id] = await self._async_worth_asking(
                 entity_id,
@@ -208,7 +210,9 @@ class Prompter:
         batches.sort(key=lambda b: b[1][0]["start_ms"])
         added: list[dict[str, Any]] = []
         for entity_id, changes in batches:
-            new = await run(self.store.add_pending, entity_id, changes, now_ms)
+            new = await run(
+                self.store.add_pending, entity_id, changes, now_ms, everything
+            )
             added.extend(new)
         # One prompt per entity per scan, newest first, within the throttle.
         prompted: set[str] = set()
@@ -350,6 +354,20 @@ class Prompter:
         await self._async_clear(pending_id)
         self._changed()
         return annotation
+
+    async def async_close_answered(self, annotation: dict[str, Any]) -> None:
+        """An annotation saved in the editor, by voice or a button: close the
+        prompts it answers, and their notifications."""
+        closed = await self.hass.async_add_executor_job(
+            self.store.close_answered,
+            annotation["entity_ids"],
+            annotation["start"],
+            annotation["end"],
+        )
+        for pending_id in closed:
+            await self._async_clear(pending_id)
+        if closed:
+            self._changed()
 
     async def async_dismiss(self, pending_id: str) -> None:
         await self._async_open(pending_id)

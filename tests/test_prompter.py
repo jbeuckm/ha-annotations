@@ -198,6 +198,37 @@ class DescribeAnswer:
         )
         assert store.list(label="bath")
 
+    async def it_closes_a_prompt_answered_in_the_editor(self, hass, store):
+        from custom_components.annotations.const import KEY_PROMPTER
+        from custom_components.annotations.manager import async_create
+
+        _annotate(store)
+        prompter = _prompter(hass, store, notify_targets=["mobile_app_phone"])
+        hass.services.has_service = MagicMock(return_value=True)
+        hass.data[DOMAIN][KEY_PROMPTER] = prompter
+        [item] = await prompter.async_scan()
+        # A rough drag in the panel, snapped to about the same span.
+        await async_create(
+            hass,
+            {
+                "label": "shower",
+                "start_ms": item["start"] - MIN,
+                "end_ms": item["end"] + MIN,
+                "entity_ids": ["sensor.gas"],
+                "parts": {
+                    "sensor.gas": {
+                        "amount": 12,
+                        "start_ms": item["start"],
+                        "end_ms": item["end"],
+                    }
+                },
+            },
+        )
+        assert store.open_pending() == []
+        cleared = hass.services.async_call.call_args.args[2]
+        assert cleared["message"] == "clear_notification"
+        assert cleared["data"]["tag"].endswith(item["id"])
+
     async def it_dismisses(self, hass, store):
         _annotate(store)
         prompter = _prompter(hass, store)

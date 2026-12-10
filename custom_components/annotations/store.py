@@ -14,6 +14,7 @@ from contextlib import closing
 from typing import Any
 
 from .const import MAX_LABEL
+from .detect import answers, covered
 from .edges import already_known
 from .model import InvalidAnnotation, clean_text, validate
 
@@ -466,11 +467,19 @@ class AnnotationStore:
         return [{**change, "entity_id": entity_id}]
 
     def add_pending(
-        self, entity_id: str, candidates: list[dict[str, Any]], now_ms: int
+        self,
+        entity_id: str,
+        candidates: list[dict[str, Any]],
+        now_ms: int,
+        rivals: dict[str, list[dict[str, Any]]] | None = None,
     ) -> list[dict[str, Any]]:
         """Store new changes. A change (or a change together, with `parts`
         on several entities) is skipped when one of its parts was already
-        asked about (open, answered or dismissed) or annotated."""
+        asked about (open, answered or dismissed) or annotated. With
+        `rivals`, every change found on each entity, an annotation covers
+        only the change it fits best: labelling the dryer leaves the kettle
+        on top of it to ask about, and a dishwasher run the toilet flush
+        during it."""
         added: list[dict[str, Any]] = []
         with closing(self._connect()) as conn, conn:
             for change in candidates:
@@ -500,7 +509,7 @@ class AnnotationStore:
                 known = False
                 for part in parts:
                     spans = list(asked.get(part["entity_id"], []))
-                    spans += [
+                    annotated = [
                         (r[0], r[1])
                         for r in conn.execute(
                             "SELECT a.start_ms, a.end_ms FROM annotations a JOIN "
@@ -510,6 +519,11 @@ class AnnotationStore:
                             (part["entity_id"], part["end_ms"], part["start_ms"]),
                         ).fetchall()
                     ]
+                    if rivals is None:
+                        spans += annotated
+                    elif covered(part, annotated, rivals.get(part["entity_id"], [])):
+                        known = True
+                        break
                     if already_known(part, spans):
                         known = True
                         break
@@ -546,6 +560,38 @@ class AnnotationStore:
                 )
                 added.append(item)
         return added
+
+    def close_answered(
+        self, entity_ids: list[str], start: float, end: float | None
+    ) -> list[str]:
+        """Close the open prompts an annotation saved some other way (the
+        editor, voice, a dashboard button) says what they were. Returns
+        their ids."""
+        closed: list[str] = []
+        wanted = set(entity_ids)
+        with closing(self._connect()) as conn, conn:
+            rows = conn.execute("SELECT * FROM pending WHERE status = 'open'")
+            for row in rows.fetchall():
+                item = self._pending(row)
+                parts = item["parts"] or [
+                    {
+                        "entity_id": item["entity_id"],
+                        "start_ms": item["start"],
+                        "end_ms": item["end"],
+                        "kind": item["kind"],
+                    }
+                ]
+                if any(
+                    p["entity_id"] in wanted
+                    and answers({"kind": item["kind"], **p}, start, end)
+                    for p in parts
+                ):
+                    conn.execute(
+                        "UPDATE pending SET status = 'annotated' WHERE id = ?",
+                        (item["id"],),
+                    )
+                    closed.append(item["id"])
+        return closed
 
     def open_pending(self, limit: int = 50) -> list[dict[str, Any]]:
         with closing(self._connect()) as conn:

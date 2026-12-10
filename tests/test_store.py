@@ -143,6 +143,42 @@ class DescribePending:
         assert store.add_pending("sensor.gas", [later], now_ms=2) == []
         assert [p["id"] for p in store.open_pending()] == [item["id"]]
 
+    def it_asks_about_a_change_an_annotation_only_contains(self, store):
+        # The dishwasher is labelled on the water meter; the toilet flushed
+        # during it. With every change found as rivals, only the dishwasher
+        # is covered.
+        _make(store, "dishwasher", start=0, end=70, entities=["sensor.water"])
+        dish = {"start_ms": 0, "end_ms": 70 * MIN, "kind": "usage", "amount": 4}
+        flush = {"start_ms": 20 * MIN, "end_ms": 21 * MIN, "kind": "usage"}
+        rivals = {"sensor.water": [dish, flush]}
+        added = store.add_pending("sensor.water", [dish, flush], 1, rivals)
+        assert [(a["start"], a["end"]) for a in added] == [(20 * MIN, 21 * MIN)]
+
+    def it_asks_about_a_kettle_on_top_of_a_labelled_dryer(self, store):
+        _make(store, "dryer", start=0, end=50, entities=["sensor.power"])
+        dryer = {"start_ms": 0, "end_ms": 50 * MIN, "kind": "on_off", "step": 5000}
+        kettle = {"start_ms": 20 * MIN, "end_ms": 23 * MIN, "kind": "on_off"}
+        rivals = {"sensor.power": [dryer, kettle]}
+        added = store.add_pending("sensor.power", [dryer, kettle], 1, rivals)
+        assert [a["start"] for a in added] == [20 * MIN]
+
+    def it_closes_prompts_an_annotation_answers(self, store):
+        shower = {"start_ms": 0, "end_ms": 12 * MIN, "kind": "usage", "amount": 12}
+        dryer = {"start_ms": 60 * MIN, "end_ms": 110 * MIN, "kind": "on_off"}
+        kettle = {"start_ms": 80 * MIN, "end_ms": 83 * MIN, "kind": "on_off"}
+        [gas] = store.add_pending("sensor.gas", [shower], now_ms=1)
+        dry, ket = store.add_pending("sensor.power", [dryer, kettle], now_ms=1)
+        # Saved in the editor after a rough drag: about the same span.
+        assert store.close_answered(["sensor.gas"], MIN, 13 * MIN) == [gas["id"]]
+        # The dryer's annotation leaves the kettle on top of it open.
+        closed = store.close_answered(["sensor.power"], 60 * MIN, 111 * MIN)
+        assert closed == [dry["id"]]
+        assert [p["id"] for p in store.open_pending()] == [ket["id"]]
+        # Another entity, or a moment beside it, answers nothing.
+        assert store.close_answered(["sensor.water"], 80 * MIN, 83 * MIN) == []
+        assert store.close_answered(["sensor.power"], 90 * MIN, None) == []
+        assert store.get_pending(gas["id"])["status"] == "annotated"
+
     def it_closes_and_expires(self, store):
         change = {"start_ms": 0, "end_ms": MIN, "kind": "rise", "change": 2.5}
         [item] = store.add_pending("sensor.temp", [change], now_ms=1)

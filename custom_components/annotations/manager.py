@@ -52,7 +52,14 @@ async def async_create(hass: HomeAssistant, data: dict[str, Any]) -> dict[str, A
         created = await _async_fill_amount(hass, created)
     _changed(hass, "create", created["id"])
     await _async_logbook(hass, created)
+    await _async_close_answered(hass, created)
     return created
+
+
+async def _async_close_answered(hass: HomeAssistant, annotation: dict) -> None:
+    prompter = hass.data.get(DOMAIN, {}).get(KEY_PROMPTER)
+    if prompter is not None:
+        await prompter.async_close_answered(annotation)
 
 
 async def _async_logbook(hass: HomeAssistant, annotation: dict[str, Any]) -> None:
@@ -94,6 +101,7 @@ async def async_update(
     except InvalidAnnotation as err:
         raise ServiceValidationError(str(err)) from err
     _changed(hass, "update", annotation_id)
+    await _async_close_answered(hass, updated)
     return updated
 
 
