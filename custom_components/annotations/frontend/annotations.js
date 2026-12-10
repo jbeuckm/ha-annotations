@@ -604,8 +604,9 @@ async function Be(e, t, n) {
 			start_time: t.toISOString(),
 			end_time: n.toISOString()
 		})).events ?? [];
-	} catch {
-		return null;
+	} catch (e) {
+		if (e?.code === "unknown_command") return null;
+		throw e;
 	}
 }
 async function Ve(e, t, n, r) {
@@ -1247,7 +1248,8 @@ var wt = class extends R {
 				}, i = [`Imported ${r.imported}`];
 				r.skipped && i.push(`${r.skipped} already imported`), r.invalid && i.push(`${r.invalid} invalid`), n && i.push(`${n} without entities left out`), this._import = `${i.join(", ")}. Data Points was not changed.`;
 			} catch (e) {
-				this._import = e?.message ?? String(e);
+				let t = e?.message ?? String(e);
+				this._import = `Could not import from Data Points: ${t}`;
 			} finally {
 				this._busy = !1;
 			}

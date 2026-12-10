@@ -108,7 +108,8 @@ export class AnnotationsSettings extends LitElement {
         parts.push(`${without_entities} without entities left out`);
       this._import = `${parts.join(", ")}. Data Points was not changed.`;
     } catch (err) {
-      this._import = (err as { message?: string })?.message ?? String(err);
+      const message = (err as { message?: string })?.message ?? String(err);
+      this._import = `Could not import from Data Points: ${message}`;
     } finally {
       this._busy = false;
     }

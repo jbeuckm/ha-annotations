@@ -172,7 +172,8 @@ export async function importItems(
   return result.result;
 }
 
-/** All Data Points notes in a range; empty when Data Points is missing. */
+/** All Data Points notes in a range; null when Data Points is not
+ * installed. Any other failure is thrown, so it can be shown as it is. */
 export async function fetchDatapointNotes(
   hass: HassLike,
   start: Date,
@@ -185,8 +186,9 @@ export async function fetchDatapointNotes(
       end_time: end.toISOString(),
     });
     return result.events ?? [];
-  } catch {
-    return null;
+  } catch (err) {
+    if ((err as { code?: string })?.code === "unknown_command") return null;
+    throw err;
   }
 }
 

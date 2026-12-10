@@ -45,6 +45,32 @@ describe("annotations-settings", () => {
     expect((call[0].items as unknown[]).length).toBe(1);
   });
 
+  it("tells a missing Data Points from one that failed", async () => {
+    const answer = { error: { code: "unknown_command", message: "Unknown" } };
+    const { hass } = fakeHass({
+      "annotations/watched": () => ({ watched: [] }),
+      "hass_datapoints/events": () => {
+        throw answer.error;
+      },
+    });
+    const el = document.createElement(
+      "annotations-settings"
+    ) as AnnotationsSettings;
+    el.hass = hass;
+    document.body.appendChild(el);
+    await el.importDatapoints();
+    await el.updateComplete;
+    expect(el.shadowRoot!.textContent).toContain(
+      "Data Points is not installed"
+    );
+    answer.error = { code: "home_assistant_error", message: "Database locked" };
+    await el.importDatapoints();
+    await el.updateComplete;
+    expect(el.shadowRoot!.textContent).toContain(
+      "Could not import from Data Points: Database locked"
+    );
+  });
+
   it("toggles prompts for an entity", async () => {
     const { hass, sendMessagePromise } = fakeHass({
       "annotations/watched": () => ({
