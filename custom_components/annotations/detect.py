@@ -129,6 +129,43 @@ def detect_changes(
     )
 
 
+def covered(
+    item: dict[str, Any],
+    spans: list[tuple[float, float | None]],
+    found: list[dict[str, Any]],
+) -> bool:
+    """Whether an annotation (start, end or None) already covers a change.
+
+    An annotation covers every change it overlaps, except where changes
+    overlap each other (appliances on top of each other on a power sensor).
+    Then it covers only the one it fits best, so labelling the dryer leaves
+    the kettle boiled during it, and the fridge cycling under it, to label,
+    and labelling the kettle leaves the dryer."""
+    start, end = item["start_ms"], item["end_ms"]
+    rivals = [
+        (o["start_ms"], o["end_ms"])
+        for o in found
+        if (o["start_ms"], o["end_ms"]) != (start, end)
+        and o["start_ms"] < end
+        and o["end_ms"] > start
+    ]
+    for a_start, a_end in spans:
+        a_end = a_start if a_end is None else a_end
+        if a_start > end or a_end < start:
+            continue
+        fit = _fit(a_start, a_end, start, end)
+        if not any(_fit(a_start, a_end, s, e) > fit for s, e in rivals):
+            return True
+    return False
+
+
+def _fit(a_start: float, a_end: float, b_start: float, b_end: float) -> float:
+    """Overlap of two spans as a share of both together (0 for a moment)."""
+    both = max(a_end, b_end) - min(a_start, b_start)
+    overlap = min(a_end, b_end) - max(a_start, b_start)
+    return max(0.0, overlap) / both if both > 0 else 0.0
+
+
 def big_enough(
     changes: list[dict[str, Any]], attributes: dict[str, Any], min_watts: float
 ) -> list[dict[str, Any]]:

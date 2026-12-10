@@ -20,7 +20,7 @@ from .const import (
     KEY_STORE,
     LEVEL_MIN_SHARE,
 )
-from .detect import detect_changes
+from .detect import covered, detect_changes
 from .library import build_library, suggest
 from .model import InvalidAnnotation
 from .store import AnnotationStore
@@ -422,12 +422,12 @@ async def async_changes_together(
     )
 
     def annotated(part: dict) -> bool:
-        return any(
-            part["entity_id"] in a["entity_ids"]
-            and a["start"] <= part["end_ms"]
-            and (a["end"] or a["start"]) >= part["start_ms"]
+        spans = [
+            (a["start"], a["end"])
             for a in annotations
-        )
+            if part["entity_id"] in a["entity_ids"]
+        ]
+        return covered(part, spans, found.get(part["entity_id"], []))
 
     out = []
     for group in groups:
@@ -500,12 +500,10 @@ async def async_changes(
     forgotten = await hass.async_add_executor_job(store.forgotten)
     zone = dt_util.get_default_time_zone()
 
+    spans = [(e["start"], e["end"]) for e in examples]
+
     def annotated(item: dict) -> bool:
-        return any(
-            e["start"] <= item["end_ms"]
-            and (e["end"] or e["start"]) >= item["start_ms"]
-            for e in examples
-        )
+        return covered(item, spans, found)
 
     out = []
     for item in found:

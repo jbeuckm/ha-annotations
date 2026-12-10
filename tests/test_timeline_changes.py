@@ -75,3 +75,37 @@ def it_shows_the_fridge_on_a_day_with_the_dryer(timeline):
     assert (140, 1800) in found
     assert (10, 100) in found
     assert (190, 100) in found  # after the dryer
+
+
+def it_keeps_the_kettle_and_fridge_to_label_after_labelling_the_dryer(timeline):
+    timeline.annotations.append(
+        {"start": T0 + 120 * M, "end": T0 + 170 * M, "label": "dryer"}
+    )
+    found = timeline.changes()
+    assert not any(step == 5000 for _m, step in found)
+    assert (140, 1800) in found
+    assert (130, 100) in found  # the fridge cycling under the dryer
+
+
+def it_keeps_the_dryer_to_label_after_labelling_the_kettle(timeline):
+    timeline.annotations.append(
+        {"start": T0 + 140 * M, "end": T0 + 143 * M, "label": "kettle"}
+    )
+    found = timeline.changes()
+    assert (120, 5000) in found
+    assert not any(step == 1800 for _m, step in found)
+
+
+def it_still_counts_a_rough_span_over_separate_changes(timeline):
+    # Dragged across two fridge cycles without snapping: both are labelled.
+    timeline.annotations.append(
+        {"start": T0 + 5 * M, "end": T0 + 95 * M, "label": "fridge"}
+    )
+    found = timeline.changes()
+    assert (10, 100) not in found
+    assert (70, 100) not in found
+
+
+def it_still_counts_a_moment_on_a_change(timeline):
+    timeline.annotations.append({"start": T0 + 15 * M, "end": None, "label": "x"})
+    assert (10, 100) not in timeline.changes()
