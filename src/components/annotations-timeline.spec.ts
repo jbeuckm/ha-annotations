@@ -118,6 +118,42 @@ describe("annotations-timeline", () => {
     );
   });
 
+  it("opens the editor under the chart it came from, and Escape closes it", async () => {
+    const { el } = await mount({
+      "annotations/list": () => ({ annotations: [SHOWER] }),
+    });
+    await until(
+      () => !!el.shadowRoot?.querySelector("annotation-chart"),
+      "chart"
+    );
+    el.shadowRoot!.querySelector("annotation-chart")!.dispatchEvent(
+      new CustomEvent("annotate", {
+        detail: { entityId: "sensor.gas", start: NOW - 60_000, end: null },
+        bubbles: true,
+        composed: true,
+      })
+    );
+    await until(
+      () =>
+        el.shadowRoot?.querySelector<HTMLElement>("annotation-editor")?.style
+          .order === "1",
+      "editor under the row"
+    );
+    const editor = el.shadowRoot!.querySelector(
+      "annotation-editor"
+    ) as AnnotationEditor;
+    await editor.updateComplete;
+    editor
+      .shadowRoot!.querySelector("form")!
+      .dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Escape", bubbles: true })
+      );
+    await until(
+      () => !!el.shadowRoot?.querySelector("annotation-editor[hidden]"),
+      "closed"
+    );
+  });
+
   it("lets you remove an automatic row and add another entity", async () => {
     const { el } = await mount({
       "annotations/list": () => ({ annotations: [SHOWER] }),

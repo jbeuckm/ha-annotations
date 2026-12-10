@@ -56,6 +56,7 @@ export class AnnotationsTimeline extends LitElement {
     _loading: { state: true },
     _changes: { state: true },
     _showChanges: { state: true },
+    _editorAt: { state: true },
   };
 
   declare hass?: HassLike;
@@ -72,6 +73,8 @@ export class AnnotationsTimeline extends LitElement {
   declare _loading: boolean;
   declare _changes: Record<string, UnlabeledChange[]>;
   declare _showChanges: boolean;
+  /** The row the editor opens under: the chart it was opened from. */
+  declare _editorAt: string | null;
 
   private _loadedKey = "";
   private _unsubscribe?: () => void;
@@ -92,6 +95,7 @@ export class AnnotationsTimeline extends LitElement {
     this._loading = false;
     this._changes = {};
     this._showChanges = true;
+    this._editorAt = null;
   }
 
   static styles = [
@@ -154,6 +158,10 @@ export class AnnotationsTimeline extends LitElement {
       .empty {
         padding: 16px;
       }
+      .rows {
+        display: flex;
+        flex-direction: column;
+      }
       [hidden] {
         display: none !important;
       }
@@ -186,7 +194,13 @@ export class AnnotationsTimeline extends LitElement {
     }
   }
 
+  private _openedEditor = false;
+
   protected updated(): void {
+    if (this._openedEditor && this._draft) {
+      this._openedEditor = false;
+      void this._focusEditor();
+    }
     if (!this.hass) return;
     if (!this._subscribed) {
       this._subscribed = true;
@@ -214,6 +228,20 @@ export class AnnotationsTimeline extends LitElement {
     } catch {
       // Non-admin users cannot subscribe to custom events; reload on save.
     }
+  }
+
+  /** Bring the editor into view next to its chart, and put the cursor in
+   * its label. */
+  private async _focusEditor(): Promise<void> {
+    const editor = this.renderRoot.querySelector("annotation-editor") as
+      | (HTMLElement & { updateComplete?: Promise<unknown> })
+      | null;
+    if (!editor) return;
+    await editor.updateComplete;
+    editor.scrollIntoView?.({ block: "nearest", behavior: "smooth" });
+    editor.shadowRoot
+      ?.querySelector<HTMLInputElement>("input[name=label]")
+      ?.focus({ preventScroll: true });
   }
 
   /** The entity rows shown. */
@@ -296,6 +324,8 @@ export class AnnotationsTimeline extends LitElement {
   }
 
   private _onAnnotate(ev: CustomEvent) {
+    this._editorAt = (ev.detail as { entityId: string }).entityId;
+    this._openedEditor = true;
     const {
       entityId,
       start,
@@ -351,10 +381,22 @@ export class AnnotationsTimeline extends LitElement {
   }
 
   private _onEdit(ev: CustomEvent) {
-    this.edit((ev.detail as { annotation: Annotation }).annotation);
+    const chart = ev.target as { entityId?: string } | null;
+    this.edit(
+      (ev.detail as { annotation: Annotation }).annotation,
+      chart?.entityId
+    );
   }
 
-  edit(a: Annotation): void {
+  /** Open an annotation in the editor, under `row` if it is shown, else
+   * under the first of its entities that is. */
+  edit(a: Annotation, row?: string): void {
+    const rows = this.rows();
+    this._editorAt =
+      row && rows.includes(row)
+        ? row
+        : (a.entity_ids.find((id) => rows.includes(id)) ?? null);
+    this._openedEditor = true;
     this._draft = {
       id: a.id,
       start: a.start,
@@ -369,6 +411,7 @@ export class AnnotationsTimeline extends LitElement {
 
   private _closeEditor() {
     this._draft = null;
+    this._editorAt = null;
     this._loadedKey = "";
     void this.reload();
   }
@@ -434,6 +477,27 @@ export class AnnotationsTimeline extends LitElement {
     </svg>`;
   }
 
+  /** The editor, hidden when nothing is being edited. It sits under the
+   * chart it was opened from (rows are ordered with CSS, so the one editor
+   * moves without being re-created), else above the charts. */
+  private _renderEditor(rows: string[]) {
+    const at = this._editorAt ? rows.indexOf(this._editorAt) : -1;
+    return html`<annotation-editor
+      ?hidden=${!this._draft}
+      style="order: ${at < 0 ? -1 : 2 * at + 1}"
+      .hass=${this.hass}
+      .draft=${this._draft}
+      .labels=${this._labelsFor(this._draft?.entity_ids[0])}
+      .candidates=${rows}
+      @saved=${this._closeEditor}
+      @deleted=${this._closeEditor}
+      @cancel=${() => {
+        this._draft = null;
+        this._editorAt = null;
+      }}
+    ></annotation-editor>`;
+  }
+
   render() {
     const hass = this.hass;
     if (!hass) return nothing;
@@ -491,60 +555,55 @@ export class AnnotationsTimeline extends LitElement {
         </button>
       </nav>
       ${this._renderLane()}
-      <annotation-editor
-        ?hidden=${!this._draft}
-        .hass=${hass}
-        .draft=${this._draft}
-        .labels=${this._labelsFor(this._draft?.entity_ids[0])}
-        .candidates=${rows}
-        @saved=${this._closeEditor}
-        @deleted=${this._closeEditor}
-        @cancel=${() => (this._draft = null)}
-      ></annotation-editor>
-      ${rows.length
-        ? rows.map(
-            (id) =>
-              html`<div class="row">
-                <header>
-                  <span class="name">${entityName(hass, id)}</span>
-                  ${this.entities
-                    ? nothing
-                    : html`<button
-                        class="quiet"
-                        aria-label="Remove ${entityName(
-                          hass,
-                          id
-                        )} from the graph"
-                        @click=${() => this._removeEntity(id)}
-                      >
-                        ✕
-                      </button>`}
-                </header>
-                <annotation-chart
-                  entity-id=${id}
-                  .range=${range}
-                  .points=${this._history[id] ?? []}
-                  .annotations=${this._annotations.filter((a) =>
-                    a.entity_ids.includes(id)
-                  )}
-                  .highlight=${this._draft &&
-                  this._draft.entity_ids.includes(id)
-                    ? { start: this._draft.start, end: this._draft.end }
-                    : null}
-                  .changes=${this._showChanges ? (this._changes[id] ?? []) : []}
-                  .names=${Object.fromEntries(
-                    rows.map((r) => [r, entityName(hass, r)])
-                  )}
-                  @annotate=${this._onAnnotate}
-                  @edit-annotation=${this._onEdit}
-                ></annotation-chart>
-              </div>`
-          )
-        : html`<div class="empty muted">
-            ${this._loading
-              ? "Loading…"
-              : "No annotations in this period. Add an entity below, then drag across its chart to annotate."}
-          </div>`}
+      <div class="rows">
+        ${this._renderEditor(rows)}
+        ${rows.length
+          ? rows.map(
+              (id, index) =>
+                html`<div class="row" style="order: ${2 * index}">
+                  <header>
+                    <span class="name">${entityName(hass, id)}</span>
+                    ${this.entities
+                      ? nothing
+                      : html`<button
+                          class="quiet"
+                          aria-label="Remove ${entityName(
+                            hass,
+                            id
+                          )} from the graph"
+                          @click=${() => this._removeEntity(id)}
+                        >
+                          ✕
+                        </button>`}
+                  </header>
+                  <annotation-chart
+                    entity-id=${id}
+                    .range=${range}
+                    .points=${this._history[id] ?? []}
+                    .annotations=${this._annotations.filter((a) =>
+                      a.entity_ids.includes(id)
+                    )}
+                    .highlight=${this._draft &&
+                    this._draft.entity_ids.includes(id)
+                      ? { start: this._draft.start, end: this._draft.end }
+                      : null}
+                    .changes=${this._showChanges
+                      ? (this._changes[id] ?? [])
+                      : []}
+                    .names=${Object.fromEntries(
+                      rows.map((r) => [r, entityName(hass, r)])
+                    )}
+                    @annotate=${this._onAnnotate}
+                    @edit-annotation=${this._onEdit}
+                  ></annotation-chart>
+                </div>`
+            )
+          : html`<div class="empty muted">
+              ${this._loading
+                ? "Loading…"
+                : "No annotations in this period. Add an entity below, then drag across its chart to annotate."}
+            </div>`}
+      </div>
       ${this.entities
         ? nothing
         : html`<div class="add">

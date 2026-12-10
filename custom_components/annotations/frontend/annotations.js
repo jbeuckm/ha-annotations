@@ -2049,6 +2049,9 @@ var At = class extends R {
       @submit=${(e) => {
 			e.preventDefault(), this.save();
 		}}
+      @keydown=${(e) => {
+			e.key === "Escape" && (e.stopPropagation(), this._emit("cancel"));
+		}}
     >
       <div class="muted">
         ${t ? "Edit annotation" : "New annotation"} ·
@@ -2191,11 +2194,12 @@ var jt = class extends R {
 			_adding: { state: !0 },
 			_loading: { state: !0 },
 			_changes: { state: !0 },
-			_showChanges: { state: !0 }
+			_showChanges: { state: !0 },
+			_editorAt: { state: !0 }
 		};
 	}
 	constructor() {
-		super(), this._loadedKey = "", this._subscribed = !1, this.entities = null, this.hours = 24, this.range = q(24 * K, Date.now()), this._annotations = [], this._history = {}, this._added = [], this._removed = [], this._draft = null, this._labels = [], this._adding = !1, this._loading = !1, this._changes = {}, this._showChanges = !0;
+		super(), this._loadedKey = "", this._subscribed = !1, this._openedEditor = !1, this.entities = null, this.hours = 24, this.range = q(24 * K, Date.now()), this._annotations = [], this._history = {}, this._added = [], this._removed = [], this._draft = null, this._labels = [], this._adding = !1, this._loading = !1, this._changes = {}, this._showChanges = !0, this._editorAt = null;
 	}
 	static {
 		this.styles = [X, o`
@@ -2256,6 +2260,10 @@ var jt = class extends R {
       .empty {
         padding: 16px;
       }
+      .rows {
+        display: flex;
+        flex-direction: column;
+      }
       [hidden] {
         display: none !important;
       }
@@ -2276,7 +2284,7 @@ var jt = class extends R {
 		e.has("hours") && !t && this.hours && (this.range = q(this.hours * K, Date.now()));
 	}
 	updated() {
-		if (!this.hass) return;
+		if (this._openedEditor && this._draft && (this._openedEditor = !1, this._focusEditor()), !this.hass) return;
 		this._subscribed || (this._subscribed = !0, this._subscribe());
 		let e = `${this.range.from}|${this.range.to}|${this.rows().join(",")}`;
 		e !== this._loadedKey && (this._loadedKey = e, this.reload());
@@ -2288,6 +2296,13 @@ var jt = class extends R {
 				this._loadedKey = "", this.reload();
 			}, B);
 		} catch {}
+	}
+	async _focusEditor() {
+		let e = this.renderRoot.querySelector("annotation-editor");
+		e && (await e.updateComplete, e.scrollIntoView?.({
+			block: "nearest",
+			behavior: "smooth"
+		}), e.shadowRoot?.querySelector("input[name=label]")?.focus({ preventScroll: !0 }));
 	}
 	rows() {
 		return this.entities ? this.entities : ht(mt(this._annotations), this._added, this._removed);
@@ -2335,6 +2350,7 @@ var jt = class extends R {
 		this.range = q(e, Date.now());
 	}
 	_onAnnotate(e) {
+		this._editorAt = e.detail.entityId, this._openedEditor = !0;
 		let { entityId: t, start: n, end: r, amount: i, group: a, suggestions: o } = e.detail;
 		if (a) {
 			let e = a.parts[0];
@@ -2367,10 +2383,12 @@ var jt = class extends R {
 		};
 	}
 	_onEdit(e) {
-		this.edit(e.detail.annotation);
+		let t = e.target;
+		this.edit(e.detail.annotation, t?.entityId);
 	}
-	edit(e) {
-		this._draft = {
+	edit(e, t) {
+		let n = this.rows();
+		this._editorAt = t && n.includes(t) ? t : e.entity_ids.find((e) => n.includes(e)) ?? null, this._openedEditor = !0, this._draft = {
 			id: e.id,
 			start: e.start,
 			end: e.end,
@@ -2382,7 +2400,7 @@ var jt = class extends R {
 		};
 	}
 	_closeEditor() {
-		this._draft = null, this._loadedKey = "", this.reload();
+		this._draft = null, this._editorAt = null, this._loadedKey = "", this.reload();
 	}
 	_addEntity(e) {
 		let t = e.trim();
@@ -2425,6 +2443,22 @@ var jt = class extends R {
         </g>`;
 		})}
     </svg>`;
+	}
+	_renderEditor(e) {
+		let t = this._editorAt ? e.indexOf(this._editorAt) : -1;
+		return O`<annotation-editor
+      ?hidden=${!this._draft}
+      style="order: ${t < 0 ? -1 : 2 * t + 1}"
+      .hass=${this.hass}
+      .draft=${this._draft}
+      .labels=${this._labelsFor(this._draft?.entity_ids[0])}
+      .candidates=${e}
+      @saved=${this._closeEditor}
+      @deleted=${this._closeEditor}
+      @cancel=${() => {
+			this._draft = null, this._editorAt = null;
+		}}
+    ></annotation-editor>`;
 	}
 	render() {
 		let e = this.hass;
@@ -2470,44 +2504,37 @@ var jt = class extends R {
         </button>
       </nav>
       ${this._renderLane()}
-      <annotation-editor
-        ?hidden=${!this._draft}
-        .hass=${e}
-        .draft=${this._draft}
-        .labels=${this._labelsFor(this._draft?.entity_ids[0])}
-        .candidates=${n}
-        @saved=${this._closeEditor}
-        @deleted=${this._closeEditor}
-        @cancel=${() => this._draft = null}
-      ></annotation-editor>
-      ${n.length ? n.map((r) => O`<div class="row">
-                <header>
-                  <span class="name">${U(e, r)}</span>
-                  ${this.entities ? j : O`<button
-                        class="quiet"
-                        aria-label="Remove ${U(e, r)} from the graph"
-                        @click=${() => this._removeEntity(r)}
-                      >
-                        ✕
-                      </button>`}
-                </header>
-                <annotation-chart
-                  entity-id=${r}
-                  .range=${t}
-                  .points=${this._history[r] ?? []}
-                  .annotations=${this._annotations.filter((e) => e.entity_ids.includes(r))}
-                  .highlight=${this._draft && this._draft.entity_ids.includes(r) ? {
+      <div class="rows">
+        ${this._renderEditor(n)}
+        ${n.length ? n.map((r, i) => O`<div class="row" style="order: ${2 * i}">
+                  <header>
+                    <span class="name">${U(e, r)}</span>
+                    ${this.entities ? j : O`<button
+                          class="quiet"
+                          aria-label="Remove ${U(e, r)} from the graph"
+                          @click=${() => this._removeEntity(r)}
+                        >
+                          ✕
+                        </button>`}
+                  </header>
+                  <annotation-chart
+                    entity-id=${r}
+                    .range=${t}
+                    .points=${this._history[r] ?? []}
+                    .annotations=${this._annotations.filter((e) => e.entity_ids.includes(r))}
+                    .highlight=${this._draft && this._draft.entity_ids.includes(r) ? {
 			start: this._draft.start,
 			end: this._draft.end
 		} : null}
-                  .changes=${this._showChanges ? this._changes[r] ?? [] : []}
-                  .names=${Object.fromEntries(n.map((t) => [t, U(e, t)]))}
-                  @annotate=${this._onAnnotate}
-                  @edit-annotation=${this._onEdit}
-                ></annotation-chart>
-              </div>`) : O`<div class="empty muted">
-            ${this._loading ? "Loading…" : "No annotations in this period. Add an entity below, then drag across its chart to annotate."}
-          </div>`}
+                    .changes=${this._showChanges ? this._changes[r] ?? [] : []}
+                    .names=${Object.fromEntries(n.map((t) => [t, U(e, t)]))}
+                    @annotate=${this._onAnnotate}
+                    @edit-annotation=${this._onEdit}
+                  ></annotation-chart>
+                </div>`) : O`<div class="empty muted">
+              ${this._loading ? "Loading…" : "No annotations in this period. Add an entity below, then drag across its chart to annotate."}
+            </div>`}
+      </div>
       ${this.entities ? j : O`<div class="add">
             ${this._adding ? O`<input
                     list="annotations-entities"

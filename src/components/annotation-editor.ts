@@ -321,6 +321,12 @@ export class AnnotationEditor extends LitElement {
         ev.preventDefault();
         void this.save();
       }}
+      @keydown=${(ev: KeyboardEvent) => {
+        if (ev.key === "Escape") {
+          ev.stopPropagation();
+          this._emit("cancel");
+        }
+      }}
     >
       <div class="muted">
         ${editing ? "Edit annotation" : "New annotation"} ·
