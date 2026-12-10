@@ -71,6 +71,8 @@ export interface Suggestion {
   entity_ids?: string[];
   /** Entities that changed but are not part of this label. */
   extra?: number;
+  /** Meters this label usually goes with that did not change this time. */
+  missing?: string[];
 }
 
 export interface Quartiles {

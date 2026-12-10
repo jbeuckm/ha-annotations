@@ -1,4 +1,4 @@
-import type { HassLike } from "./types";
+import type { HassLike, Suggestion } from "./types";
 
 export function entityName(hass: HassLike, entityId: string): string {
   const name = hass.states[entityId]?.attributes.friendly_name;
@@ -125,4 +125,19 @@ export function formatDraw(value: number, unit: string): string {
   if (unit === "W" && Math.abs(value) >= 1000)
     return `${(value / 1000).toFixed(1)} kW`;
   return `${Math.round(value)} ${unit}`.trim();
+}
+
+/** Why the guesses are what they are: the best one's reason, and for any
+ * of your own labels made less likely because a meter it goes with did not
+ * change, that reason too ("shower: … but water didn't change"), which would
+ * otherwise only be in a tooltip. */
+export function guessReasons(guesses: Suggestion[]): string[] {
+  const [best, ...rest] = guesses;
+  if (!best) return [];
+  return [
+    ...(best.why ? [best.why] : []),
+    ...rest
+      .filter((g) => g.missing?.length && g.why)
+      .map((g) => `${g.label}: ${g.why}`),
+  ];
 }

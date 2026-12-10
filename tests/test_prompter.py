@@ -433,6 +433,7 @@ class DescribeOwnLabelsVsStarters:
         shower = next(g for g in guesses if g["label"] == "shower")
         assert shower["confidence"] < 0.35
         assert "but water didn't change" in shower["why"]
+        assert shower["missing"] == ["water"]
         assert guesses[0]["label"] != "shower"
 
 

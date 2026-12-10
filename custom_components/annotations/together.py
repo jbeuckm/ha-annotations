@@ -601,6 +601,7 @@ def discount_missing(
             s = {
                 **s,
                 "confidence": round(s["confidence"] * 0.3, 2),
+                "missing": missing,
                 "why": f"{s.get('why', '')}; but {' and '.join(missing)} didn't change".lstrip(
                     "; "
                 ),

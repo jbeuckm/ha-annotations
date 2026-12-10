@@ -760,8 +760,12 @@ function it(e) {
 function at(e, t) {
 	return t === "W" && Math.abs(e) >= 1e3 ? `${(e / 1e3).toFixed(1)} kW` : `${Math.round(e)} ${t}`.trim();
 }
+function ot(e) {
+	let [t, ...n] = e;
+	return t ? [...t.why ? [t.why] : [], ...n.filter((e) => e.missing?.length && e.why).map((e) => `${e.label}: ${e.why}`)] : [];
+}
 // src/lib/timeline.ts
-var K = 36e5, ot = [
+var K = 36e5, st = [
 	{
 		label: "6 h",
 		ms: 6 * K
@@ -778,15 +782,15 @@ var K = 36e5, ot = [
 		label: "30 d",
 		ms: 720 * K
 	}
-], st = 6e5, ct = 8784 * K;
-function lt(e, t, n) {
-	let r = e.to - e.from, i = Math.min(ct, Math.max(st, r * t)), a = n ?? e.from + r / 2, o = a - i * ((a - e.from) / r);
+], ct = 6e5, lt = 8784 * K;
+function ut(e, t, n) {
+	let r = e.to - e.from, i = Math.min(lt, Math.max(ct, r * t)), a = n ?? e.from + r / 2, o = a - i * ((a - e.from) / r);
 	return {
 		from: o,
 		to: o + i
 	};
 }
-function ut(e, t) {
+function dt(e, t) {
 	let n = (e.to - e.from) * t;
 	return {
 		from: e.from + n,
@@ -799,26 +803,26 @@ function q(e, t) {
 		to: t
 	};
 }
-var J = (e, t, n) => (e - t.from) / Math.max(1, t.to - t.from) * n, dt = (e, t, n) => t.from + e / Math.max(1, n) * (t.to - t.from);
-function ft(e, t, n, r, i = 4) {
-	let a = Math.max(0, Math.min(r, Math.min(e, t))), o = Math.max(0, Math.min(r, Math.max(e, t))), s = Math.round(dt(a, n, r));
+var J = (e, t, n) => (e - t.from) / Math.max(1, t.to - t.from) * n, ft = (e, t, n) => t.from + e / Math.max(1, n) * (t.to - t.from);
+function pt(e, t, n, r, i = 4) {
+	let a = Math.max(0, Math.min(r, Math.min(e, t))), o = Math.max(0, Math.min(r, Math.max(e, t))), s = Math.round(ft(a, n, r));
 	return o - a < i ? {
 		start: s,
 		end: null
 	} : {
 		start: s,
-		end: Math.round(dt(o, n, r))
+		end: Math.round(ft(o, n, r))
 	};
 }
-function pt(e) {
+function mt(e) {
 	let t = [];
 	for (let n of [...e].sort((e, t) => e.start - t.start)) for (let e of n.entity_ids) t.includes(e) || t.push(e);
 	return t;
 }
-function mt(e, t, n) {
+function ht(e, t, n) {
 	return [...e, ...t.filter((t) => !e.includes(t))].filter((e) => !n.includes(e));
 }
-var ht = [
+var gt = [
 	"#3b82f6",
 	"#f59e0b",
 	"#10b981",
@@ -832,22 +836,22 @@ function Y(e) {
 	if (e.color) return e.color;
 	let t = 0;
 	for (let n of e.label.toLowerCase()) t = t * 31 + n.charCodeAt(0) | 0;
-	return ht[Math.abs(t) % ht.length];
+	return gt[Math.abs(t) % gt.length];
 }
-function gt(e, t) {
+function _t(e, t) {
 	let n = [];
 	for (let r of e) r[0] <= t.to && n.push(r);
 	let r = n.filter(([e]) => e >= t.from), i = n.filter(([e]) => e < t.from).pop();
 	return i ? [i, ...r] : r;
 }
-function _t(e, t, n, r = 4) {
-	let i = gt(e, t);
+function vt(e, t, n, r = 4) {
+	let i = _t(e, t);
 	if (!i.length) return null;
 	let a = i.map(([, e]) => e), o = Math.min(...a), s = Math.max(...a);
 	return (e) => s === o ? n / 2 : Math.round((r + (1 - (e - o) / (s - o)) * (n - 2 * r)) * 10) / 10;
 }
-function vt(e, t, n, r, i = 4) {
-	let a = gt(e, t), o = _t(e, t, r, i);
+function yt(e, t, n, r, i = 4) {
+	let a = _t(e, t), o = vt(e, t, r, i);
 	if (!a.length || !o) return "";
 	let s = "";
 	for (let [e, r] of a) {
@@ -856,7 +860,7 @@ function vt(e, t, n, r, i = 4) {
 	}
 	return `${s}H${n}`;
 }
-function yt(e) {
+function bt(e) {
 	let t = [], n = 0;
 	for (let r of e) {
 		let e = Date.parse(r.timestamp);
@@ -882,7 +886,7 @@ function yt(e) {
 		without_entities: n
 	};
 }
-function bt(e, t = 4, n = 4) {
+function xt(e, t = 4, n = 4) {
 	let r = [];
 	return e.map(([e, i]) => {
 		let a = r.findIndex((t) => e >= t + n);
@@ -938,7 +942,7 @@ var X = o`
   .error {
     color: var(--error-color, #db4437);
   }
-`, xt = class extends R {
+`, St = class extends R {
 	static {
 		this.properties = {
 			hass: { attribute: !1 },
@@ -1042,9 +1046,9 @@ var X = o`
             </ul>` : O`<div class="empty muted">No annotations match.</div>`}` : j;
 	}
 };
-customElements.get("annotations-list") || customElements.define("annotations-list", xt);
+customElements.get("annotations-list") || customElements.define("annotations-list", St);
 // src/components/annotations-prompts.ts
-var St = class extends R {
+var Ct = class extends R {
 	static {
 		this.properties = {
 			hass: { attribute: !1 },
@@ -1137,7 +1141,7 @@ var St = class extends R {
       ${n && n.confidence >= .1 ? O`<div class="guess muted">
             Looks like:
             ${e.suggestions.map((e) => `${e.source === "typical" ? "maybe " : ""}${e.label} (${Math.round(e.confidence * 100)}%)`).join(", ")}
-            ${n.why ? O`<div class="why">${n.why}</div>` : j}
+            ${ot(e.suggestions).map((e) => O`<div class="why">${e}</div>`)}
           </div>` : j}
       <div class="chips">
         ${e.labels.length ? O`<span class="muted">Label as:</span>` : j}
@@ -1174,9 +1178,9 @@ var St = class extends R {
         </div>`}`;
 	}
 };
-customElements.get("annotations-prompts") || customElements.define("annotations-prompts", St);
+customElements.get("annotations-prompts") || customElements.define("annotations-prompts", Ct);
 // src/components/annotations-settings.ts
-var Ct = class extends R {
+var wt = class extends R {
 	static {
 		this.properties = {
 			hass: { attribute: !1 },
@@ -1230,7 +1234,7 @@ var Ct = class extends R {
 					this._import = "Data Points is not installed, so there is nothing to import.";
 					return;
 				}
-				let { items: t, without_entities: n } = yt(e), r = t.length ? await ze(this.hass, t) : {
+				let { items: t, without_entities: n } = bt(e), r = t.length ? await ze(this.hass, t) : {
 					imported: 0,
 					skipped: 0,
 					invalid: 0
@@ -1272,7 +1276,7 @@ var Ct = class extends R {
                         />
                       </td>
                       <td>
-                        ${wt(e, n.entity_id) ? O`<input
+                        ${Tt(e, n.entity_id) ? O`<input
                                 type="number"
                                 min="0"
                                 step="10"
@@ -1320,17 +1324,17 @@ var Ct = class extends R {
       </section>`;
 	}
 };
-function wt(e, t) {
+function Tt(e, t) {
 	let n = e.states[t]?.attributes ?? {}, r = String(n.unit_of_measurement ?? "").toLowerCase();
 	return n.device_class === "power" || r === "w" || r === "kw";
 }
-customElements.get("annotations-settings") || customElements.define("annotations-settings", Ct);
+customElements.get("annotations-settings") || customElements.define("annotations-settings", wt);
 // src/components/annotations-library.ts
-var Tt = {
+var Et = {
 	gas: "Gas",
 	water: "Water",
 	electricity: "Electricity"
-}, Et = class extends R {
+}, Dt = class extends R {
 	static {
 		this.properties = {
 			hass: { attribute: !1 },
@@ -1594,7 +1598,7 @@ var Tt = {
             <div class="muted">
               Typical changes suggested as “maybe …” until you have your own.
             </div>
-            ${r.map((e) => O`<h3>${Tt[e]}</h3>
+            ${r.map((e) => O`<h3>${Et[e]}</h3>
                   <ul>
                     ${t.starters.filter((t) => t.family === e).map((e) => O`<li>
                             ${e.label} <span class="muted">${e.typical}</span>
@@ -1610,9 +1614,9 @@ var Tt = {
     `;
 	}
 };
-customElements.get("annotations-library") || customElements.define("annotations-library", Et);
+customElements.get("annotations-library") || customElements.define("annotations-library", Dt);
 // src/components/annotation-chart.ts
-var Z = 72, Q = 5.6, Dt = 12, Ot = class extends R {
+var Z = 72, Q = 5.6, Ot = 12, kt = class extends R {
 	static {
 		this.properties = {
 			entityId: { attribute: "entity-id" },
@@ -1749,7 +1753,7 @@ var Z = 72, Q = 5.6, Dt = 12, Ot = class extends R {
 			x1: this._x(e)
 		};
 		this._drag = null;
-		let { start: n, end: r } = ft(t.x0, t.x1, this.range, this._width);
+		let { start: n, end: r } = pt(t.x0, t.x1, this.range, this._width);
 		this.dispatchEvent(new CustomEvent("annotate", {
 			detail: {
 				entityId: this.entityId,
@@ -1798,7 +1802,7 @@ var Z = 72, Q = 5.6, Dt = 12, Ot = class extends R {
 		}), t = e.map(({ c: e, text: t }) => {
 			let { x: n } = this._band(e.start_ms, e.end_ms);
 			return n + 3 + t.length * Q > this._width && n > this._width / 2;
-		}), n = bt(e.map(({ c: e, text: n }, r) => {
+		}), n = xt(e.map(({ c: e, text: n }, r) => {
 			let { x: i, w: a } = this._band(e.start_ms, e.end_ms), o = n.length * Q;
 			return t[r] ? [i + Math.max(6, a) - 3 - o, i + Math.max(6, a) - 3] : [i + 3, i + 3 + o];
 		}));
@@ -1809,7 +1813,7 @@ var Z = 72, Q = 5.6, Dt = 12, Ot = class extends R {
 		}));
 	}
 	render() {
-		let e = this._width, t = vt(this.points, this.range, e, Z), n = _t(this.points, this.range, Z), r = this._drag;
+		let e = this._width, t = yt(this.points, this.range, e, Z), n = vt(this.points, this.range, Z), r = this._drag;
 		return O`<svg
       viewBox="0 0 ${e} ${Z}"
       preserveAspectRatio="none"
@@ -1839,7 +1843,7 @@ var Z = 72, Q = 5.6, Dt = 12, Ot = class extends R {
             <title>What was this? ${s ? `Looks like ${s.label}` : ""}</title>
           </rect>
           <text class="change-label" x=${i ? a + Math.max(6, o) - 3 : a + 3}
-            text-anchor=${i ? "end" : "start"} y=${Math.max(11, l - 3) + Dt * r}>${t}</text>
+            text-anchor=${i ? "end" : "start"} y=${Math.max(11, l - 3) + Ot * r}>${t}</text>
         </g>`;
 		})}
       ${this.highlight ? (() => {
@@ -1852,9 +1856,9 @@ var Z = 72, Q = 5.6, Dt = 12, Ot = class extends R {
     </svg>`;
 	}
 };
-customElements.get("annotation-chart") || customElements.define("annotation-chart", Ot);
+customElements.get("annotation-chart") || customElements.define("annotation-chart", kt);
 // src/components/annotation-editor.ts
-var kt = class extends R {
+var At = class extends R {
 	static {
 		this.properties = {
 			hass: { attribute: !1 },
@@ -2072,7 +2076,7 @@ var kt = class extends R {
                     ${e.source === "typical" ? "maybe " : ""}${e.label}
                     <span class="pct">${Math.round(e.confidence * 100)}%</span>
                   </button>`)}
-              ${this._guesses[0].why ? O`<span class="muted why">${this._guesses[0].why}</span>` : j}
+              ${ot(this._guesses).map((e) => O`<span class="muted why">${e}</span>`)}
             </div>` : j}
         ${this.labels.length ? O`<div class="chips wide">
               <span class="muted">Label as:</span>
@@ -2169,9 +2173,9 @@ var kt = class extends R {
     </form>`;
 	}
 };
-customElements.get("annotation-editor") || customElements.define("annotation-editor", kt);
+customElements.get("annotation-editor") || customElements.define("annotation-editor", At);
 // src/components/annotations-timeline.ts
-var At = class extends R {
+var jt = class extends R {
 	static {
 		this.properties = {
 			hass: { attribute: !1 },
@@ -2285,7 +2289,7 @@ var At = class extends R {
 		} catch {}
 	}
 	rows() {
-		return this.entities ? this.entities : mt(pt(this._annotations), this._added, this._removed);
+		return this.entities ? this.entities : ht(mt(this._annotations), this._added, this._removed);
 	}
 	async reload() {
 		if (!this.hass) return;
@@ -2316,7 +2320,7 @@ var At = class extends R {
 			return;
 		}
 		let r = this.rows(), i = Math.min(n, Date.now()), [a, o] = await Promise.all([Promise.all(r.map((n) => We(e, n, t, i).catch(() => []))), Ke(e, r, t, i).catch(() => [])]);
-		this._changes = Mt(Object.fromEntries(r.map((e, t) => [e, a[t]])), o);
+		this._changes = Nt(Object.fromEntries(r.map((e, t) => [e, a[t]])), o);
 	}
 	_labelsFor(e) {
 		if (!e) return this._labels;
@@ -2432,7 +2436,7 @@ var At = class extends R {
 			timeStyle: "short"
 		})}`;
 		return O`<nav aria-label="Period">
-        ${ot.map((e) => O`<button
+        ${st.map((e) => O`<button
               aria-pressed=${Math.abs(r - e.ms) < 6e4 ? "true" : "false"}
               @click=${() => this._period(e.ms)}
             >
@@ -2441,25 +2445,25 @@ var At = class extends R {
         <span class="range">${i}</span>
         <button
           aria-label="Earlier"
-          @click=${() => this.range = ut(t, -.5)}
+          @click=${() => this.range = dt(t, -.5)}
         >
           ‹
         </button>
         <button
           aria-label="Zoom out"
-          @click=${() => this.range = lt(t, 2)}
+          @click=${() => this.range = ut(t, 2)}
         >
           −
         </button>
         <button
           aria-label="Zoom in"
-          @click=${() => this.range = lt(t, .5)}
+          @click=${() => this.range = ut(t, .5)}
         >
           +
         </button>
         <button
           aria-label="Later"
-          @click=${() => this.range = ut(t, .5)}
+          @click=${() => this.range = dt(t, .5)}
         >
           ›
         </button>
@@ -2536,8 +2540,8 @@ var At = class extends R {
             >
           </div>`}`;
 	}
-}, jt = 6;
-function Mt(e, t) {
+}, Mt = 6;
+function Nt(e, t) {
 	let n = {};
 	for (let [t, r] of Object.entries(e)) n[t] = [...r];
 	return t.forEach((e, t) => {
@@ -2552,7 +2556,7 @@ function Mt(e, t) {
 				amount: r.amount ?? void 0,
 				suggestions: e.suggestions,
 				group: {
-					index: t % jt,
+					index: t % Mt,
 					parts: e.parts,
 					start_ms: e.start_ms,
 					end_ms: e.end_ms
@@ -2561,9 +2565,9 @@ function Mt(e, t) {
 		}
 	}), n;
 }
-customElements.get("annotations-timeline") || customElements.define("annotations-timeline", At);
+customElements.get("annotations-timeline") || customElements.define("annotations-timeline", jt);
 // src/panel.ts
-var Nt = class extends R {
+var Pt = class extends R {
 	static {
 		this.properties = {
 			hass: { attribute: !1 },
@@ -2696,9 +2700,9 @@ var Nt = class extends R {
       </main>`;
 	}
 };
-customElements.get("annotations-panel") || customElements.define("annotations-panel", Nt);
+customElements.get("annotations-panel") || customElements.define("annotations-panel", Pt);
 // src/card.ts
-var Pt = class extends R {
+var Ft = class extends R {
 	static {
 		this.properties = {
 			hass: { attribute: !1 },
@@ -2738,7 +2742,7 @@ var Pt = class extends R {
     </ha-card>`;
 	}
 };
-customElements.get("annotations-card") || customElements.define("annotations-card", Pt);
+customElements.get("annotations-card") || customElements.define("annotations-card", Ft);
 var $ = window;
 $.customCards = $.customCards ?? [], $.customCards.some((e) => e.type === "annotations-card") || $.customCards.push({
 	type: "annotations-card",

@@ -15,6 +15,7 @@ import {
   fromLocalInput,
   parseTags,
   toLocalInput,
+  guessReasons,
 } from "../lib/format";
 import type { AnnotationDraft, HassLike, Suggestion } from "../lib/types";
 import { buttonStyles } from "./shared-styles";
@@ -352,9 +353,9 @@ export class AnnotationEditor extends LitElement {
                     <span class="pct">${Math.round(g.confidence * 100)}%</span>
                   </button>`
               )}
-              ${this._guesses[0].why
-                ? html`<span class="muted why">${this._guesses[0].why}</span>`
-                : nothing}
+              ${guessReasons(this._guesses).map(
+                (why) => html`<span class="muted why">${why}</span>`
+              )}
             </div>`
           : nothing}
         ${this.labels.length

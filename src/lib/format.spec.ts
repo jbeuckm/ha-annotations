@@ -5,6 +5,7 @@ import {
   formatAmount,
   formatSpan,
   fromLocalInput,
+  guessReasons,
   parseTags,
   toLocalInput,
   valueAt,
@@ -92,5 +93,44 @@ describe("local datetime inputs", () => {
     expect(toLocalInput(ms)).toBe("2026-01-15T07:05");
     expect(fromLocalInput("2026-01-15T07:05")).toBe(ms);
     expect(fromLocalInput("")).toBeNull();
+  });
+});
+
+describe("guessReasons", () => {
+  const furnace = {
+    label: "furnace cycle",
+    confidence: 0.6,
+    examples: [],
+    source: "typical" as const,
+    why: "a typical furnace cycle is 3–15 ft³, 5–25 min",
+  };
+  const shower = {
+    label: "shower",
+    confidence: 0.06,
+    examples: [],
+    source: "yours" as const,
+    why: "like your shower ×6; but Water meter didn't change",
+    missing: ["Water meter"],
+  };
+
+  it("gives the best guess's reason", () => {
+    expect(guessReasons([furnace])).toEqual([furnace.why]);
+  });
+
+  it("also says why your own label was made less likely", () => {
+    expect(guessReasons([furnace, shower])).toEqual([
+      furnace.why,
+      `shower: ${shower.why}`,
+    ]);
+  });
+
+  it("leaves out the other guesses' reasons", () => {
+    expect(guessReasons([furnace, { ...shower, missing: undefined }])).toEqual([
+      furnace.why,
+    ]);
+  });
+
+  it("has nothing to say without guesses", () => {
+    expect(guessReasons([])).toEqual([]);
   });
 });

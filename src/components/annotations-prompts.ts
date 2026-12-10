@@ -5,6 +5,7 @@ import {
   dismissPending,
   fetchPending,
 } from "../lib/api";
+import { guessReasons } from "../lib/format";
 import type { HassLike, PendingChange } from "../lib/types";
 import { buttonStyles } from "./shared-styles";
 
@@ -147,7 +148,9 @@ export class AnnotationsPrompts extends LitElement {
                   )}%)`
               )
               .join(", ")}
-            ${best.why ? html`<div class="why">${best.why}</div>` : nothing}
+            ${guessReasons(item.suggestions).map(
+              (why) => html`<div class="why">${why}</div>`
+            )}
           </div>`
         : nothing}
       <div class="chips">

@@ -180,8 +180,9 @@ own, those rank first unless a starter guess fits clearly better: a 5 ft³
 furnace cycle is "maybe furnace cycle", not a poor match to your shower.
 A label you know across several meters is less likely when the others
 didn't change: gas alone is not your shower if your showers always used
-water too ("… but water didn't change"). Suggestions only ever fill in a label
-when you pick one.
+water too. The editor and prompts say so under the guesses ("shower: like
+your shower ×6 … but water didn't change"). Suggestions only ever fill in
+a label when you pick one.
 
 Spans made without an amount (calendar, services, imports) are measured
 from history when the library is opened, so they count too.
