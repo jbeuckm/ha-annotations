@@ -55,6 +55,9 @@ export interface AnnotationDraft {
     string,
     { amount: number | null; start_ms: number; end_ms: number }
   >;
+  /** What a change together looked like when it was found, from its
+   * parts: kept while the span and meters stay as they were. */
+  suggestions?: Suggestion[];
 }
 
 export interface Suggestion {

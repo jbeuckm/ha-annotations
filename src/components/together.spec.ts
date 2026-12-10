@@ -136,6 +136,53 @@ describe("changes together", () => {
     });
   });
 
+  it("keeps a found change's own guesses and shows power by its draw", async () => {
+    const { hass, sendMessagePromise } = fakeHass({});
+    withWater(hass);
+    hass.states["sensor.power"] = {
+      entity_id: "sensor.power",
+      state: "300",
+      attributes: { friendly_name: "Power", unit_of_measurement: "W" },
+    };
+    const editor = document.createElement(
+      "annotation-editor"
+    ) as AnnotationEditor;
+    editor.hass = hass;
+    editor.candidates = ["sensor.water", "sensor.power"];
+    editor.draft = {
+      start: T,
+      end: T + 88 * MIN,
+      label: "",
+      note: "",
+      tags: [],
+      entity_ids: ["sensor.water", "sensor.power"],
+      parts: {
+        "sensor.water": { amount: 4.5, start_ms: T, end_ms: T + 72 * MIN },
+        "sensor.power": {
+          amount: 1700,
+          start_ms: T + 3 * MIN,
+          end_ms: T + 88 * MIN,
+        },
+      },
+      suggestions: [
+        { label: "dishwasher", confidence: 0.9, examples: [], source: "yours" },
+      ],
+    };
+    document.body.appendChild(editor);
+    await until(
+      () => !!editor.shadowRoot?.querySelector(".guesses"),
+      "guesses"
+    );
+    const text = (editor.shadowRoot!.textContent ?? "").replace(/\s+/g, " ");
+    expect(text).toContain("dishwasher");
+    expect(text).toContain("Power · 1.2 kW");
+    expect(
+      sendMessagePromise.mock.calls.some(
+        ([m]) => m.type === "annotations/suggest_together"
+      )
+    ).toBe(false);
+  });
+
   it("drops a meter you untick", async () => {
     const { hass, sendMessagePromise } = fakeHass({
       "annotations/create": (msg) => ({ annotation: { id: "n", ...msg } }),

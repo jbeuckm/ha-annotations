@@ -212,6 +212,7 @@ export class AnnotationChart extends LitElement {
           end: change.end_ms > change.start_ms ? change.end_ms : null,
           amount: change.amount ?? change.change ?? null,
           group: change.group,
+          suggestions: change.group ? change.suggestions : undefined,
         },
         bubbles: true,
         composed: true,

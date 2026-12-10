@@ -175,6 +175,18 @@ export class AnnotationEditor extends LitElement {
     const key = `${this._entities.join(",")}|${this._start}|${this._end}|${this._amount}`;
     if (key === this._guessFor) return;
     this._guessFor = key;
+    const draft = this.draft;
+    if (
+      draft.suggestions?.length &&
+      this._start === draft.start &&
+      this._end === draft.end &&
+      [...this._entities].sort().join() === [...draft.entity_ids].sort().join()
+    ) {
+      // A change together found on the timeline: its guesses already come
+      // from each meter's own part, not from everything over the span.
+      this._guesses = draft.suggestions;
+      return;
+    }
     try {
       // Several entities over a span: what they look like together.
       const together = this._entities.length > 1 && this._end !== null;
@@ -288,7 +300,13 @@ export class AnnotationEditor extends LitElement {
   private _partText(id: string): string {
     const part = this._parts?.[id];
     if (!this.hass || !part || part.amount === null) return "";
-    return ` · ${formatAmount(part.amount, entityUnit(this.hass, id))}`;
+    const unit = entityUnit(this.hass, id);
+    // On a power sensor the amount is energy (W·h): show the draw instead.
+    if (/^k?W$/.test(unit) && part.end_ms > part.start_ms) {
+      const hours = (part.end_ms - part.start_ms) / 3_600_000;
+      return ` · ${formatDraw(part.amount / hours, unit)}`;
+    }
+    return ` · ${formatAmount(part.amount, unit)}`;
   }
 
   render() {

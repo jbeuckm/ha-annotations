@@ -297,12 +297,14 @@ export class AnnotationsTimeline extends LitElement {
       end,
       amount: given,
       group,
+      suggestions,
     } = ev.detail as {
       entityId: string;
       start: number;
       end: number | null;
       amount?: number | null;
       group?: UnlabeledChange["group"];
+      suggestions?: UnlabeledChange["suggestions"];
     };
     if (group) {
       // Meters that changed together: one annotation across all of them.
@@ -321,6 +323,7 @@ export class AnnotationsTimeline extends LitElement {
             { amount: p.amount, start_ms: p.start_ms, end_ms: p.end_ms },
           ])
         ),
+        suggestions,
       };
       return;
     }
