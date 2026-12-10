@@ -2,6 +2,7 @@ import { LitElement, css, html, nothing, svg } from "lit";
 import {
   CHANGED_EVENT,
   fetchChanges,
+  fetchChangesTogether,
   fetchHistory,
   fetchLabels,
   listAnnotations,
@@ -30,6 +31,7 @@ import type {
   HassLike,
   HistoryPoint,
   UnlabeledChange,
+  ChangeGroup,
 } from "../lib/types";
 import "./annotation-chart";
 import "./annotation-editor";
@@ -255,12 +257,17 @@ export class AnnotationsTimeline extends LitElement {
       return;
     }
     const rows = this.rows();
-    const found = await Promise.all(
-      rows.map((id) =>
-        fetchChanges(hass, id, from, Math.min(to, Date.now())).catch(() => [])
-      )
+    const until = Math.min(to, Date.now());
+    const [found, groups] = await Promise.all([
+      Promise.all(
+        rows.map((id) => fetchChanges(hass, id, from, until).catch(() => []))
+      ),
+      fetchChangesTogether(hass, rows, from, until).catch(() => []),
+    ]);
+    this._changes = withGroups(
+      Object.fromEntries(rows.map((id, i) => [id, found[i]])),
+      groups
     );
-    this._changes = Object.fromEntries(rows.map((id, i) => [id, found[i]]));
   }
 
   /** Labels already used on this entity, or all labels if it has none. */
@@ -289,12 +296,34 @@ export class AnnotationsTimeline extends LitElement {
       start,
       end,
       amount: given,
+      group,
     } = ev.detail as {
       entityId: string;
       start: number;
       end: number | null;
       amount?: number | null;
+      group?: UnlabeledChange["group"];
     };
+    if (group) {
+      // Meters that changed together: one annotation across all of them.
+      const first = group.parts[0];
+      this._draft = {
+        start: group.start_ms,
+        end: group.end_ms > group.start_ms ? group.end_ms : null,
+        label: "",
+        note: "",
+        tags: [],
+        entity_ids: group.parts.map((p) => p.entity_id),
+        amount: first?.amount ?? null,
+        parts: Object.fromEntries(
+          group.parts.map((p) => [
+            p.entity_id,
+            { amount: p.amount, start_ms: p.start_ms, end_ms: p.end_ms },
+          ])
+        ),
+      };
+      return;
+    }
     const hass = this.hass;
     const points = this._history[entityId] ?? [];
     const amount =
@@ -459,6 +488,7 @@ export class AnnotationsTimeline extends LitElement {
         .hass=${hass}
         .draft=${this._draft}
         .labels=${this._labelsFor(this._draft?.entity_ids[0])}
+        .candidates=${rows}
         @saved=${this._closeEditor}
         @deleted=${this._closeEditor}
         @cancel=${() => (this._draft = null)}
@@ -494,6 +524,9 @@ export class AnnotationsTimeline extends LitElement {
                     ? { start: this._draft.start, end: this._draft.end }
                     : null}
                   .changes=${this._showChanges ? (this._changes[id] ?? []) : []}
+                  .names=${Object.fromEntries(
+                    rows.map((r) => [r, entityName(hass, r)])
+                  )}
                   @annotate=${this._onAnnotate}
                   @edit-annotation=${this._onEdit}
                 ></annotation-chart>
@@ -547,6 +580,42 @@ export class AnnotationsTimeline extends LitElement {
             >
           </div>`}`;
   }
+}
+
+const GROUP_COLORS = 6;
+
+/** Add each change together to the rows of its entities, in place of the
+ * single changes it is made of. Pure; exported for tests. */
+export function withGroups(
+  changes: Record<string, UnlabeledChange[]>,
+  groups: ChangeGroup[]
+): Record<string, UnlabeledChange[]> {
+  const out: Record<string, UnlabeledChange[]> = {};
+  for (const [id, list] of Object.entries(changes)) out[id] = [...list];
+  groups.forEach((g, index) => {
+    for (const part of g.parts) {
+      const row = out[part.entity_id];
+      if (!row) continue;
+      const kept = row.filter(
+        (c) => c.group || c.end_ms < part.start_ms || c.start_ms > part.end_ms
+      );
+      kept.push({
+        start_ms: part.start_ms,
+        end_ms: part.end_ms,
+        kind: "together",
+        amount: part.amount ?? undefined,
+        suggestions: g.suggestions,
+        group: {
+          index: index % GROUP_COLORS,
+          parts: g.parts,
+          start_ms: g.start_ms,
+          end_ms: g.end_ms,
+        },
+      });
+      out[part.entity_id] = kept.sort((a, b) => a.start_ms - b.start_ms);
+    }
+  });
+  return out;
 }
 
 if (!customElements.get("annotations-timeline")) {

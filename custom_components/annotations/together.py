@@ -1,0 +1,481 @@
+"""Changes together: several meters changing at once, like a shower using
+water and gas, or a dishwasher filling with water and heating on power.
+
+Changes on different entities belong together when they start within a few
+minutes of each other. Each group keeps one part per entity; later changes
+on the same entity inside the group's span (a dishwasher's further fills)
+are added to that part. A shower during a dishwasher run stays separate,
+because its water and gas start together and not with the dishwasher.
+
+The library learns each label that was annotated on several entities as one
+known change across them, and suggests labels for a group from it, from the
+single-entity known changes of each part, and from starter combinations.
+Pure, no Home Assistant imports.
+"""
+
+from __future__ import annotations
+
+import math
+from collections import defaultdict
+from statistics import median
+from typing import Any
+
+from .priors import PRIOR_CAP, _away, describe_starter, family, part_value
+
+LAG_MS = 4 * 60_000  # Starts this close belong together.
+
+# label → {family: (low, high, min minutes, max minutes)}; ranges as in
+# priors.STARTERS (gas ft³, water gal, electricity average kW above base).
+STARTER_GROUPS: dict[str, dict[str, tuple[float, float, float, float]]] = {
+    "shower": {"water": (10, 30, 5, 20), "gas": (4, 25, 5, 40)},
+    "bath": {"water": (25, 55, 6, 25), "gas": (12, 45, 10, 60)},
+    "dishwasher": {"water": (2, 8, 1, 150), "electricity": (0.8, 2.0, 15, 160)},
+    "washing machine": {"water": (10, 40, 2, 70), "electricity": (0.2, 1.0, 20, 80)},
+}
+_NAMES = {"gas": "gas", "water": "water", "electricity": "power"}
+
+
+# ── grouping ──────────────────────────────────────────────────────────────
+
+
+def _amount(change: dict[str, Any]) -> float | None:
+    value = change.get("amount", change.get("change"))
+    return None if value is None else float(value)
+
+
+def group_changes(
+    by_entity: dict[str, list[dict[str, Any]]], lag_ms: float = LAG_MS
+) -> tuple[list[dict[str, Any]], list[tuple[str, dict[str, Any]]]]:
+    """Group changes ({start_ms, end_ms, amount|change, kind}) from several
+    entities. Returns (groups, singles): each group is {start_ms, end_ms,
+    kind: "together", amount, parts: [{entity_id, start_ms, end_ms, amount,
+    kind, pieces, lag_ms}]} with parts in start order; singles are the
+    (entity_id, change) pairs that changed alone."""
+    items = [
+        (entity_id, change)
+        for entity_id, changes in by_entity.items()
+        for change in changes
+    ]
+    # Pairs on different entities that start together, closest first.
+    links = sorted(
+        (abs(a[1]["start_ms"] - b[1]["start_ms"]), i, j)
+        for i, a in enumerate(items)
+        for j, b in enumerate(items)
+        if i < j and a[0] != b[0] and abs(a[1]["start_ms"] - b[1]["start_ms"]) <= lag_ms
+    )
+    owner = list(range(len(items)))
+
+    def root(i: int) -> int:
+        while owner[i] != i:
+            owner[i] = owner[owner[i]]
+            i = owner[i]
+        return i
+
+    members: dict[int, set[int]] = {i: {i} for i in range(len(items))}
+    for _, i, j in links:
+        ri, rj = root(i), root(j)
+        if ri == rj:
+            continue
+        entities_i = {items[k][0] for k in members[ri]}
+        entities_j = {items[k][0] for k in members[rj]}
+        if entities_i & entities_j:
+            continue  # one change per entity starts a group
+        owner[rj] = ri
+        members[ri] |= members.pop(rj)
+
+    groups = [m for m in members.values() if len(m) > 1]
+    grouped = set().union(*groups) if groups else set()
+    built = []
+    for m in groups:
+        parts = {}
+        for k in m:
+            entity_id, change = items[k]
+            parts[entity_id] = {
+                "entity_id": entity_id,
+                "start_ms": change["start_ms"],
+                "end_ms": change["end_ms"],
+                "amount": _amount(change),
+                "kind": change.get("kind"),
+                "pieces": 1,
+            }
+        built.append(parts)
+
+    # Further changes on a group's entity inside its span join that part.
+    singles: list[tuple[str, dict[str, Any]]] = []
+    for k, (entity_id, change) in enumerate(items):
+        if k in grouped:
+            continue
+        home = None
+        for parts in built:
+            if entity_id not in parts:
+                continue
+            start = min(p["start_ms"] for p in parts.values())
+            end = max(p["end_ms"] for p in parts.values())
+            if start <= change["start_ms"] and change["end_ms"] <= end:
+                home = parts
+                break
+        if home is None:
+            singles.append((entity_id, change))
+            continue
+        part = home[entity_id]
+        part["start_ms"] = min(part["start_ms"], change["start_ms"])
+        part["end_ms"] = max(part["end_ms"], change["end_ms"])
+        if part["amount"] is not None and _amount(change) is not None:
+            part["amount"] += _amount(change)
+        part["pieces"] += 1
+
+    out = []
+    for parts in built:
+        ordered = sorted(parts.values(), key=lambda p: (p["start_ms"], p["entity_id"]))
+        start = ordered[0]["start_ms"]
+        for part in ordered:
+            part["lag_ms"] = part["start_ms"] - start
+        out.append(
+            {
+                "start_ms": start,
+                "end_ms": max(p["end_ms"] for p in ordered),
+                "kind": "together",
+                "amount": ordered[0]["amount"],
+                "parts": ordered,
+            }
+        )
+    out.sort(key=lambda g: g["start_ms"])
+    return out, singles
+
+
+# ── the library ───────────────────────────────────────────────────────────
+
+
+def parts_of(annotation: dict[str, Any]) -> dict[str, dict[str, Any]]:
+    """Measured parts of an annotation: {entity_id: {amount, start, end}},
+    falling back to the annotation's span."""
+    out = {}
+    for entity_id, part in (annotation.get("parts") or {}).items():
+        if part.get("amount") is None:
+            continue
+        start = (
+            part.get("start") if part.get("start") is not None else annotation["start"]
+        )
+        end = part.get("end") if part.get("end") is not None else annotation.get("end")
+        out[entity_id] = {"amount": part["amount"], "start": start, "end": end}
+    return out
+
+
+def for_entity(annotation: dict[str, Any], entity_id: str) -> dict[str, Any]:
+    """The annotation as seen on one of its entities: that entity's amount
+    (and span, if measured), not the first entity's."""
+    part = (annotation.get("parts") or {}).get(entity_id)
+    if part is None:
+        if annotation.get("entity_ids", [entity_id])[:1] == [entity_id]:
+            return annotation
+        return {**annotation, "amount": None}
+    return {
+        **annotation,
+        "amount": part.get("amount"),
+        "start": part.get("start")
+        if part.get("start") is not None
+        else annotation["start"],
+        "end": part.get("end")
+        if part.get("end") is not None
+        else annotation.get("end"),
+    }
+
+
+def _minutes(start: float, end: float | None) -> float:
+    return max(0.5, ((end if end is not None else start) - start) / 60_000)
+
+
+def _fmt(value: float) -> str:
+    value = abs(value)
+    if value >= 10:
+        return f"{value:.0f}"
+    return f"{value:.1f}".rstrip("0").rstrip(".")
+
+
+def _unit(attributes: dict[str, Any]) -> str:
+    unit = str(attributes.get("unit_of_measurement") or "")
+    return "Wh" if unit == "W" else ("kWh" if unit == "kW" else unit)
+
+
+def _name(entity_id: str, attributes: dict[str, Any]) -> str:
+    fam = family(attributes)
+    if fam:
+        return _NAMES[fam[0]]
+    return str(attributes.get("friendly_name") or entity_id.split(".")[-1])
+
+
+def describe_parts(
+    parts: list[dict[str, Any]], states: dict[str, dict[str, Any]]
+) -> str:
+    """ "water 18 gal + gas 12 ft³"."""
+    out = []
+    for part in parts:
+        attrs = states.get(part["entity_id"], {})
+        text = _name(part["entity_id"], attrs)
+        if part.get("amount") is not None:
+            text += f" {_fmt(part['amount'])} {_unit(attrs)}".rstrip()
+        out.append(text)
+    return " + ".join(out)
+
+
+def known_groups(
+    annotations: list[dict[str, Any]],
+    states: dict[str, dict[str, Any]],
+    forgotten: set[str],
+) -> list[dict[str, Any]]:
+    """Labels annotated on several entities with at least two of them
+    measured, as one known change across those entities:
+    {label, entity_ids, count, parts: [{entity_id, amount, minutes, lag}],
+    typical, examples, forgotten}."""
+    by_label: dict[tuple[str, frozenset], list[dict]] = defaultdict(list)
+    names: dict[tuple[str, frozenset], str] = {}
+    for annotation in annotations:
+        parts = parts_of(annotation)
+        if len(parts) < 2:
+            continue
+        key = (annotation["label"].lower(), frozenset(parts))
+        by_label[key].append(annotation)
+        names[key] = annotation["label"]
+    out = []
+    for key, entries in by_label.items():
+        entity_ids = sorted(key[1])
+        summary = []
+        for entity_id in entity_ids:
+            amounts, minutes, lags = [], [], []
+            for entry in entries:
+                part = parts_of(entry)[entity_id]
+                amounts.append(abs(part["amount"]))
+                minutes.append(_minutes(part["start"], part["end"]))
+                lags.append(
+                    (part["start"] - min(p["start"] for p in parts_of(entry).values()))
+                    / 60_000
+                )
+            summary.append(
+                {
+                    "entity_id": entity_id,
+                    "amount": round(median(amounts), 3),
+                    "low": round(min(amounts), 3),
+                    "high": round(max(amounts), 3),
+                    "minutes": round(median(minutes), 1),
+                    "lag": round(median(lags), 1),
+                }
+            )
+        summary.sort(key=lambda p: (p["lag"], p["entity_id"]))
+        typical = []
+        for p in summary:
+            attrs = states.get(p["entity_id"], {})
+            low, high = _fmt(p["low"]), _fmt(p["high"])
+            size = low if low == high else f"{low}–{high}"
+            text = f"{_name(p['entity_id'], attrs)} {size} {_unit(attrs)}".rstrip()
+            if p["lag"] >= 0.5:
+                text += f" (from +{_fmt(p['lag'])} min)"
+            typical.append(text)
+        label = names[key]
+        out.append(
+            {
+                "label": label,
+                "entity_ids": entity_ids,
+                "count": len(entries),
+                "parts": summary,
+                "typical": " + ".join(typical),
+                "last": max(e["start"] for e in entries),
+                "examples": [
+                    e["id"] for e in sorted(entries, key=lambda e: -e["start"])[:10]
+                ],
+                "forgotten": group_forget_key(entity_ids, label) in forgotten,
+            }
+        )
+    out.sort(key=lambda g: (-g["count"], g["label"].lower()))
+    return out
+
+
+def group_forget_key(entity_ids: list[str], label: str) -> str:
+    return "+".join(sorted(entity_ids)) + "|" + " ".join(label.split()).lower()
+
+
+def _part_distance(value: float | None, minutes: float, amount: float, mins: float):
+    da = 0.0
+    if value is not None:
+        da = 1.4 * abs(math.log1p(abs(value)) - math.log1p(abs(amount)))
+    dm = 0.6 * abs(math.log1p(minutes) - math.log1p(mins))
+    return math.hypot(da, dm)
+
+
+def _score_known(group: dict[str, Any], known: dict[str, Any]) -> tuple[float, int]:
+    """(confidence, extra parts) of a group against a known group change."""
+    have = {p["entity_id"]: p for p in group["parts"]}
+    distances = []
+    for expected in known["parts"]:
+        part = have.get(expected["entity_id"])
+        if part is None:
+            distances.append(2.0)  # an expected meter did not change
+            continue
+        distances.append(
+            _part_distance(
+                part.get("amount"),
+                _minutes(part["start_ms"], part["end_ms"]),
+                expected["amount"],
+                expected["minutes"],
+            )
+        )
+    extra = len(set(have) - set(known["entity_ids"]))
+    mean = sum(d * d for d in distances) / len(distances)
+    trust = min(1.0, 0.5 + known["count"] / 6)
+    return math.exp(-mean / 2) * trust * (0.85**extra), extra
+
+
+def _score_starter(
+    group: dict[str, Any],
+    combo: dict[str, tuple[float, float, float, float]],
+    states: dict[str, dict[str, Any]],
+) -> tuple[float, int]:
+    by_family: dict[str, dict[str, Any]] = {}
+    for part in group["parts"]:
+        fam = family(states.get(part["entity_id"], {}))
+        if fam and fam[0] not in by_family:
+            by_family[fam[0]] = part
+    if not set(combo) & set(by_family):
+        return 0.0, 0
+    distances = []
+    for fam, (low, high, lo_m, hi_m) in combo.items():
+        part = by_family.get(fam)
+        if part is None or part.get("amount") is None:
+            distances.append(2.0)
+            continue
+        value, minutes = part_value(
+            part["amount"],
+            part["start_ms"],
+            part["end_ms"],
+            states.get(part["entity_id"], {}),
+        )
+        distances.append(
+            math.hypot(_away(value, low, high), _away(minutes, lo_m, hi_m))
+        )
+    extra = len(group["parts"]) - len(set(combo) & set(by_family))
+    mean = sum(d * d for d in distances) / len(distances)
+    return PRIOR_CAP * math.exp(-mean / 2) * (0.85**extra), extra
+
+
+def suggest_group(
+    group: dict[str, Any],
+    annotations: list[dict[str, Any]],
+    states: dict[str, dict[str, Any]],
+    forgotten: set[str],
+    single: dict[str, list[dict[str, Any]]] | None = None,
+    limit: int = 3,
+) -> list[dict[str, Any]]:
+    """What a group of changes most looks like, best first:
+    [{label, confidence, source, why, examples, entity_ids, extra}].
+
+    `annotations` are past annotations on any of the group's entities;
+    `single` holds each part's own suggestions ({entity_id: [...]}) so a
+    label you have only annotated on one meter at a time still counts."""
+    found: dict[str, dict[str, Any]] = {}
+
+    def offer(item: dict[str, Any]) -> None:
+        key = item["label"].lower()
+        current = found.get(key)
+        rank = (item["source"] == "yours", item["confidence"])
+        if current is None or rank > (
+            current["source"] == "yours",
+            current["confidence"],
+        ):
+            found[key] = item
+
+    seen = describe_parts(group["parts"], states)
+    for known in known_groups(annotations, states, forgotten):
+        if known["forgotten"]:
+            continue
+        score, extra = _score_known(group, known)
+        if score < 0.05:
+            continue
+        noun = (
+            known["label"]
+            if known["count"] == 1
+            else f"{known['label']} ×{known['count']}"
+        )
+        offer(
+            {
+                "label": known["label"],
+                "confidence": round(score, 2),
+                "source": "yours",
+                "why": f"{seen}, like your {noun} ({known['typical']})",
+                "examples": known["examples"][:3],
+                "entity_ids": known["entity_ids"],
+                "extra": extra,
+            }
+        )
+
+    # A label suggested for several parts on its own is a group guess too.
+    if single:
+        votes: dict[str, list[dict]] = defaultdict(list)
+        for part in group["parts"]:
+            for s in single.get(part["entity_id"], []):
+                votes[s["label"].lower()].append({**s, "entity_id": part["entity_id"]})
+        for items in votes.values():
+            score = sum(s["confidence"] for s in items) / len(group["parts"])
+            mine = any(s.get("source") == "yours" for s in items)
+            if len(items) == 1 and not mine:
+                continue  # a single typical guess is not about the group
+            where = " and ".join(
+                _name(s["entity_id"], states.get(s["entity_id"], {})) for s in items
+            )
+            offer(
+                {
+                    "label": items[0]["label"],
+                    "confidence": round(score, 2),
+                    "source": "yours" if mine else "typical",
+                    "why": f"{seen}, looks like {items[0]['label']} on {where}",
+                    "examples": [x for s in items for x in s.get("examples", [])][:3],
+                    "entity_ids": [s["entity_id"] for s in items],
+                    "extra": len(group["parts"]) - len(items),
+                }
+            )
+
+    entity_ids = [p["entity_id"] for p in group["parts"]]
+    for label, combo in STARTER_GROUPS.items():
+        if group_forget_key(entity_ids, label) in forgotten:
+            continue
+        score, extra = _score_starter(group, combo, states)
+        if score < 0.15:
+            continue
+        typical = " + ".join(
+            f"{_NAMES[fam]} {describe_starter(fam, *ranges)}"
+            for fam, ranges in combo.items()
+        )
+        offer(
+            {
+                "label": label,
+                "confidence": round(score, 2),
+                "source": "typical",
+                "why": f"{seen}; a typical {label} is {typical}",
+                "examples": [],
+                "entity_ids": entity_ids,
+                "extra": extra,
+            }
+        )
+
+    out = list(found.values())
+    if any(s["source"] == "yours" for s in out):
+        out = [
+            s
+            if s["source"] == "yours"
+            else {**s, "confidence": round(s["confidence"] * 0.5, 2)}
+            for s in out
+        ]
+    out.sort(key=lambda s: (s["source"] != "yours", -s["confidence"]))
+    return out[:limit]
+
+
+def starter_groups_for(families: set[str]) -> list[dict[str, Any]]:
+    return [
+        {
+            "label": label,
+            "families": list(combo),
+            "typical": " + ".join(
+                f"{_NAMES[fam]} {describe_starter(fam, *r)}" for fam, r in combo.items()
+            ),
+        }
+        for label, combo in STARTER_GROUPS.items()
+        if set(combo) <= families
+    ]

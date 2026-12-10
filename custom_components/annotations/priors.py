@@ -104,6 +104,21 @@ def describe_starter(fam: str, low: float, high: float, lo_m: float, hi_m: float
     return f"{_fmt(low)}–{_fmt(high)} {unit}, {_fmt(lo_m)}–{_fmt(hi_m)} min"
 
 
+def part_value(
+    amount: float, start_ms: float, end_ms: float | None, attributes: dict[str, Any]
+) -> tuple[float, float]:
+    """(value in the family's starter unit, minutes) for a change. Electricity
+    is the average draw in kW over the span."""
+    fam = family(attributes)
+    factor = fam[1] if fam else 1.0
+    end = end_ms if end_ms is not None else start_ms
+    minutes = max(0.5, (end - start_ms) / 60_000)
+    value = abs(float(amount)) * factor
+    if fam and fam[0] == "electricity":
+        value = value / 1000 / (minutes / 60)  # Wh over the span → kW
+    return value, minutes
+
+
 def starter_guesses(
     change: dict[str, Any], attributes: dict[str, Any]
 ) -> list[dict[str, Any]]:
@@ -113,12 +128,8 @@ def starter_guesses(
     amount = change.get("amount")
     if fam is None or amount is None:
         return []
-    name, factor = fam
-    end = change.get("end") if change.get("end") is not None else change["start"]
-    minutes = max(0.5, (end - change["start"]) / 60_000)
-    value = abs(float(amount)) * factor
-    if name == "electricity":
-        value = value / 1000 / (minutes / 60)  # Wh over the span → kW
+    name = fam[0]
+    value, minutes = part_value(amount, change["start"], change.get("end"), attributes)
     out = []
     for label, low, high, lo_m, hi_m in STARTERS[name]:
         d = math.hypot(_away(value, low, high), _away(minutes, lo_m, hi_m))

@@ -127,6 +127,37 @@ not part of the dryer's.
   that is still on, until it goes off.
 - On power sensors, prompts are about these on/off runs only.
 
+### Meters that change together
+
+Some things show on more than one meter: a shower uses water and gas (for
+the water heater), a dishwasher fills with water and heats on power, a
+washing machine fills and spins. Changes on different meters that start
+within a few minutes of each other are treated as one change.
+
+- A dishwasher's later fills are added to its water part, so the whole run
+  is one change. A shower taken during the dishwasher run stays separate,
+  because its water and gas start together and not with the dishwasher.
+- On the timeline, each change together gets its own colour on every chart
+  it touches, labelled with what else changed, e.g. "shower? (with Water)".
+  Tap any part and the editor opens on all of its meters at once.
+- In the editor, **On** lists every meter on screen with a checkbox, ticked
+  for the ones that changed, and shows each one's own amount ("Water ·
+  18 gal", "Gas · 12 ft³"). Untick one that doesn't belong.
+- An annotation on several meters keeps each meter's own amount. The
+  library learns the label both per meter and as one known change across
+  them: "shower: water 16–20 gal + gas 11–12 ft³ (from +1 min)".
+- Suggestions for a change together compare all its meters at once ("water
+  18 gal + gas 12 ft³, like your shower ×6"). A meter that usually changes
+  but didn't makes it less likely; an extra meter that changed is counted
+  against it too. That tells a bath from a shower, and a shower from a
+  dishwasher, better than either meter alone.
+- "What was that?" asks once about a change together, not once per meter,
+  and the answer is saved on all of them.
+- Voice: "the water at 7 was the shower" finds the gas that went with it
+  and offers to save both.
+- Starter combinations cover a shower and a bath (water + gas), a
+  dishwasher and a washing machine (water + power).
+
 Before you have your own examples, a small **starter library** of typical
 gas, water and electricity changes makes the first guesses: furnace cycle,
 shower, washing machine, kettle, electric dryer, EV charging and so on.
@@ -259,6 +290,13 @@ restart.
   `start_ms`, `end_ms`, optional `amount`), `annotations/changes`
   (unannotated changes in a window, with guesses), `annotations/rename_label`
   and `annotations/forget`.
+- **Together:** `annotations/changes_together` (`entity_ids`, `start_ms`,
+  `end_ms`) returns unannotated changes where several entities changed
+  together, each with its parts and guesses; `annotations/suggest_together`
+  (`entity_ids`, `start_ms`, `end_ms`) suggests labels for a span across
+  several entities. `annotations/create` and `annotations/update` take an
+  optional `parts` map of each entity's own `amount`, `start_ms` and
+  `end_ms`.
 - **Settings:** `annotations/watched` and `annotations/set_watched`, plus
   `annotations/import` (admin).
 

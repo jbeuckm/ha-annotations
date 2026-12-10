@@ -207,3 +207,67 @@ class DescribeAnswer:
         )
         assert store.open_pending() == []
         assert len(store.list()) == 1
+
+
+WATER = SimpleNamespace(
+    attributes={
+        "state_class": "total_increasing",
+        "device_class": "water",
+        "unit_of_measurement": "gal",
+        "friendly_name": "Water",
+    }
+)
+
+
+def _water_points():
+    """Quiet, then 9 × 2 gal over 9 minutes starting 41 minutes ago."""
+    start = NOW - timedelta(minutes=41)
+    pts = [(_ms(NOW - timedelta(hours=5)), 5000.0)]
+    for i in range(10):
+        pts.append((_ms(start + timedelta(minutes=i)), 5000.0 + 2 * (i + 1)))
+    return pts
+
+
+class DescribeTogether:
+    @pytest.fixture
+    def house(self, hass, store):
+        hass.states.get = MagicMock(
+            side_effect=lambda e: {"sensor.gas": GAS, "sensor.water": WATER}.get(e)
+        )
+        _annotate(store)
+        start = _ms(NOW - timedelta(hours=30))
+        store.create(
+            {
+                "label": "toilet",
+                "start_ms": start,
+                "end_ms": start + MIN,
+                "entity_ids": ["sensor.water"],
+                "amount": 1.5,
+            }
+        )
+        prompter = Prompter(hass, store, {"quiet_start": "00:00", "quiet_end": "00:00"})
+        prompter._async_points = AsyncMock(
+            side_effect=lambda e, *_: (
+                _water_points() if e == "sensor.water" else _shower_points()
+            )
+        )
+        prompter._async_prompt = AsyncMock()
+        return prompter
+
+    async def it_asks_once_about_meters_that_changed_together(self, house, store):
+        [item] = await house.async_scan()
+        assert item["entity_ids"] == ["sensor.water", "sensor.gas"]
+        house._async_prompt.assert_awaited_once()
+        assert "water 20 gal + gas 14 ft³ changed together" in house.describe(item)
+        [guess, *_] = await house.async_suggest(item)
+        assert guess["label"] == "shower"
+        assert await house.async_scan() == []  # not asked again
+
+    async def it_saves_the_answer_on_every_meter_with_its_own_amount(
+        self, house, store
+    ):
+        [item] = await house.async_scan()
+        created = await house.async_answer(item["id"], "shower")
+        assert created["entity_ids"] == ["sensor.water", "sensor.gas"]
+        assert created["parts"]["sensor.water"]["amount"] == 20
+        assert created["parts"]["sensor.gas"]["amount"] == 14

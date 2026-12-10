@@ -4,6 +4,7 @@ import {
   proposeSpans,
   saveAnnotation,
   suggestLabels,
+  suggestTogether,
 } from "../lib/api";
 import {
   entityName,
@@ -24,6 +25,7 @@ export class AnnotationEditor extends LitElement {
     hass: { attribute: false },
     draft: { attribute: false },
     labels: { attribute: false },
+    candidates: { attribute: false },
     _label: { state: true },
     _tags: { state: true },
     _note: { state: true },
@@ -39,6 +41,8 @@ export class AnnotationEditor extends LitElement {
   declare hass?: HassLike;
   declare draft: AnnotationDraft | null;
   declare labels: string[];
+  /** Other entities shown, offered as "changed with it" checkboxes. */
+  declare candidates: string[];
   declare _label: string;
   declare _tags: string;
   declare _note: string;
@@ -51,11 +55,13 @@ export class AnnotationEditor extends LitElement {
   declare _guesses: Suggestion[];
   private _guessFor = "";
   private _amount: number | null = null;
+  private _parts: AnnotationDraft["parts"] = undefined;
   private _loadedFor: AnnotationDraft | null = null;
 
   constructor() {
     super();
     this.labels = [];
+    this.candidates = [];
     this._label = "";
     this._tags = "";
     this._note = "";
@@ -111,6 +117,23 @@ export class AnnotationEditor extends LitElement {
       textarea {
         min-height: 3em;
       }
+      fieldset.entities {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 4px 14px;
+        border: none;
+        padding: 0;
+        margin: 0;
+      }
+      fieldset.entities legend {
+        padding: 0 8px 0 0;
+        float: left;
+      }
+      label.check {
+        display: inline-flex;
+        gap: 4px;
+        align-items: center;
+      }
       .guess {
         border-style: solid;
         border-color: var(--primary-color, #03a9f4);
@@ -133,6 +156,7 @@ export class AnnotationEditor extends LitElement {
       this._end = this.draft.end;
       this._entities = [...this.draft.entity_ids];
       this._amount = this.draft.amount ?? null;
+      this._parts = this.draft.parts;
       this._error = "";
       this._snapped = "";
       this._guesses = [];
@@ -148,17 +172,28 @@ export class AnnotationEditor extends LitElement {
   private async _loadGuesses(): Promise<void> {
     if (!this.hass || !this.draft || this.draft.id || !this._entities.length)
       return;
-    const key = `${this._entities[0]}|${this._start}|${this._end}|${this._amount}`;
+    const key = `${this._entities.join(",")}|${this._start}|${this._end}|${this._amount}`;
     if (key === this._guessFor) return;
     this._guessFor = key;
     try {
-      const guesses = await suggestLabels(
-        this.hass,
-        this._entities[0],
-        this._start,
-        this._end,
-        this._amount
-      );
+      // Several entities over a span: what they look like together.
+      const together = this._entities.length > 1 && this._end !== null;
+      let guesses = together
+        ? await suggestTogether(
+            this.hass,
+            this._entities,
+            this._start,
+            this._end as number
+          )
+        : [];
+      if (!guesses.length)
+        guesses = await suggestLabels(
+          this.hass,
+          this._entities[0],
+          this._start,
+          this._end,
+          this._amount
+        );
       if (key === this._guessFor) this._guesses = guesses;
     } catch {
       this._guesses = [];
@@ -188,6 +223,10 @@ export class AnnotationEditor extends LitElement {
         tags: parseTags(this._tags),
         entity_ids: this._entities,
         amount: this._amount,
+        parts:
+          this._start === this.draft?.start && this._end === this.draft?.end
+            ? this._parts
+            : undefined,
       });
       this._emit("saved", { annotation: saved });
     } catch (err) {
@@ -243,6 +282,13 @@ export class AnnotationEditor extends LitElement {
     } catch (err) {
       this._snapped = (err as { message?: string })?.message ?? String(err);
     }
+  }
+
+  /** " · 12 ft³" for an entity measured as part of a change together. */
+  private _partText(id: string): string {
+    const part = this._parts?.[id];
+    if (!this.hass || !part || part.amount === null) return "";
+    return ` · ${formatAmount(part.amount, entityUnit(this.hass, id))}`;
   }
 
   render() {
@@ -342,21 +388,30 @@ export class AnnotationEditor extends LitElement {
               (this._tags = (e.target as HTMLInputElement).value)}
           />
         </label>
-        <div class="chips">
-          ${this._entities.map(
+        <fieldset class="wide entities">
+          <legend class="muted">On</legend>
+          ${[
+            ...this._entities,
+            ...this.candidates.filter((id) => !this._entities.includes(id)),
+          ].map(
             (id) =>
-              html`<button
-                type="button"
-                class="quiet"
-                title="Remove from this annotation"
-                ?disabled=${this._entities.length === 1}
-                @click=${() =>
-                  (this._entities = this._entities.filter((e) => e !== id))}
-              >
-                ${entityName(hass, id)} ✕
-              </button>`
+              html`<label class="check">
+                <input
+                  type="checkbox"
+                  .checked=${this._entities.includes(id)}
+                  ?disabled=${this._entities.length === 1 &&
+                  this._entities[0] === id}
+                  @change=${(e: Event) => {
+                    const on = (e.target as HTMLInputElement).checked;
+                    this._entities = on
+                      ? [...this._entities, id]
+                      : this._entities.filter((x) => x !== id);
+                  }}
+                />
+                ${entityName(hass, id)}${this._partText(id)}
+              </label>`
           )}
-        </div>
+        </fieldset>
         <label class="wide"
           >Note
           <textarea

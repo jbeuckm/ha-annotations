@@ -14,6 +14,7 @@ from homeassistant.exceptions import HomeAssistantError
 from .const import DEFAULT_MIN_STEPS, DOMAIN, KEY_PROMPTER, MAX_LABEL, MAX_NOTE
 from .manager import (
     async_changes,
+    async_changes_together,
     async_create,
     async_delete,
     async_fill_amounts,
@@ -24,6 +25,7 @@ from .manager import (
     async_rename_label,
     async_set_forgotten,
     async_suggest,
+    async_suggest_span,
     async_update,
     get_store,
 )
@@ -47,6 +49,8 @@ def async_register(hass: HomeAssistant) -> None:
         ws_library,
         ws_suggest,
         ws_changes,
+        ws_changes_together,
+        ws_suggest_together,
         ws_rename_label,
         ws_forget,
     ):
@@ -69,6 +73,8 @@ _FIELDS = {
     vol.Optional("color"): vol.Any(None, str),
     # The amount the panel measured or snapped to, e.g. 12 ft³ on a gas meter.
     vol.Optional("amount"): vol.Any(None, vol.Coerce(float)),
+    # Per-entity amounts when several meters changed together.
+    vol.Optional("parts"): vol.Any(None, dict),
 }
 
 
@@ -360,6 +366,50 @@ async def _changes(hass: HomeAssistant, msg: dict) -> list[dict]:
 async def ws_changes(hass: HomeAssistant, connection, msg: dict[str, Any]) -> None:
     """Unannotated changes in a window, with what each looks like."""
     await _run(connection, msg, _changes(hass, msg), "changes")
+
+
+async def _changes_together(hass: HomeAssistant, msg: dict) -> list[dict]:
+    steps = {e: await _min_steps(hass, e) for e in msg["entity_ids"]}
+    return await async_changes_together(
+        hass, msg["entity_ids"], msg["start_ms"], msg["end_ms"], steps
+    )
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{DOMAIN}/changes_together",
+        vol.Required("entity_ids"): vol.All([str], vol.Length(min=2, max=20)),
+        vol.Required("start_ms"): int,
+        vol.Required("end_ms"): int,
+    }
+)
+@websocket_api.async_response
+async def ws_changes_together(
+    hass: HomeAssistant, connection, msg: dict[str, Any]
+) -> None:
+    """Unannotated changes where several entities changed together."""
+    await _run(connection, msg, _changes_together(hass, msg), "groups")
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{DOMAIN}/suggest_together",
+        vol.Required("entity_ids"): vol.All([str], vol.Length(min=2, max=20)),
+        vol.Required("start_ms"): int,
+        vol.Required("end_ms"): int,
+    }
+)
+@websocket_api.async_response
+async def ws_suggest_together(
+    hass: HomeAssistant, connection, msg: dict[str, Any]
+) -> None:
+    """What a span across several entities looks like as one change."""
+    await _run(
+        connection,
+        msg,
+        async_suggest_span(hass, msg["entity_ids"], msg["start_ms"], msg["end_ms"]),
+        "suggestions",
+    )
 
 
 @websocket_api.websocket_command(

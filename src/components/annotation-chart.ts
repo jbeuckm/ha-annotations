@@ -23,6 +23,7 @@ export class AnnotationChart extends LitElement {
     annotations: { attribute: false },
     highlight: { attribute: false },
     changes: { attribute: false },
+    names: { attribute: false },
     _drag: { state: true },
     _width: { state: true },
   };
@@ -34,6 +35,8 @@ export class AnnotationChart extends LitElement {
   declare highlight: { start: number; end: number | null } | null;
   /** Changes with no annotation yet, drawn dashed; tap one to annotate it. */
   declare changes: UnlabeledChange[];
+  /** Entity names, for saying what else changed together. */
+  declare names?: Record<string, string>;
   declare _drag: { x0: number; x1: number } | null;
   declare _width: number;
 
@@ -80,6 +83,34 @@ export class AnnotationChart extends LitElement {
       fill-opacity: 0.08;
       stroke: var(--warning-color, #ff9800);
       stroke-dasharray: 4 3;
+    }
+    .change.group {
+      stroke-width: 2;
+      fill-opacity: 0.14;
+    }
+    .change.g0 {
+      stroke: #1e88e5;
+      fill: #1e88e5;
+    }
+    .change.g1 {
+      stroke: #8e24aa;
+      fill: #8e24aa;
+    }
+    .change.g2 {
+      stroke: #00897b;
+      fill: #00897b;
+    }
+    .change.g3 {
+      stroke: #e53935;
+      fill: #e53935;
+    }
+    .change.g4 {
+      stroke: #6d4c41;
+      fill: #6d4c41;
+    }
+    .change.g5 {
+      stroke: #3949ab;
+      fill: #3949ab;
     }
     .change.outline {
       pointer-events: none;
@@ -176,6 +207,7 @@ export class AnnotationChart extends LitElement {
           start: change.start_ms,
           end: change.end_ms > change.start_ms ? change.end_ms : null,
           amount: change.amount ?? change.change ?? null,
+          group: change.group,
         },
         bubbles: true,
         composed: true,
@@ -213,9 +245,18 @@ export class AnnotationChart extends LitElement {
       ${this.changes.map((c) => {
         const { x, w } = this._band(c.start_ms, c.end_ms);
         const best = c.suggestions[0];
-        const text = best
+        let text = best
           ? `${best.source === "typical" ? "maybe " : ""}${best.label}?`
           : "?";
+        // A change together is marked on each of its charts with the same
+        // colour, and says what else changed with it.
+        const group = c.group;
+        const others = group
+          ? group.parts
+              .filter((p) => p.entity_id !== this.entityId)
+              .map((p) => this.names?.[p.entity_id] ?? p.entity_id)
+          : [];
+        if (group) text = `${text} (with ${others.join(", ")})`;
         // An appliance's on/off is drawn as its own slab: from the level it
         // sat on to that plus its draw, so stacked ones show apart.
         let top = 1;
@@ -234,9 +275,11 @@ export class AnnotationChart extends LitElement {
         // A long rise or drop would cover the chart and block drags and taps
         // there, so only its top strip, with the label, is tappable.
         const slab = c.kind === "on_off";
-        return svg`<g data-change=${c.start_ms} @click=${(ev: Event) =>
-          this._annotateChange(c, ev)}>
-          <rect class="change ${slab ? "" : "outline"}" x=${x} y=${top} width=${Math.max(6, w)} height=${height}></rect>
+        const tone = group ? `group g${group.index}` : "";
+        return svg`<g data-change=${c.start_ms} data-group=${group ? group.index : ""} @click=${(
+          ev: Event
+        ) => this._annotateChange(c, ev)}>
+          <rect class="change ${slab ? "" : "outline"} ${tone}" x=${x} y=${top} width=${Math.max(6, w)} height=${height}></rect>
           <rect class="hit" x=${x} y=${slab ? top : 0} width=${Math.max(6, w)} height=${slab ? height : 16}>
             <title>What was this? ${best ? `Looks like ${best.label}` : ""}</title>
           </rect>

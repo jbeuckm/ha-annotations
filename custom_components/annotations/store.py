@@ -57,6 +57,24 @@ CREATE TABLE IF NOT EXISTS pending (
 );
 CREATE INDEX IF NOT EXISTS pending_entity ON pending (entity_id, start_ms);
 CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS annotation_parts (
+    annotation_id TEXT NOT NULL REFERENCES annotations (id) ON DELETE CASCADE,
+    entity_id TEXT NOT NULL,
+    amount REAL,
+    start_ms INTEGER,
+    end_ms INTEGER,
+    PRIMARY KEY (annotation_id, entity_id)
+);
+"""
+
+# v0.2 kept one amount per annotation, for its first entity.
+_MIGRATE_PARTS = """
+INSERT OR IGNORE INTO annotation_parts (annotation_id, entity_id, amount)
+SELECT a.id, (SELECT e.entity_id FROM annotation_entities e
+              WHERE e.annotation_id = a.id ORDER BY e.rowid LIMIT 1), a.amount
+FROM annotations a
+WHERE a.amount IS NOT NULL
+  AND EXISTS (SELECT 1 FROM annotation_entities e WHERE e.annotation_id = a.id)
 """
 
 
@@ -71,6 +89,15 @@ class AnnotationStore:
         self._path = path
         with closing(self._connect()) as conn, conn:
             conn.executescript(_SCHEMA)
+            columns = {r[1] for r in conn.execute("PRAGMA table_info(pending)")}
+            if "parts" not in columns:
+                conn.execute("ALTER TABLE pending ADD COLUMN parts TEXT")
+            if (
+                conn.execute("SELECT 1 FROM meta WHERE key = 'schema_parts'").fetchone()
+                is None
+            ):
+                conn.execute(_MIGRATE_PARTS)
+                conn.execute("INSERT INTO meta VALUES ('schema_parts', '1')")
 
     def _connect(self) -> sqlite3.Connection:
         conn = sqlite3.connect(self._path)
@@ -86,10 +113,21 @@ class AnnotationStore:
             marks = ",".join("?" * len(ids))
             for link in conn.execute(
                 "SELECT annotation_id, entity_id FROM annotation_entities "
-                f"WHERE annotation_id IN ({marks}) ORDER BY entity_id",  # noqa: S608
+                f"WHERE annotation_id IN ({marks}) ORDER BY rowid",  # noqa: S608
                 ids,
             ):
                 entities[link["annotation_id"]].append(link["entity_id"])
+        parts: dict[str, dict[str, dict]] = {i: {} for i in ids}
+        if ids:
+            for part in conn.execute(
+                f"SELECT * FROM annotation_parts WHERE annotation_id IN ({marks})",  # noqa: S608
+                ids,
+            ):
+                parts[part["annotation_id"]][part["entity_id"]] = {
+                    "amount": part["amount"],
+                    "start": part["start_ms"],
+                    "end": part["end_ms"],
+                }
         return [
             {
                 "id": row["id"],
@@ -102,6 +140,7 @@ class AnnotationStore:
                 "color": row["color"],
                 "source_id": row["source_id"],
                 "amount": row["amount"],
+                "parts": parts[row["id"]],
                 "created": row["created_ms"],
                 "updated": row["updated_ms"],
             }
@@ -115,6 +154,16 @@ class AnnotationStore:
         conn.executemany(
             "INSERT INTO annotation_entities VALUES (?, ?)",
             [(annotation_id, entity_id) for entity_id in clean["entity_ids"]],
+        )
+        conn.execute(
+            "DELETE FROM annotation_parts WHERE annotation_id = ?", (annotation_id,)
+        )
+        conn.executemany(
+            "INSERT INTO annotation_parts VALUES (?, ?, ?, ?, ?)",
+            [
+                (annotation_id, e, p["amount"], p["start_ms"], p["end_ms"])
+                for e, p in clean["parts"].items()
+            ],
         )
 
     def create(self, data: dict[str, Any]) -> dict[str, Any]:
@@ -186,8 +235,35 @@ class AnnotationStore:
                 "entity_ids": current["entity_ids"],
                 "color": current["color"],
                 "amount": current["amount"],
+                "parts": {
+                    e: {
+                        "amount": p["amount"],
+                        "start_ms": p["start"],
+                        "end_ms": p["end"],
+                    }
+                    for e, p in current["parts"].items()
+                },
             },
         )
+        # A new span or new entities: the old measurements no longer hold.
+        moved = (
+            clean["start_ms"] != current["start"]
+            or clean["end_ms"] != current["end"]
+            or set(clean["entity_ids"]) != set(current["entity_ids"])
+        )
+        if moved and "parts" not in changes:
+            clean["parts"] = {}
+            if (
+                "amount" not in changes
+                or clean["entity_ids"][:1] != current["entity_ids"][:1]
+            ):
+                clean["amount"] = None
+            elif clean["amount"] is not None and clean["entity_ids"]:
+                clean["parts"][clean["entity_ids"][0]] = {
+                    "amount": clean["amount"],
+                    "start_ms": None,
+                    "end_ms": None,
+                }
         with closing(self._connect()) as conn, conn:
             conn.execute(
                 "UPDATE annotations SET start_ms = ?, end_ms = ?, label = ?, note = ?, "
@@ -353,7 +429,7 @@ class AnnotationStore:
 
     @staticmethod
     def _pending(row: sqlite3.Row) -> dict[str, Any]:
-        return {
+        item = {
             "id": row["id"],
             "entity_id": row["entity_id"],
             "start": row["start_ms"],
@@ -362,49 +438,97 @@ class AnnotationStore:
             "amount": row["amount"],
             "status": row["status"],
             "created": row["created_ms"],
+            "parts": json.loads(row["parts"]) if row["parts"] else [],
         }
+        item["entity_ids"] = [p["entity_id"] for p in item["parts"]] or [
+            row["entity_id"]
+        ]
+        return item
+
+    @staticmethod
+    def _parts_of(change: dict[str, Any], entity_id: str) -> list[dict[str, Any]]:
+        """A change as its per-entity parts; a single change is one part."""
+        if change.get("parts"):
+            return change["parts"]
+        return [{**change, "entity_id": entity_id}]
 
     def add_pending(
         self, entity_id: str, candidates: list[dict[str, Any]], now_ms: int
     ) -> list[dict[str, Any]]:
-        """Store new changes; one overlapping a known one (open, answered or
-        dismissed) or an annotation on the entity is skipped."""
+        """Store new changes. A change (or a change together, with `parts`
+        on several entities) is skipped when one of its parts was already
+        asked about (open, answered or dismissed) or annotated."""
         added: list[dict[str, Any]] = []
         with closing(self._connect()) as conn, conn:
             for change in candidates:
                 start, end = change["start_ms"], change["end_ms"]
+                parts = self._parts_of(change, entity_id)
                 rows = conn.execute(
-                    "SELECT start_ms, end_ms FROM pending WHERE entity_id = ? "
-                    "AND start_ms <= ? AND end_ms >= ? UNION ALL "
-                    "SELECT a.start_ms, a.end_ms FROM annotations a JOIN "
-                    "annotation_entities e ON e.annotation_id = a.id WHERE "
-                    "e.entity_id = ? AND a.start_ms <= ? AND "
-                    "COALESCE(a.end_ms, a.start_ms) >= ?",
-                    (entity_id, end, start, entity_id, end, start),
+                    "SELECT entity_id, start_ms, end_ms, parts FROM pending "
+                    "WHERE start_ms <= ? AND end_ms >= ?",
+                    (end, start),
                 ).fetchall()
-                if already_known(change, [(r[0], r[1]) for r in rows]):
+                asked: dict[str, list[tuple]] = {}
+                for row in rows:
+                    for part in (
+                        json.loads(row["parts"])
+                        if row["parts"]
+                        else [
+                            {
+                                "entity_id": row["entity_id"],
+                                "start_ms": row["start_ms"],
+                                "end_ms": row["end_ms"],
+                            }
+                        ]
+                    ):
+                        asked.setdefault(part["entity_id"], []).append(
+                            (part["start_ms"], part["end_ms"])
+                        )
+                known = False
+                for part in parts:
+                    spans = list(asked.get(part["entity_id"], []))
+                    spans += [
+                        (r[0], r[1])
+                        for r in conn.execute(
+                            "SELECT a.start_ms, a.end_ms FROM annotations a JOIN "
+                            "annotation_entities e ON e.annotation_id = a.id WHERE "
+                            "e.entity_id = ? AND a.start_ms <= ? AND "
+                            "COALESCE(a.end_ms, a.start_ms) >= ?",
+                            (part["entity_id"], part["end_ms"], part["start_ms"]),
+                        ).fetchall()
+                    ]
+                    if already_known(part, spans):
+                        known = True
+                        break
+                if known:
                     continue
+                primary = parts[0]["entity_id"]
                 item = {
                     "id": uuid.uuid4().hex,
-                    "entity_id": entity_id,
+                    "entity_id": primary,
                     "start": start,
                     "end": end,
                     "kind": change["kind"],
                     "amount": change.get("amount", change.get("change")),
                     "status": "open",
                     "created": now_ms,
+                    "parts": change.get("parts") or [],
                 }
+                item["entity_ids"] = [p["entity_id"] for p in parts]
                 conn.execute(
-                    "INSERT INTO pending VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                    "INSERT INTO pending (id, entity_id, start_ms, end_ms, kind, "
+                    "amount, status, created_ms, parts) "
+                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
                     (
                         item["id"],
-                        entity_id,
+                        primary,
                         start,
                         end,
                         item["kind"],
                         item["amount"],
                         "open",
                         now_ms,
+                        json.dumps(item["parts"]) if item["parts"] else None,
                     ),
                 )
                 added.append(item)
@@ -515,21 +639,47 @@ class AnnotationStore:
         self._set_forgotten(keys)
 
     def missing_amounts(self, limit: int = 200) -> list[dict[str, Any]]:
-        """Spans with entities but no measured amount, newest first."""
+        """Spans with an entity that has no measured part yet, newest first."""
         with closing(self._connect()) as conn:
             rows = conn.execute(
-                "SELECT * FROM annotations WHERE amount IS NULL AND end_ms IS NOT NULL "
+                "SELECT * FROM annotations WHERE end_ms IS NOT NULL "
                 "AND EXISTS (SELECT 1 FROM annotation_entities e "
-                "WHERE e.annotation_id = annotations.id) "
+                "WHERE e.annotation_id = annotations.id AND NOT EXISTS ("
+                "SELECT 1 FROM annotation_parts p WHERE p.annotation_id = e.annotation_id "
+                "AND p.entity_id = e.entity_id)) "
                 "ORDER BY start_ms DESC LIMIT ?",
                 (limit,),
             ).fetchall()
             return self._rows(conn, rows)
 
-    def set_amount(self, annotation_id: str, amount: float) -> None:
-        """Record a measured amount without counting it as an edit."""
+    def set_amount(
+        self,
+        annotation_id: str,
+        amount: float | None,
+        entity_id: str | None = None,
+        start_ms: int | None = None,
+        end_ms: int | None = None,
+    ) -> None:
+        """Record a measured part without counting it as an edit. Without an
+        entity, the first one. A None amount records "measured, nothing"."""
         with closing(self._connect()) as conn, conn:
+            first = conn.execute(
+                "SELECT entity_id FROM annotation_entities WHERE annotation_id = ? "
+                "ORDER BY rowid LIMIT 1",
+                (annotation_id,),
+            ).fetchone()
+            entity_id = entity_id or (first["entity_id"] if first else None)
+            if entity_id is None:
+                return
             conn.execute(
-                "UPDATE annotations SET amount = ? WHERE id = ?",
-                (amount, annotation_id),
+                "INSERT INTO annotation_parts VALUES (?, ?, ?, ?, ?) "
+                "ON CONFLICT(annotation_id, entity_id) DO UPDATE SET "
+                "amount = excluded.amount, start_ms = excluded.start_ms, "
+                "end_ms = excluded.end_ms",
+                (annotation_id, entity_id, amount, start_ms, end_ms),
             )
+            if first and first["entity_id"] == entity_id:
+                conn.execute(
+                    "UPDATE annotations SET amount = ? WHERE id = ?",
+                    (amount, annotation_id),
+                )

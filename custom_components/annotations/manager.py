@@ -16,6 +16,7 @@ from .detect import detect_changes
 from .library import build_library, suggest
 from .model import InvalidAnnotation
 from .store import AnnotationStore
+from .together import group_changes, suggest_group
 from .usage import measure, propose_spans, states_to_points
 from .when import parse_when
 
@@ -37,7 +38,9 @@ async def async_create(hass: HomeAssistant, data: dict[str, Any]) -> dict[str, A
         created = await hass.async_add_executor_job(store.create, data)
     except InvalidAnnotation as err:
         raise ServiceValidationError(str(err)) from err
-    if created["amount"] is None and created["end"] is not None:
+    if created["end"] is not None and set(created["entity_ids"]) - set(
+        created.get("parts") or {}
+    ):
         created = await _async_fill_amount(hass, created)
     _changed(hass, "create", created["id"])
     await _async_logbook(hass, created)
@@ -169,22 +172,32 @@ async def async_measure(
 async def _async_fill_amount(
     hass: HomeAssistant, annotation: dict[str, Any]
 ) -> dict[str, Any]:
-    """Measure a span's amount on its first entity, so the library can learn
-    from it. Best effort: without history it stays unmeasured."""
-    try:
-        amount = await async_measure(
-            hass, annotation["entity_ids"][0], annotation["start"], annotation["end"]
+    """Measure a span's amount on each of its entities, so the library can
+    learn from it. Best effort: without history a part stays unmeasured."""
+    store = get_store(hass)
+    parts = dict(annotation.get("parts") or {})
+    for entity_id in annotation["entity_ids"]:
+        if entity_id in parts:
+            continue
+        try:
+            amount = await async_measure(
+                hass, entity_id, annotation["start"], annotation["end"]
+            )
+        except (HomeAssistantError, LookupError, ValueError, TypeError, AttributeError):
+            continue
+        # Nothing used (a span with no change, e.g. "furnace serviced") is not
+        # a size to learn from; it is recorded as measured, with no amount.
+        if amount == 0:
+            amount = None
+        await hass.async_add_executor_job(
+            store.set_amount, annotation["id"], amount, entity_id
         )
-    except (HomeAssistantError, LookupError, ValueError, TypeError, AttributeError):
-        return annotation
-    # Nothing used (a span with no change, e.g. "furnace serviced") is not a
-    # size to learn from.
-    if amount is None or amount == 0:
-        return annotation
-    await hass.async_add_executor_job(
-        get_store(hass).set_amount, annotation["id"], amount
-    )
-    return {**annotation, "amount": amount}
+        parts[entity_id] = {"amount": amount, "start": None, "end": None}
+    first = parts.get(annotation["entity_ids"][0]) if annotation["entity_ids"] else None
+    amount = annotation["amount"]
+    if amount is None and first is not None:
+        amount = first["amount"]
+    return {**annotation, "amount": amount, "parts": parts}
 
 
 async def async_fill_amounts(hass: HomeAssistant, limit: int = 100) -> int:
@@ -195,7 +208,7 @@ async def async_fill_amounts(hass: HomeAssistant, limit: int = 100) -> int:
     done = 0
     for annotation in missing:
         filled = await _async_fill_amount(hass, annotation)
-        done += filled["amount"] is not None
+        done += any(p["amount"] is not None for p in filled["parts"].values())
     return done
 
 
@@ -245,6 +258,131 @@ async def async_suggest(
         forgotten,
         limit,
     )
+
+
+async def _async_found(
+    hass: HomeAssistant,
+    entity_id: str,
+    start_ms: float,
+    end_ms: float,
+    min_steps: float,
+) -> list[dict[str, Any]]:
+    state = hass.states.get(entity_id)
+    if state is None:
+        return []
+    points = await _async_points(
+        hass, entity_id, _dt(start_ms - 6 * 3_600_000), _dt(end_ms)
+    )
+    return [
+        c
+        for c in detect_changes(
+            points,
+            dict(state.attributes),
+            since_ms=start_ms,
+            now_ms=end_ms,
+            settle_ms=0,
+            min_steps=min_steps,
+            gap_minutes=GAP_MINUTES,
+            min_share=LEVEL_MIN_SHARE,
+            step=None,
+        )
+        if c["start_ms"] >= start_ms
+    ]
+
+
+async def _async_group_suggestions(
+    hass: HomeAssistant,
+    group: dict[str, Any],
+    annotations: list[dict[str, Any]] | None = None,
+) -> list[dict[str, Any]]:
+    entity_ids = [p["entity_id"] for p in group["parts"]]
+    store = get_store(hass)
+    if annotations is None:
+        annotations = await hass.async_add_executor_job(
+            partial(store.list, entity_ids=entity_ids, limit=1000)
+        )
+    forgotten = await hass.async_add_executor_job(store.forgotten)
+    states = _attributes(hass)
+    zone = dt_util.get_default_time_zone()
+    single = {
+        p["entity_id"]: suggest(
+            {"start": p["start_ms"], "end": p["end_ms"], "amount": p.get("amount")},
+            p["entity_id"],
+            [a for a in annotations if p["entity_id"] in a["entity_ids"]],
+            states.get(p["entity_id"], {}),
+            zone,
+            forgotten,
+        )
+        for p in group["parts"]
+    }
+    return suggest_group(group, annotations, states, forgotten, single)
+
+
+async def async_suggest_span(
+    hass: HomeAssistant, entity_ids: list[str], start_ms: float, end_ms: float
+) -> list[dict[str, Any]]:
+    """What a span drawn across several entities most looks like, as one
+    change: each entity is measured over the span."""
+    parts = []
+    for entity_id in entity_ids:
+        amount = None
+        with contextlib.suppress(HomeAssistantError, LookupError, ValueError):
+            amount = await async_measure(hass, entity_id, start_ms, end_ms)
+        if amount:
+            parts.append(
+                {
+                    "entity_id": entity_id,
+                    "start_ms": start_ms,
+                    "end_ms": end_ms,
+                    "amount": amount,
+                    "lag_ms": 0,
+                }
+            )
+    if len(parts) < 2:
+        return []
+    group = {"start_ms": start_ms, "end_ms": end_ms, "parts": parts}
+    return await _async_group_suggestions(hass, group)
+
+
+async def async_changes_together(
+    hass: HomeAssistant,
+    entity_ids: list[str],
+    start_ms: float,
+    end_ms: float,
+    min_steps: dict[str, float],
+    limit: int = 20,
+) -> list[dict[str, Any]]:
+    """Changes in a window where several of the entities changed together and
+    none of them is annotated yet, each with what it looks like."""
+    found = {
+        e: await _async_found(hass, e, start_ms, end_ms, min_steps.get(e, 3))
+        for e in entity_ids
+    }
+    groups, _ = group_changes(found)
+    store = get_store(hass)
+    annotations = await hass.async_add_executor_job(
+        partial(store.list, entity_ids=entity_ids, limit=1000)
+    )
+
+    def annotated(part: dict) -> bool:
+        return any(
+            part["entity_id"] in a["entity_ids"]
+            and a["start"] <= part["end_ms"]
+            and (a["end"] or a["start"]) >= part["start_ms"]
+            for a in annotations
+        )
+
+    out = []
+    for group in groups:
+        if any(annotated(p) for p in group["parts"]):
+            continue
+        out.append(
+            {
+                **group,
+                "suggestions": await _async_group_suggestions(hass, group, annotations),
+            }
+        )
+    return out[-limit:]
 
 
 async def async_rename_label(

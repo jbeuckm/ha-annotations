@@ -20,6 +20,7 @@ from .const import DOMAIN, KEY_PROMPTER, MAX_LABEL, MAX_NOTE
 from .detect import describe
 from .entities import resolve_entity
 from .manager import (
+    async_changes_together,
     async_create,
     async_delete,
     async_library,
@@ -27,6 +28,7 @@ from .manager import (
     async_propose,
     async_suggest,
     async_update,
+    get_store,
 )
 from .when import parse_when
 
@@ -248,6 +250,23 @@ async def _find_change(hass: HomeAssistant, args: dict) -> dict:
         )
         for span in spans
     ]
+    candidates = [
+        {**candidate(span, name, unit, zone), "looks_like": guess}
+        for span, guess in zip(spans, guesses, strict=True)
+    ]
+    for span, item in zip(spans, candidates, strict=True):
+        together = await _together(hass, entity_id, span)
+        if together is None:
+            continue
+        group, looks_like = together
+        item["changed_with"] = [
+            {"entity_id": p["entity_id"], "amount": p.get("amount")}
+            for p in group["parts"]
+            if p["entity_id"] != entity_id
+        ]
+        item["entity_ids"] = [p["entity_id"] for p in group["parts"]]
+        if looks_like:
+            item["looks_like"] = looks_like
     return {
         "entity_id": entity_id,
         "other_matches": matches[1:],
@@ -255,12 +274,37 @@ async def _find_change(hass: HomeAssistant, args: dict) -> dict:
             "from": start.isoformat(timespec="minutes"),
             "to": end.isoformat(timespec="minutes"),
         },
-        "candidates": [
-            {**candidate(span, name, unit, zone), "looks_like": guess}
-            for span, guess in zip(spans, guesses, strict=True)
-        ],
+        "candidates": candidates,
         "saved": False,
     }
+
+
+async def _together(
+    hass: HomeAssistant, entity_id: str, span: dict
+) -> tuple[dict, list] | None:
+    """Other watched meters that changed with this span, as a group with what
+    it looks like, or None."""
+    watched = await hass.async_add_executor_job(get_store(hass).watched)
+    others = [w["entity_id"] for w in watched if w["entity_id"] != entity_id]
+    if not others:
+        return None
+    margin = 10 * 60_000
+    groups = await async_changes_together(
+        hass,
+        [entity_id, *others],
+        span["start_ms"] - margin,
+        span["end_ms"] + margin,
+        {},
+    )
+    for group in groups:
+        for part in group["parts"]:
+            if (
+                part["entity_id"] == entity_id
+                and part["start_ms"] <= span["end_ms"]
+                and part["end_ms"] >= span["start_ms"]
+            ):
+                return group, _looks_like(group["suggestions"])
+    return None
 
 
 async def _create(hass: HomeAssistant, args: dict) -> dict:
@@ -358,6 +402,9 @@ async def _known(hass: HomeAssistant, args: dict) -> dict:
     if args.get("entity"):
         matches = _resolve(hass, args["entity"])[:1]
         known = [k for k in known if k["entity_id"] in matches]
+    together = [g for g in library.get("together", []) if not g["forgotten"]]
+    if args.get("entity"):
+        together = [g for g in together if set(g["entity_ids"]) & set(matches)]
     return {
         "known_changes": [
             {
@@ -367,7 +414,16 @@ async def _known(hass: HomeAssistant, args: dict) -> dict:
                 "typical": k["typical"],
             }
             for k in known[:40]
-        ]
+        ],
+        "known_together": [
+            {
+                "entity_ids": g["entity_ids"],
+                "label": g["label"],
+                "times_annotated": g["count"],
+                "typical": g["typical"],
+            }
+            for g in together[:20]
+        ],
     }
 
 

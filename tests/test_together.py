@@ -1,0 +1,335 @@
+"""Tests for changes together across meters: grouping, the library of known
+group changes, and suggestions."""
+
+from __future__ import annotations
+
+from datetime import UTC, datetime
+
+from custom_components.annotations.library import build_library, suggest
+from custom_components.annotations.store import AnnotationStore
+from custom_components.annotations.together import (
+    for_entity,
+    group_changes,
+    suggest_group,
+)
+
+MIN = 60_000
+GAS = {"device_class": "gas", "unit_of_measurement": "ft³"}
+WATER = {"device_class": "water", "unit_of_measurement": "gal"}
+POWER = {"device_class": "power", "unit_of_measurement": "W"}
+STATES = {"sensor.gas": GAS, "sensor.water": WATER, "sensor.power": POWER}
+
+
+def at(day: int, hour: int, minute: int = 0) -> float:
+    return datetime(2026, 12, day, hour, minute, tzinfo=UTC).timestamp() * 1000
+
+
+def change(start, minutes, amount, kind="rise"):
+    return {
+        "start_ms": start,
+        "end_ms": start + minutes * MIN,
+        "amount": amount,
+        "kind": kind,
+    }
+
+
+def shower_at(start):
+    return {
+        "sensor.water": [change(start, 10, 18)],
+        "sensor.gas": [change(start + 1 * MIN, 14, 12)],
+    }
+
+
+def dishwasher_at(start):
+    """Fills at 0, 30 and 70 min; the pump and heater on from 3 to 88 min,
+    about 1.2 kW on average."""
+    return {
+        "sensor.water": [
+            change(start, 2, 1.5),
+            change(start + 30 * MIN, 2, 1.5),
+            change(start + 70 * MIN, 2, 1.5),
+        ],
+        "sensor.power": [
+            # Energy above base in W·h.
+            change(start + 3 * MIN, 85, 1200 * 85 / 60, "on_off"),
+        ],
+    }
+
+
+def merge(*houses):
+    out: dict[str, list] = {}
+    for house in houses:
+        for entity_id, changes in house.items():
+            out.setdefault(entity_id, []).extend(changes)
+    return out
+
+
+class DescribeGrouping:
+    def it_groups_water_and_gas_that_start_together(self):
+        groups, singles = group_changes(shower_at(at(9, 7)))
+        assert singles == []
+        assert len(groups) == 1
+        parts = groups[0]["parts"]
+        assert [p["entity_id"] for p in parts] == ["sensor.water", "sensor.gas"]
+        assert parts[1]["lag_ms"] == 1 * MIN
+
+    def it_keeps_changes_far_apart_separate(self):
+        house = {
+            "sensor.water": [change(at(9, 7), 10, 18)],
+            "sensor.gas": [change(at(9, 9), 14, 12)],
+        }
+        groups, singles = group_changes(house)
+        assert groups == []
+        assert len(singles) == 2
+
+    def it_adds_a_dishwashers_later_fills_to_its_water_part(self):
+        groups, singles = group_changes(dishwasher_at(at(9, 20)))
+        assert singles == []
+        water = next(p for p in groups[0]["parts"] if p["entity_id"] == "sensor.water")
+        assert water["pieces"] == 3
+        assert water["amount"] == 4.5
+
+    def it_tells_a_shower_during_a_dishwasher_run_apart(self):
+        house = merge(dishwasher_at(at(9, 20)), shower_at(at(9, 20, 10)))
+        groups, _ = group_changes(house)
+        assert len(groups) == 2
+        dishwasher, shower = groups
+        assert {p["entity_id"] for p in dishwasher["parts"]} == {
+            "sensor.water",
+            "sensor.power",
+        }
+        assert {p["entity_id"] for p in shower["parts"]} == {
+            "sensor.water",
+            "sensor.gas",
+        }
+        assert (
+            next(p for p in shower["parts"] if p["entity_id"] == "sensor.water")[
+                "amount"
+            ]
+            == 18
+        )
+
+
+def annotation(i, label, start, parts):
+    return {
+        "id": f"a{i}",
+        "label": label,
+        "start": start,
+        "end": start + 15 * MIN,
+        "amount": None,
+        "entity_ids": list(parts),
+        "parts": {
+            e: {"amount": a, "start": start + lag * MIN, "end": start + (lag + m) * MIN}
+            for e, (a, lag, m) in parts.items()
+        },
+    }
+
+
+SHOWERS = [
+    annotation(
+        i,
+        "shower",
+        at(i + 1, 7),
+        {"sensor.water": (16 + i, 0, 10), "sensor.gas": (11 + i % 2, 1, 14)},
+    )
+    for i in range(5)
+]
+BATHS = [
+    annotation(
+        10 + i,
+        "bath",
+        at(i + 1, 20),
+        {"sensor.water": (45, 0, 15), "sensor.gas": (30, 1, 30)},
+    )
+    for i in range(3)
+]
+
+
+class DescribeLibrary:
+    def it_learns_a_label_across_meters(self):
+        library = build_library(SHOWERS + BATHS, STATES, UTC, set())
+        shower = next(g for g in library["together"] if g["label"] == "shower")
+        assert shower["count"] == 5
+        assert shower["entity_ids"] == ["sensor.gas", "sensor.water"]
+        assert shower["typical"] == "water 16–20 gal + gas 11–12 ft³ (from +1 min)"
+
+    def it_learns_each_meter_from_its_own_amount(self):
+        library = build_library(SHOWERS, STATES, UTC, set())
+        known = {(k["entity_id"], k["label"]): k for k in library["known"]}
+        assert known[("sensor.gas", "shower")]["amount"]["median"] == 11
+        assert known[("sensor.water", "shower")]["amount"]["median"] == 18
+
+    def it_offers_starter_combinations_for_the_meters_you_have(self):
+        library = build_library(
+            [], {"sensor.gas": GAS, "sensor.water": WATER}, UTC, set()
+        )
+        labels = [s["label"] for s in library["starters_together"]]
+        assert labels == ["shower", "bath"]
+
+    def it_reads_one_meter_of_a_group_annotation(self):
+        seen = for_entity(SHOWERS[0], "sensor.gas")
+        assert seen["amount"] == 11
+        assert seen["start"] == SHOWERS[0]["start"] + MIN
+
+
+def group_of(house):
+    groups, _ = group_changes(house)
+    return groups[0]
+
+
+class DescribeSuggesting:
+    def it_recognises_your_shower_from_water_and_gas(self):
+        out = suggest_group(
+            group_of(shower_at(at(9, 7))), SHOWERS + BATHS, STATES, set()
+        )
+        assert out[0]["label"] == "shower"
+        assert out[0]["source"] == "yours"
+        assert out[0]["confidence"] >= 0.6
+        assert out[0]["why"].startswith(
+            "water 18 gal + gas 12 ft³, like your shower ×5"
+        )
+
+    def it_tells_a_bath_from_a_shower_by_size(self):
+        house = {
+            "sensor.water": [change(at(9, 20), 15, 44)],
+            "sensor.gas": [change(at(9, 20, 1), 30, 29)],
+        }
+        out = suggest_group(group_of(house), SHOWERS + BATHS, STATES, set())
+        assert out[0]["label"] == "bath"
+
+    def it_is_less_sure_when_an_expected_meter_did_not_change(self):
+        both = suggest_group(group_of(shower_at(at(9, 7))), SHOWERS, STATES, set())
+        house = {
+            "sensor.water": [change(at(9, 7), 10, 18)],
+            "sensor.power": [change(at(9, 7, 1), 5, 100, "on_off")],
+        }
+        water_only = suggest_group(group_of(house), SHOWERS, STATES, set())
+        shower = next(s for s in water_only if s["label"] == "shower")
+        assert shower["confidence"] < both[0]["confidence"]
+        assert shower["extra"] == 1
+
+    def it_guesses_a_dishwasher_from_water_and_power_before_you_have_any(self):
+        groups, _ = group_changes(dishwasher_at(at(9, 20)))
+        out = suggest_group(groups[0], [], STATES, set())
+        assert out[0]["label"] == "dishwasher"
+        assert out[0]["source"] == "typical"
+
+    def it_guesses_a_shower_from_water_and_gas_before_you_have_any(self):
+        out = suggest_group(group_of(shower_at(at(9, 7))), [], STATES, set())
+        assert out[0]["label"] == "shower"
+
+    def it_counts_a_label_you_gave_each_meter_separately(self):
+        single = {
+            "sensor.water": [{"label": "shower", "confidence": 0.8, "source": "yours"}],
+            "sensor.gas": [{"label": "shower", "confidence": 0.7, "source": "yours"}],
+        }
+        out = suggest_group(group_of(shower_at(at(9, 7))), [], STATES, set(), single)
+        assert out[0]["label"] == "shower"
+        assert out[0]["source"] == "yours"
+        assert out[0]["confidence"] == 0.75
+
+    def it_keeps_single_meter_suggestions_honest(self):
+        # A group shower annotation must not teach gas "18 gal".
+        out = suggest(
+            {"start": at(9, 7, 1), "end": at(9, 7, 15), "amount": 12},
+            "sensor.gas",
+            SHOWERS,
+            GAS,
+            UTC,
+            set(),
+        )
+        assert out[0]["label"] == "shower"
+        assert out[0]["confidence"] >= 0.5
+
+
+class DescribeStore:
+    def it_keeps_each_meters_amount(self, tmp_path):
+        store = AnnotationStore(str(tmp_path / "a.db"))
+        created = store.create(
+            {
+                "label": "shower",
+                "start_ms": at(9, 7),
+                "end_ms": at(9, 7, 15),
+                "entity_ids": ["sensor.water", "sensor.gas"],
+                "parts": {
+                    "sensor.water": {"amount": 18},
+                    "sensor.gas": {"amount": 12, "start_ms": at(9, 7, 1)},
+                },
+            }
+        )
+        assert created["amount"] == 18
+        assert created["parts"]["sensor.gas"] == {
+            "amount": 12,
+            "start": at(9, 7, 1),
+            "end": None,
+        }
+        assert store.missing_amounts() == []
+
+    def it_measures_meters_added_later(self, tmp_path):
+        store = AnnotationStore(str(tmp_path / "a.db"))
+        created = store.create(
+            {
+                "label": "shower",
+                "start_ms": at(9, 7),
+                "end_ms": at(9, 7, 15),
+                "entity_ids": ["sensor.water", "sensor.gas"],
+                "amount": 18,
+            }
+        )
+        assert [a["id"] for a in store.missing_amounts()] == [created["id"]]
+        store.set_amount(created["id"], 12, "sensor.gas")
+        assert store.missing_amounts() == []
+        assert store.get(created["id"])["amount"] == 18
+
+    def it_asks_once_about_a_group(self, tmp_path):
+        store = AnnotationStore(str(tmp_path / "a.db"))
+        groups, _ = group_changes(shower_at(at(9, 7)))
+        first = store.add_pending("sensor.water", groups, at(9, 8))
+        assert len(first) == 1
+        assert first[0]["entity_ids"] == ["sensor.water", "sensor.gas"]
+        # The gas part alone is not asked about again.
+        gas = shower_at(at(9, 7))["sensor.gas"]
+        assert store.add_pending("sensor.gas", gas, at(9, 8)) == []
+        assert (
+            store.get_pending(first[0]["id"])["parts"][1]["entity_id"] == "sensor.gas"
+        )
+
+
+class DescribeEditing:
+    def it_keeps_parts_when_only_the_label_changes(self, tmp_path):
+        store = AnnotationStore(str(tmp_path / "a.db"))
+        created = store.create(
+            {
+                "label": "shower",
+                "start_ms": at(9, 7),
+                "end_ms": at(9, 7, 15),
+                "entity_ids": ["sensor.water", "sensor.gas"],
+                "parts": {"sensor.water": {"amount": 18}, "sensor.gas": {"amount": 12}},
+            }
+        )
+        updated = store.update(
+            created["id"],
+            {
+                "label": "Shower",
+                "start_ms": at(9, 7),
+                "end_ms": at(9, 7, 15),
+                "entity_ids": ["sensor.water", "sensor.gas"],
+                "amount": 18,
+            },
+        )
+        assert updated["parts"]["sensor.gas"]["amount"] == 12
+
+    def it_drops_measurements_when_the_span_moves(self, tmp_path):
+        store = AnnotationStore(str(tmp_path / "a.db"))
+        created = store.create(
+            {
+                "label": "shower",
+                "start_ms": at(9, 7),
+                "end_ms": at(9, 7, 15),
+                "entity_ids": ["sensor.water", "sensor.gas"],
+                "parts": {"sensor.water": {"amount": 18}, "sensor.gas": {"amount": 12}},
+            }
+        )
+        updated = store.update(created["id"], {"end_ms": at(9, 7, 30)})
+        assert updated["parts"] == {}
+        assert updated["amount"] is None

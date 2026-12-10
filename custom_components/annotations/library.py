@@ -16,6 +16,7 @@ from typing import Any
 
 from .priors import family, starter_guesses, starters_for
 from .suggest import rank_labels
+from .together import for_entity, known_groups, starter_groups_for
 
 _PARTS = (
     (0, 5, "nights"),
@@ -150,7 +151,7 @@ def build_library(
     for annotation in annotations:
         for entity_id in annotation["entity_ids"]:
             key = (entity_id, annotation["label"].lower())
-            groups[key].append(annotation)
+            groups[key].append(for_entity(annotation, entity_id))
             # The most recent spelling wins.
             if key not in names or annotation["start"] >= max(
                 a["start"] for a in groups[key]
@@ -171,7 +172,12 @@ def build_library(
     families = {
         fam[0] for attrs in states.values() if (fam := family(attrs)) is not None
     }
-    return {"known": known, "starters": starters_for(families)}
+    return {
+        "known": known,
+        "starters": starters_for(families),
+        "together": known_groups(annotations, states, forgotten),
+        "starters_together": starter_groups_for(families),
+    }
 
 
 # Your own known change is only suggested when it is at least this alike.
@@ -190,7 +196,7 @@ def suggest(
     """What `change` ({start, end, amount}) most looks like on `entity_id`:
     [{label, confidence, source: "yours" | "typical", why, examples}]."""
     usable = [
-        e
+        for_entity(e, entity_id)
         for e in examples
         if entity_id in e.get("entity_ids", [entity_id])
         and forget_key(entity_id, e["label"]) not in forgotten

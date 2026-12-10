@@ -210,7 +210,7 @@ describe("annotation-editor", () => {
       "annotation-editor"
     ) as AnnotationEditor;
     editor.hass = hass;
-    editor.draft = { ...SHOWER, amount: null };
+    editor.draft = { ...SHOWER, amount: null, parts: undefined };
     document.body.appendChild(editor);
     await editor.updateComplete;
     const tags =

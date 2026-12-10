@@ -161,6 +161,8 @@ def describe(
         draw = (amount or 0) / hours
         minutes = round(hours * 60)
         what = f"something drew {_power(draw, unit)} for {minutes} min on {name}"
+    elif item["kind"] == "together":
+        what = f"{name} changed together"
     else:
         what = f"a spike on {name}"
     span = clock(item["start"])

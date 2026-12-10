@@ -31,6 +31,11 @@ export interface Annotation {
   entity_ids: string[];
   color: string | null;
   amount?: number | null;
+  /** Each entity's own measured amount (and span, if it differed). */
+  parts?: Record<
+    string,
+    { amount: number | null; start: number | null; end: number | null }
+  >;
   created?: number;
   updated?: number;
 }
@@ -45,6 +50,11 @@ export interface AnnotationDraft {
   tags: string[];
   entity_ids: string[];
   amount?: number | null;
+  /** For meters that changed together: each one's own amount and span. */
+  parts?: Record<
+    string,
+    { amount: number | null; start_ms: number; end_ms: number }
+  >;
 }
 
 export interface Suggestion {
@@ -54,6 +64,10 @@ export interface Suggestion {
   /** "yours": from your known changes; "typical": the starter library. */
   source?: "yours" | "typical";
   why?: string;
+  /** For changes together: the entities this label usually covers. */
+  entity_ids?: string[];
+  /** Entities that changed but are not part of this label. */
+  extra?: number;
 }
 
 export interface Quartiles {
@@ -82,9 +96,57 @@ export interface StarterChange {
   typical: string;
 }
 
+/** A label learned across several entities, e.g. shower = water + gas. */
+export interface KnownGroup {
+  label: string;
+  entity_ids: string[];
+  count: number;
+  parts: {
+    entity_id: string;
+    amount: number;
+    low: number;
+    high: number;
+    minutes: number;
+    lag: number;
+  }[];
+  typical: string;
+  last: number;
+  examples: string[];
+  forgotten: boolean;
+}
+
+export interface StarterGroup {
+  label: string;
+  families: string[];
+  typical: string;
+}
+
 export interface Library {
   known: KnownChange[];
   starters: StarterChange[];
+  together?: KnownGroup[];
+  starters_together?: StarterGroup[];
+}
+
+/** One entity's share of a change together. */
+export interface GroupPart {
+  entity_id: string;
+  start_ms: number;
+  end_ms: number;
+  amount: number | null;
+  kind?: string;
+  pieces?: number;
+  lag_ms?: number;
+}
+
+/** Several entities that changed together and have no annotation yet. */
+export interface ChangeGroup {
+  start_ms: number;
+  end_ms: number;
+  kind: "together";
+  amount: number | null;
+  parts: GroupPart[];
+  suggestions: Suggestion[];
 }
 
 /** A change in view that has no annotation yet. */
@@ -97,6 +159,13 @@ export interface UnlabeledChange {
   step?: number;
   base?: number;
   suggestions: Suggestion[];
+  /** Set when this is one entity's part of a change together. */
+  group?: {
+    index: number;
+    parts: GroupPart[];
+    start_ms: number;
+    end_ms: number;
+  };
 }
 
 /** A detected change waiting for "what was that?". */
@@ -105,8 +174,11 @@ export interface PendingChange {
   entity_id: string;
   start: number;
   end: number;
-  kind: "usage" | "rise" | "drop" | "spike";
+  kind: "usage" | "rise" | "drop" | "spike" | "on_off" | "together";
   amount: number | null;
+  /** All the entities that changed; several for a change together. */
+  entity_ids?: string[];
+  parts?: GroupPart[];
   description: string;
   suggestions: Suggestion[];
   labels: string[];

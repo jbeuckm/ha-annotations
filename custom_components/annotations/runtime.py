@@ -54,6 +54,7 @@ from .detect import (
 from .library import suggest
 from .manager import async_create
 from .store import AnnotationStore
+from .together import describe_parts, group_changes, suggest_group
 from .usage import states_to_points
 
 _LOGGER = logging.getLogger(__name__)
@@ -152,7 +153,8 @@ class Prompter:
         if not self.enabled:
             return []
         start = now - timedelta(hours=SCAN_LOOKBACK_HOURS)
-        added: list[dict[str, Any]] = []
+        found: dict[str, list[dict[str, Any]]] = {}
+        watches: dict[str, dict[str, Any]] = {}
         for watch in await run(self.store.watched):
             if not watch["enabled"]:
                 continue
@@ -162,7 +164,7 @@ class Prompter:
                 continue
             points = await self._async_points(entity_id, start, now)
             step = await self._async_step(entity_id, points)
-            changes = detect_changes(
+            found[entity_id] = detect_changes(
                 points,
                 dict(state.attributes),
                 since_ms=start.timestamp() * 1000,
@@ -173,14 +175,32 @@ class Prompter:
                 min_share=LEVEL_MIN_SHARE,
                 step=step,
             )
+            watches[entity_id] = watch
+        # Meters that changed together are asked about once, as one change.
+        groups, singles = group_changes(found)
+        batches: list[tuple[str, list[dict[str, Any]]]] = [
+            (g["parts"][0]["entity_id"], [g]) for g in groups
+        ]
+        for entity_id, change in singles:
+            batches.append((entity_id, [change]))
+        batches.sort(key=lambda b: b[1][0]["start_ms"])
+        added: list[dict[str, Any]] = []
+        for entity_id, changes in batches:
             new = await run(self.store.add_pending, entity_id, changes, now_ms)
-            if not new:
-                continue
             added.extend(new)
-            last = watch["last_prompt"] or 0
-            if now_ms - last >= self.throttle_ms and not self.quiet(now):
-                await self._async_prompt(new[-1])
-                await run(self.store.mark_prompted, entity_id, now_ms)
+        # One prompt per entity per scan, newest first, within the throttle.
+        prompted: set[str] = set()
+        for item in sorted(added, key=lambda i: -i["end"]):
+            entity_ids = item["entity_ids"]
+            if prompted & set(entity_ids):
+                continue
+            last = max((watches.get(e, {}).get("last_prompt") or 0) for e in entity_ids)
+            if now_ms - last < self.throttle_ms or self.quiet(now):
+                continue
+            await self._async_prompt(item)
+            for e in entity_ids:
+                await run(self.store.mark_prompted, e, now_ms)
+            prompted |= set(entity_ids)
         if added:
             self._changed()
         return added
@@ -230,17 +250,24 @@ class Prompter:
         item = await self._async_open(pending_id)
         if not label or not label.strip():
             raise ServiceValidationError("A label is required")
-        annotation = await async_create(
-            self.hass,
-            {
-                "entity_ids": [item["entity_id"]],
-                "start_ms": item["start"],
-                "end_ms": item["end"],
-                "label": label,
-                "note": note or "",
-                "amount": item["amount"],
-            },
-        )
+        data: dict[str, Any] = {
+            "entity_ids": item["entity_ids"],
+            "start_ms": item["start"],
+            "end_ms": item["end"],
+            "label": label,
+            "note": note or "",
+            "amount": item["amount"],
+        }
+        if item.get("parts"):
+            data["parts"] = {
+                p["entity_id"]: {
+                    "amount": p.get("amount"),
+                    "start_ms": p["start_ms"],
+                    "end_ms": p["end_ms"],
+                }
+                for p in item["parts"]
+            }
+        annotation = await async_create(self.hass, data)
         await self.hass.async_add_executor_job(
             self.store.close_pending, pending_id, "answered"
         )
@@ -283,7 +310,10 @@ class Prompter:
 
     async def async_suggest(self, item: dict[str, Any]) -> list[dict[str, Any]]:
         """What this change most looks like: your own known changes on the
-        entity first, then the starter library for its kind of meter."""
+        entity first, then the starter library for its kind of meter. For
+        meters that changed together, what they look like as one change."""
+        if item.get("parts"):
+            return await self._async_suggest_group(item)
         examples = await self.hass.async_add_executor_job(
             partial(self.store.list, entity_ids=[item["entity_id"]], limit=500)
         )
@@ -304,12 +334,52 @@ class Prompter:
             forgotten,
         )
 
+    async def _async_suggest_group(self, item: dict[str, Any]) -> list[dict[str, Any]]:
+        run = self.hass.async_add_executor_job
+        entity_ids = item["entity_ids"]
+        annotations = await run(
+            partial(self.store.list, entity_ids=entity_ids, limit=1000)
+        )
+        forgotten = await run(self.store.forgotten)
+        states = self._states(entity_ids)
+        zone = dt_util.get_default_time_zone()
+        single = {}
+        for part in item["parts"]:
+            change = {
+                "start": part["start_ms"],
+                "end": part["end_ms"],
+                "amount": part.get("amount"),
+            }
+            single[part["entity_id"]] = suggest(
+                change,
+                part["entity_id"],
+                [a for a in annotations if part["entity_id"] in a["entity_ids"]],
+                states.get(part["entity_id"], {}),
+                zone,
+                forgotten,
+            )
+        group = {
+            "start_ms": item["start"],
+            "end_ms": item["end"],
+            "parts": item["parts"],
+        }
+        return suggest_group(group, annotations, states, forgotten, single)
+
+    def _states(self, entity_ids: list[str]) -> dict[str, dict[str, Any]]:
+        out = {}
+        for entity_id in entity_ids:
+            state = self.hass.states.get(entity_id)
+            out[entity_id] = dict(state.attributes) if state else {}
+        return out
+
     async def async_quick_labels(self, item: dict[str, Any]) -> list[str]:
         """Best guesses first, then the entity's recent labels."""
         ranked = [s["label"] for s in await self.async_suggest(item)]
-        recent = await self.hass.async_add_executor_job(
-            self.store.labels_for, item["entity_id"], NOTIFY_LABEL_COUNT
-        )
+        recent = []
+        for entity_id in item.get("entity_ids") or [item["entity_id"]]:
+            recent += await self.hass.async_add_executor_job(
+                self.store.labels_for, entity_id, NOTIFY_LABEL_COUNT
+            )
         out: list[str] = []
         for label in ranked + recent:
             if label.lower() not in {x.lower() for x in out}:
@@ -317,6 +387,9 @@ class Prompter:
         return out[:NOTIFY_LABEL_COUNT]
 
     def describe(self, item: dict[str, Any]) -> str:
+        if item.get("parts"):
+            what = describe_parts(item["parts"], self._states(item["entity_ids"]))
+            return describe(item, what, "", dt_util.get_default_time_zone())
         name, unit = self.name_and_unit(item["entity_id"])
         return describe(item, name, unit, dt_util.get_default_time_zone())
 

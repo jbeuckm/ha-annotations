@@ -23,6 +23,7 @@ FIELDS = (
     "color",
     "source_id",
     "amount",
+    "parts",
 )
 
 
@@ -66,6 +67,38 @@ def clean_entity_ids(entity_ids: Any) -> list[str]:
     return out
 
 
+def clean_parts(value: Any, entity_ids: list[str]) -> dict[str, dict]:
+    """Per-entity parts of an annotation: how much each entity changed and
+    over which span, {entity_id: {amount, start_ms, end_ms}}. Parts for
+    entities not on the annotation are dropped."""
+    if not value:
+        return {}
+    if isinstance(value, list):
+        value = {p.get("entity_id"): p for p in value if isinstance(p, dict)}
+    if not isinstance(value, dict):
+        raise InvalidAnnotation("Parts are {entity_id: {amount, start_ms, end_ms}}")
+    out: dict[str, dict] = {}
+    for entity_id, part in value.items():
+        if entity_id not in entity_ids or not isinstance(part, dict):
+            continue
+
+        def num(key: str, cast=float, part=part, entity_id=entity_id):
+            raw = part.get(key)
+            if raw is None:
+                return None
+            try:
+                return cast(raw)
+            except (TypeError, ValueError) as err:
+                raise InvalidAnnotation(f"Part {entity_id}: bad {key}") from err
+
+        out[entity_id] = {
+            "amount": num("amount"),
+            "start_ms": num("start_ms", int),
+            "end_ms": num("end_ms", int),
+        }
+    return out
+
+
 def validate(data: dict[str, Any], current: dict[str, Any] | None = None) -> dict:
     """Clean `data` into stored fields. With `current`, it is a partial update
     and missing fields keep their current values."""
@@ -98,7 +131,14 @@ def validate(data: dict[str, Any], current: dict[str, Any] | None = None) -> dic
         raise InvalidAnnotation("Source ids are at most 128 characters")
     amount = merged.get("amount")
     amount = None if amount is None else float(amount)
+    entity_ids = clean_entity_ids(merged.get("entity_ids"))
+    parts = clean_parts(merged.get("parts"), entity_ids)
+    if amount is not None and entity_ids and entity_ids[0] not in parts:
+        parts[entity_ids[0]] = {"amount": amount, "start_ms": None, "end_ms": None}
+    if amount is None and entity_ids and entity_ids[0] in parts:
+        amount = parts[entity_ids[0]]["amount"]
     return {
+        "parts": parts,
         "amount": amount,
         "source_id": None if source_id is None else str(source_id),
         "start_ms": start,
@@ -106,6 +146,6 @@ def validate(data: dict[str, Any], current: dict[str, Any] | None = None) -> dic
         "label": label,
         "note": note,
         "tags": clean_tags(merged.get("tags")),
-        "entity_ids": clean_entity_ids(merged.get("entity_ids")),
+        "entity_ids": entity_ids,
         "color": color,
     }

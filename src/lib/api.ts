@@ -1,6 +1,7 @@
 import type {
   Annotation,
   AnnotationDraft,
+  ChangeGroup,
   DatapointNote,
   HassLike,
   HistoryPoint,
@@ -53,6 +54,15 @@ function fields(draft: AnnotationDraft): Record<string, unknown> {
   };
   if (draft.amount !== undefined && draft.amount !== null) {
     out.amount = draft.amount;
+  }
+  if (draft.parts) {
+    // Only the parts for entities still on the annotation.
+    const parts = Object.fromEntries(
+      Object.entries(draft.parts).filter(([id]) =>
+        draft.entity_ids.includes(id)
+      )
+    );
+    if (Object.keys(parts).length) out.parts = parts;
   }
   return out;
 }
@@ -254,6 +264,38 @@ export async function fetchChanges(
     end_ms: Math.round(end),
   });
   return result.changes ?? [];
+}
+
+export async function fetchChangesTogether(
+  hass: HassLike,
+  entityIds: string[],
+  start: number,
+  end: number
+): Promise<ChangeGroup[]> {
+  if (entityIds.length < 2) return [];
+  const result = await send<{ groups: ChangeGroup[] }>(hass, {
+    type: `${DOMAIN}/changes_together`,
+    entity_ids: entityIds,
+    start_ms: Math.round(start),
+    end_ms: Math.round(end),
+  });
+  return result.groups ?? [];
+}
+
+/** What a span across several entities looks like as one change. */
+export async function suggestTogether(
+  hass: HassLike,
+  entityIds: string[],
+  start: number,
+  end: number
+): Promise<Suggestion[]> {
+  const result = await send<{ suggestions: Suggestion[] }>(hass, {
+    type: `${DOMAIN}/suggest_together`,
+    entity_ids: entityIds,
+    start_ms: Math.round(start),
+    end_ms: Math.round(end),
+  });
+  return result.suggestions ?? [];
 }
 
 export async function renameLabel(

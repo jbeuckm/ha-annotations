@@ -7,7 +7,7 @@ import {
   renameLabel,
 } from "../lib/api";
 import { entityName } from "../lib/format";
-import type { HassLike, KnownChange, Library } from "../lib/types";
+import type { HassLike, KnownChange, KnownGroup, Library } from "../lib/types";
 import { buttonStyles } from "./shared-styles";
 
 const FAMILY_NAMES = { gas: "Gas", water: "Water", electricity: "Electricity" };
@@ -164,6 +164,84 @@ export class AnnotationsLibrary extends LitElement {
     await this.reload();
   }
 
+  private async _showGroup(g: KnownGroup) {
+    if (!this.hass) return;
+    const [latest] = await listAnnotations(this.hass, {
+      entity_ids: g.entity_ids,
+      label: g.label,
+      limit: 1,
+    });
+    if (!latest) return;
+    this.dispatchEvent(
+      new CustomEvent("show-annotation", {
+        detail: { annotation: latest },
+        bubbles: true,
+        composed: true,
+      })
+    );
+  }
+
+  async forgetGroup(g: KnownGroup, forgotten: boolean): Promise<void> {
+    if (!this.hass) return;
+    // A group is forgotten under its entities joined, as the server keys it.
+    await forgetLabel(
+      this.hass,
+      [...g.entity_ids].sort().join("+"),
+      g.label,
+      forgotten
+    );
+    this._message = forgotten
+      ? `“${g.label}” won't be suggested for these meters together.`
+      : `“${g.label}” will be suggested again.`;
+    await this.reload();
+  }
+
+  private _renderTogether(groups: KnownGroup[]) {
+    const hass = this.hass!;
+    return html`<section class="together">
+      <h3>Changes together</h3>
+      <div class="muted">
+        Labels you gave to several meters at once. A new change on the same
+        meters is compared with all of them together.
+      </div>
+      <table>
+        ${groups.map(
+          (g) =>
+            html`<tr class=${g.forgotten ? "forgotten" : ""}>
+              <td class="count">×${g.count}</td>
+              <td>
+                <span class="label">${g.label}</span>
+                <span class="muted">
+                  ·
+                  ${g.entity_ids
+                    .map((e) => entityName(hass, e))
+                    .join(" + ")}</span
+                >
+                <div class="muted">
+                  ${g.typical} · last
+                  ${new Date(g.last).toLocaleDateString(hass.locale?.language)}
+                  ${g.forgotten ? " · not suggested" : ""}
+                </div>
+              </td>
+              <td>
+                <div class="actions">
+                  <button class="quiet" @click=${() => this._showGroup(g)}>
+                    Show
+                  </button>
+                  <button
+                    class="quiet forget"
+                    @click=${() => this.forgetGroup(g, !g.forgotten)}
+                  >
+                    ${g.forgotten ? "Suggest again" : "Don't suggest"}
+                  </button>
+                </div>
+              </td>
+            </tr>`
+        )}
+      </table>
+    </section>`;
+  }
+
   private async _show(k: KnownChange) {
     if (!this.hass) return;
     const [latest] = await listAnnotations(this.hass, {
@@ -268,6 +346,9 @@ export class AnnotationsLibrary extends LitElement {
       ${this._error
         ? html`<div class="message error" role="alert">${this._error}</div>`
         : nothing}
+      ${library.together?.length
+        ? this._renderTogether(library.together)
+        : nothing}
       ${byEntity.size
         ? [...byEntity].map(
             ([entityId, known]) =>
@@ -302,6 +383,17 @@ export class AnnotationsLibrary extends LitElement {
                       )}
                   </ul>`
             )}
+            ${library.starters_together?.length
+              ? html`<h3>Together</h3>
+                  <ul>
+                    ${library.starters_together.map(
+                      (s) =>
+                        html`<li>
+                          ${s.label} <span class="muted">${s.typical}</span>
+                        </li>`
+                    )}
+                  </ul>`
+              : nothing}
           </section>`
         : nothing}
     `;
