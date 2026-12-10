@@ -26,6 +26,13 @@ const run = (
   suggestions: [],
 });
 
+const kettle = {
+  label: "kettle",
+  confidence: 0.6,
+  source: "typical" as const,
+  examples: [],
+};
+
 afterEach(() => document.body.replaceChildren());
 
 describe("annotation-chart", () => {
@@ -70,5 +77,36 @@ describe("annotation-chart", () => {
       end: 83 * M,
       amount: 90,
     });
+  });
+
+  it("writes each annotation's label on the chart, without overlapping labels", async () => {
+    const chart = document.createElement("annotation-chart") as AnnotationChart;
+    chart.entityId = "sensor.power";
+    chart.range = { from: 0, to: 120 * M };
+    chart.points = POINTS;
+    chart.annotations = [
+      {
+        id: "d",
+        start: 60 * M,
+        end: 110 * M,
+        label: "dryer",
+        note: "",
+        tags: [],
+        entity_ids: ["sensor.power"],
+        color: null,
+      },
+    ];
+    chart.changes = [
+      { ...run(80, 83, 5300, 1800), suggestions: [kettle] },
+      { ...run(81, 84, 5300, 1800), suggestions: [kettle] },
+    ];
+    document.body.appendChild(chart);
+    await chart.updateComplete;
+    const band = chart.shadowRoot!.querySelector("text.band-label");
+    expect(band?.textContent).toBe("dryer");
+    const texts = [
+      ...chart.shadowRoot!.querySelectorAll<SVGTextElement>("text"),
+    ].map((t) => `${t.getAttribute("x")}|${t.getAttribute("y")}`);
+    expect(new Set(texts).size).toBe(texts.length);
   });
 });

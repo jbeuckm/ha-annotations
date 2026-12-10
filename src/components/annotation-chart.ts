@@ -123,10 +123,20 @@ export class AnnotationChart extends LitElement {
       fill: transparent;
       cursor: pointer;
     }
-    .change-label {
+    .change-label,
+    .band-label {
       fill: var(--secondary-text-color, #666);
       font-size: 11px;
       pointer-events: none;
+      /* A halo keeps labels readable over the line and the bands. */
+      paint-order: stroke;
+      stroke: var(--card-background-color, #fff);
+      stroke-width: 3px;
+      stroke-linejoin: round;
+    }
+    .band-label {
+      fill: var(--primary-text-color, #222);
+      font-weight: 500;
     }
     .selection {
       fill: var(--primary-color, #03a9f4);
@@ -226,9 +236,46 @@ export class AnnotationChart extends LitElement {
     return { x: x0, w: Math.max(3, x1 - x0) };
   }
 
-  /** Each change with its label and the line the label goes on. */
-  private _changeLabels() {
-    const labels = this.changes.map((c) => {
+  /** Where a label of `text` at a span goes: from its start, or ending at
+   * its end when it would run off the right edge. */
+  private _labelSpan(start: number, end: number | null, text: string) {
+    const { x, w } = this._band(start, end);
+    const width = text.length * CHAR;
+    const right = x + Math.max(6, w);
+    const atEnd = x + 3 + width > this._width && x > this._width / 2;
+    return {
+      atEnd,
+      span: (atEnd
+        ? [right - 3 - width, right - 3]
+        : [x + 3, x + 3 + width]) as [number, number],
+      x: atEnd ? right - 3 : x + 3,
+    };
+  }
+
+  /** Labels for annotations (first, so they get the top lines) and for
+   * unlabeled changes, each with its line; -1 is left out for lack of room. */
+  private _labels() {
+    const bands = this.annotations.map((a) => ({
+      a,
+      ...this._labelSpan(a.start, a.end, a.label),
+    }));
+    const changes = this._changeTexts().map((l) => ({
+      ...l,
+      ...this._labelSpan(l.c.start_ms, l.c.end_ms, l.text),
+    }));
+    const lines = labelLines([
+      ...bands.map((b) => b.span),
+      ...changes.map((c) => c.span),
+    ]);
+    return {
+      bands: bands.map((b, i) => ({ ...b, line: lines[i] })),
+      changes: changes.map((c, i) => ({ ...c, line: lines[bands.length + i] })),
+    };
+  }
+
+  /** Each change with its label text. */
+  private _changeTexts() {
+    return this.changes.map((c) => {
       const best = c.suggestions[0];
       let text = best
         ? `${best.source === "typical" ? "maybe " : ""}${best.label}?`
@@ -244,20 +291,6 @@ export class AnnotationChart extends LitElement {
       if (group) text = `${text} (with ${others.join(", ")})`;
       return { c, text };
     });
-    // A label that would run off the right edge ends at its change instead.
-    const ends = labels.map(({ c, text }) => {
-      const { x } = this._band(c.start_ms, c.end_ms);
-      return x + 3 + text.length * CHAR > this._width && x > this._width / 2;
-    });
-    const spans = labels.map(({ c, text }, i): [number, number] => {
-      const { x, w } = this._band(c.start_ms, c.end_ms);
-      const width = text.length * CHAR;
-      return ends[i]
-        ? [x + Math.max(6, w) - 3 - width, x + Math.max(6, w) - 3]
-        : [x + 3, x + 3 + width];
-    });
-    const lines = labelLines(spans);
-    return labels.map((l, i) => ({ ...l, line: lines[i], end: ends[i] }));
   }
 
   render() {
@@ -265,6 +298,7 @@ export class AnnotationChart extends LitElement {
     const path = linePath(this.points, this.range, width, HEIGHT);
     const scale = valueScale(this.points, this.range, HEIGHT);
     const drag = this._drag;
+    const labels = this._labels();
     return html`<svg
       viewBox="0 0 ${width} ${HEIGHT}"
       preserveAspectRatio="none"
@@ -281,7 +315,7 @@ export class AnnotationChart extends LitElement {
           fill=${colorFor(a)} fill-opacity="0.22" stroke=${colorFor(a)} stroke-opacity="0.6"
           @click=${(ev: Event) => this._edit(a, ev)}><title>${a.label}</title></rect>`;
       })}
-      ${this._changeLabels().map(({ c, text, line, end }) => {
+      ${labels.changes.map(({ c, text, line, atEnd, x: textX }) => {
         const { x, w } = this._band(c.start_ms, c.end_ms);
         const best = c.suggestions[0];
         const group = c.group;
@@ -311,10 +345,20 @@ export class AnnotationChart extends LitElement {
           <rect class="hit" x=${x} y=${slab ? top : 0} width=${Math.max(6, w)} height=${slab ? height : 16}>
             <title>What was this? ${best ? `Looks like ${best.label}` : ""}</title>
           </rect>
-          <text class="change-label" x=${end ? x + Math.max(6, w) - 3 : x + 3}
-            text-anchor=${end ? "end" : "start"} y=${Math.max(11, top - 3) + LINE * line}>${text}</text>
+          ${
+            line < 0
+              ? nothing
+              : svg`<text class="change-label" x=${textX}
+            text-anchor=${atEnd ? "end" : "start"} y=${11 + LINE * line}>${text}</text>`
+          }
         </g>`;
       })}
+      ${labels.bands.map(({ a, line, atEnd, x }) =>
+        line < 0
+          ? nothing
+          : svg`<text class="band-label" x=${x} text-anchor=${atEnd ? "end" : "start"}
+              y=${11 + LINE * line}>${a.label}</text>`
+      )}
       ${this.highlight
         ? (() => {
             const { x, w } = this._band(

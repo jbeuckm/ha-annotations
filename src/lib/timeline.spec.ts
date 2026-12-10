@@ -152,7 +152,7 @@ describe("labelLines", () => {
     ).toEqual([0, 1, 0]);
   });
 
-  it("reuses the first free line and shares the last one", () => {
+  it("reuses the first free line and leaves out a label with no room", () => {
     expect(
       labelLines(
         [
@@ -163,6 +163,17 @@ describe("labelLines", () => {
         ],
         2
       )
-    ).toEqual([0, 1, 1, 0]);
+    ).toEqual([0, 1, -1, 0]);
+  });
+
+  it("fits a later label into a gap left of an earlier one", () => {
+    // Labels are laid out in priority order, not left to right.
+    expect(
+      labelLines([
+        [300, 400],
+        [0, 100],
+        [50, 350],
+      ])
+    ).toEqual([0, 0, 1]);
   });
 });
