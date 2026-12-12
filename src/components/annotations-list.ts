@@ -1,7 +1,12 @@
 import { LitElement, css, html, nothing } from "lit";
 import { listAnnotations } from "../lib/api";
 import { clockSpan, dateText, timeOpts } from "../lib/axis";
-import { entityName, entityUnit, formatAmount } from "../lib/format";
+import {
+  entityName,
+  entityUnit,
+  formatAmount,
+  formatDraw,
+} from "../lib/format";
 import { colorFor } from "../lib/timeline";
 import type { Annotation, HassLike } from "../lib/types";
 import { buttonStyles } from "./shared-styles";
@@ -147,9 +152,11 @@ export class AnnotationsList extends LitElement {
                     <span class="meta">
                       <span class="label">${a.label}</span>
                       <span class="muted">
-                        · ${when(hass, a)} ${amountOf(hass, a)}
+                        · ${when(hass, a)}
                         ${a.entity_ids.length
-                          ? `· ${a.entity_ids.map((id) => entityName(hass, id)).join(", ")}`
+                          ? a.entity_ids
+                              .map((id) => `· ${meterText(hass, a, id)}`)
+                              .join(" ")
                           : "· General"}
                         ${a.tags.length ? `· #${a.tags.join(" #")}` : ""}
                       </span>
@@ -167,17 +174,29 @@ function when(hass: HassLike, a: Annotation): string {
   return `${dateText(a.start, opts)}, ${clockSpan(a.start, a.end, opts)}`;
 }
 
-/** "· 18 ft³" on its first entity, or "· ≈18 ft³" measured for one saved
- * without an amount (not stored). Power sensors' energy is left out. */
-function amountOf(hass: HassLike, a: Annotation): string {
-  const first = a.entity_ids[0];
-  if (!first) return "";
-  const unit = entityUnit(hass, first);
-  if (/^k?W$/.test(unit)) return "";
-  const saved = a.parts?.[first]?.amount ?? a.amount;
-  if (saved != null) return `· ${formatAmount(saved, unit)}`;
-  const measured = a.estimated?.[first];
-  return measured != null ? `· ≈${formatAmount(measured, unit)}` : "";
+/** "Gas meter 18 ft³": an entity with its own amount, "≈18 ft³" when
+ * measured for one saved without an amount (not stored), "no change" for a
+ * ticked meter that didn't change, and a power sensor's draw. Exported for
+ * tests. */
+export function meterText(hass: HassLike, a: Annotation, id: string): string {
+  const name = entityName(hass, id);
+  const unit = entityUnit(hass, id);
+  const part = a.parts?.[id];
+  const first = a.entity_ids[0] === id;
+  if (a.entity_ids.length > 1 && part?.amount === 0 && part.start === null)
+    return `${name} no change`;
+  const saved = part?.amount ?? (first ? a.amount : null) ?? null;
+  const amount = saved ?? a.estimated?.[id] ?? null;
+  if (amount == null) return name;
+  const prefix = saved == null ? "≈" : "";
+  if (/^k?W$/.test(unit)) {
+    // Energy is not what a power sensor shows: its draw, when known.
+    const start = part?.start ?? a.start;
+    const end = part?.end ?? a.end;
+    if (end === null || end <= start) return name;
+    return `${name} ${prefix}${formatDraw(amount / ((end - start) / 3_600_000), unit)}`;
+  }
+  return `${name} ${prefix}${formatAmount(amount, unit)}`;
 }
 
 if (!customElements.get("annotations-list")) {

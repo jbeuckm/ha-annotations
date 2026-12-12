@@ -120,7 +120,7 @@ charts, and Annotations doesn't patch them.
     with it, and on several meters each ticked meter's chart highlights
     its own change.
   - The panel also has a filterable **List** tab (each item with its date
-    and amount; opening one jumps the timeline there), the **Library** and
+    and each meter's amount, "Water meter 20 gal · Gas meter 18 ft³"; opening one jumps the timeline there), the **Library** and
     **Settings**.
   - To use only Home Assistant's own screens, turn off **Show Annotations
     in the sidebar** in the options.
@@ -537,6 +537,8 @@ Tap a change together, pick a guess and save:
 - A drag on one meter says when another meter on screen changed with it
   ("Gas meter changed too (18 ft³, 11:01–11:13 AM) · Add"), so the gas of a
   shower dragged on the water isn't missed.
+- The List shows every meter's amount ("Water meter 20 gal · Gas meter
+  18 ft³"), not only the first's.
 - The selection on the charts follows the editor: after Snap it moves to
   the snapped span, each ticked meter's chart highlights its own part, and
   unticking a meter takes its highlight away.

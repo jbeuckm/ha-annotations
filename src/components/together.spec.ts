@@ -1,10 +1,17 @@
 import { afterEach, describe, expect, it } from "vitest";
 import "./annotation-editor";
 import "./annotations-library";
+import "./annotations-list";
+import type { AnnotationsList } from "./annotations-list";
 import type { AnnotationEditor } from "./annotation-editor";
 import type { AnnotationsLibrary } from "./annotations-library";
 import { withGroups } from "./annotations-timeline";
-import type { ChangeGroup, Library, UnlabeledChange } from "../lib/types";
+import type {
+  Annotation,
+  ChangeGroup,
+  Library,
+  UnlabeledChange,
+} from "../lib/types";
 import { fakeHass, until } from "./test-hass";
 
 const MIN = 60_000;
@@ -439,6 +446,57 @@ describe("changes together", () => {
       "sensor.water": { amount: 20, start_ms: W0, end_ms: W0 + 11 * MIN },
       "sensor.gas": { amount: 18, start_ms: G0, end_ms: G0 + 11 * MIN },
     });
+  });
+
+  it("lists every meter's own amount", async () => {
+    const shower: Annotation = {
+      id: "s1",
+      start: T,
+      end: T + 12 * MIN,
+      label: "shower",
+      note: "",
+      tags: [],
+      entity_ids: ["sensor.water", "sensor.gas", "sensor.garage"],
+      color: null,
+      amount: 20,
+      parts: {
+        "sensor.water": { amount: 20, start: T, end: T + 11 * MIN },
+        "sensor.gas": { amount: 18, start: T + MIN, end: T + 12 * MIN },
+        "sensor.garage": { amount: 0, start: null, end: null },
+      },
+    };
+    const bath: Annotation = {
+      ...shower,
+      id: "s2",
+      label: "bath",
+      entity_ids: ["sensor.water", "sensor.gas"],
+      amount: null,
+      parts: {},
+      estimated: { "sensor.water": 40, "sensor.gas": 30 },
+    };
+    const { hass } = fakeHass({
+      "annotations/list": () => ({ annotations: [shower, bath] }),
+    });
+    hass.states["sensor.garage"] = {
+      entity_id: "sensor.garage",
+      state: "1",
+      attributes: {
+        friendly_name: "Garage gas",
+        state_class: "total_increasing",
+        unit_of_measurement: "ft³",
+      },
+    };
+    const el = document.createElement("annotations-list") as AnnotationsList;
+    el.hass = hass;
+    document.body.appendChild(el);
+    await until(() => el.shadowRoot!.querySelectorAll("li").length === 2);
+    const [first, second] = [...el.shadowRoot!.querySelectorAll("li")].map(
+      (li) => li.textContent!.replace(/\s+/g, " ")
+    );
+    expect(first).toContain(
+      "· Water 20 gal · Gas 18 ft³ · Garage gas no change"
+    );
+    expect(second).toContain("· Water ≈40 gal · Gas ≈30 ft³");
   });
 
   it("shows labels learned across meters in the library", async () => {
