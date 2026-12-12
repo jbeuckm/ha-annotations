@@ -1,28 +1,76 @@
-import { LitElement, css, html, nothing, svg } from "lit";
+import { LitElement, css, html, nothing, svg, type PropertyValues } from "lit";
 import {
   colorFor,
-  labelLines,
   linePath,
+  msOf,
   selection,
-  valueScale,
   xOf,
   type Range,
 } from "../lib/timeline";
-import { formatSpan } from "../lib/format";
+import {
+  GUTTER,
+  clockSpan,
+  clockTime,
+  dayTime,
+  duration,
+  formatReading,
+  timeTicks,
+  valueAxis,
+  type TimeAxis,
+  type TimeOpts,
+  type ValueAxis,
+} from "../lib/axis";
+import {
+  amountText,
+  calmChanges,
+  chartGuess,
+  labelVariants,
+  layoutLabels,
+  type CalmChanges,
+  type PlacedLabel,
+} from "../lib/labels";
+import { formatAmount, formatSpan, valueAt } from "../lib/format";
 import type { Annotation, HistoryPoint, UnlabeledChange } from "../lib/types";
 
-const HEIGHT = 72;
+/** Label strip (two rows) above the plot, the plot, the time axis below. */
+const STRIP = 28;
+const PLOT = 76;
+const AXIS = 18;
+const HEIGHT = STRIP + PLOT + AXIS;
 const LANE_HEIGHT = 36;
-/** Change labels: about this wide per character, this far apart per line. */
-const CHAR = 6.2;
-const LINE = 12;
+const ROW_BASE = 11;
+const ROW = 13;
 /** Narrow changes can still be tapped across at least this many px. */
 const HIT = 16;
+/** A press held this long on a touch screen shows the readout. */
+const HOLD_MS = 450;
+/** At most this many unlabeled changes are drawn, the biggest. */
+const CAP = 8;
 
-/** One entity's history with its annotations as bands. Drag across it (mouse
- * or touch) to mark a span, tap for a moment, tap a band to edit it, tap a
- * dashed unlabeled change to annotate it. Emits `annotate` {entityId, start,
- * end, amount?} and `edit-annotation` {annotation}. */
+interface Layout {
+  axis: TimeAxis;
+  values: ValueAxis | null;
+  calm: CalmChanges;
+  bands: Array<{ a: Annotation; label: PlacedLabel }>;
+  changes: Array<{
+    c: UnlabeledChange;
+    label: PlacedLabel | null;
+    full: string;
+    guess: string | null;
+  }>;
+}
+
+interface Cursor {
+  ms: number;
+  via: "hover" | "hold" | "key";
+}
+
+/** One entity's history with its annotations as bands, a time axis below,
+ * its values on the left, and a readout on hover, press-and-hold or the
+ * arrow keys. Drag across it (mouse or touch) to mark a span, tap for a
+ * moment, tap a band to edit it, tap a dashed unlabeled change to annotate
+ * it. Emits `annotate` {entityId, start, end, amount?} and
+ * `edit-annotation` {annotation}. */
 export class AnnotationChart extends LitElement {
   static properties = {
     entityId: { attribute: "entity-id" },
@@ -34,8 +82,13 @@ export class AnnotationChart extends LitElement {
     highlight: { attribute: false },
     changes: { attribute: false },
     names: { attribute: false },
+    unit: {},
+    cumulative: { type: Boolean },
+    time: { attribute: false },
     _drag: { state: true },
     _width: { state: true },
+    _cursor: { state: true },
+    _all: { state: true },
   };
 
   declare entityId: string;
@@ -47,14 +100,26 @@ export class AnnotationChart extends LitElement {
   /** The General lane: no history, a short strip of labelled bands. */
   declare lane: boolean;
   declare highlight: { start: number; end: number | null } | null;
-  /** Changes with no annotation yet, drawn dashed; tap one to annotate it. */
+  /** Changes with no annotation yet, drawn as quiet dashed marks; tap one
+   * to annotate it. */
   declare changes: UnlabeledChange[];
   /** Entity names, for saying what else changed together. */
   declare names?: Record<string, string>;
+  /** The entity's unit_of_measurement. */
+  declare unit: string;
+  /** A meter that only counts up: its axis shows the rise in the period. */
+  declare cumulative: boolean;
+  /** HA's language, time zone and 12/24 h. */
+  declare time: TimeOpts;
   declare _drag: { x0: number; x1: number } | null;
   declare _width: number;
+  declare _cursor: Cursor | null;
+  /** "Show N more": every unlabeled change, not only the biggest. */
+  declare _all: boolean;
 
   private _observer?: ResizeObserver;
+  private _layout?: Layout;
+  private _hold?: { timer: ReturnType<typeof setTimeout>; x: number };
 
   constructor() {
     super();
@@ -66,8 +131,13 @@ export class AnnotationChart extends LitElement {
     this.lane = false;
     this.highlight = null;
     this.changes = [];
+    this.unit = "";
+    this.cumulative = false;
+    this.time = {};
     this._drag = null;
     this._width = 600;
+    this._cursor = null;
+    this._all = false;
   }
 
   static styles = css`
@@ -83,11 +153,17 @@ export class AnnotationChart extends LitElement {
       /* Vertical swipes still scroll the page; horizontal ones select. */
       touch-action: pan-y;
       user-select: none;
+      -webkit-user-select: none;
+      -webkit-touch-callout: none;
+    }
+    svg:focus-visible {
+      outline: 2px solid var(--primary-color, #03a9f4);
+      outline-offset: 2px;
     }
     .line {
       fill: none;
       stroke: var(--primary-text-color, #333);
-      stroke-opacity: 0.75;
+      stroke-opacity: 0.85;
       stroke-width: 1.5;
     }
     .band {
@@ -107,24 +183,69 @@ export class AnnotationChart extends LitElement {
     :host([lane]) svg {
       height: ${LANE_HEIGHT}px;
     }
-    .band-label {
-      font-size: 11px;
-      fill: var(--primary-text-color, #333);
+    .general {
       pointer-events: none;
     }
-    .general {
+    .grid,
+    .day {
+      stroke: var(--secondary-text-color, #666);
+      stroke-opacity: 0.18;
+      stroke-width: 1;
+      shape-rendering: crispEdges;
+      pointer-events: none;
+    }
+    .day {
+      stroke-opacity: 0.35;
+      stroke-dasharray: 2 3;
+    }
+    .tick {
+      stroke: var(--secondary-text-color, #666);
+      stroke-opacity: 0.5;
+    }
+    .axis,
+    .value,
+    .unit {
+      font-size: 10px;
+      fill: var(--secondary-text-color, #666);
+      pointer-events: none;
+    }
+    .axis.day-label,
+    .unit {
+      font-weight: 600;
+    }
+    .now {
+      stroke: var(--primary-color, #03a9f4);
+      stroke-width: 1.5;
+      pointer-events: none;
+    }
+    .axis.now-label {
+      fill: var(--primary-color, #03a9f4);
+      font-weight: 600;
+    }
+    .future {
+      fill: var(--secondary-text-color, #666);
+      fill-opacity: 0.06;
       pointer-events: none;
     }
     .change {
       cursor: pointer;
+      fill: var(--secondary-text-color, #777);
+      fill-opacity: 0.04;
+      stroke: var(--secondary-text-color, #777);
+      stroke-opacity: 0.55;
+      stroke-dasharray: 3 3;
+    }
+    .change.yours {
       fill: var(--warning-color, #ff9800);
       fill-opacity: 0.08;
       stroke: var(--warning-color, #ff9800);
+      stroke-opacity: 1;
       stroke-dasharray: 4 3;
     }
     .change.group {
       stroke-width: 2;
-      fill-opacity: 0.14;
+      stroke-opacity: 0.9;
+      fill-opacity: 0.12;
     }
     .change.g0 {
       stroke: #1e88e5;
@@ -157,12 +278,25 @@ export class AnnotationChart extends LitElement {
       fill: transparent;
       cursor: pointer;
     }
+    .marker {
+      fill: var(--secondary-text-color, #777);
+      pointer-events: none;
+    }
+    .background {
+      fill: var(--secondary-text-color, #777);
+      fill-opacity: 0.18;
+    }
+    .background-tick {
+      stroke: var(--secondary-text-color, #777);
+      stroke-opacity: 0.6;
+      pointer-events: none;
+    }
     .change-label,
     .band-label {
       fill: var(--secondary-text-color, #666);
       font-size: 11px;
       pointer-events: none;
-      /* A halo keeps labels readable over the line and the bands. */
+      /* A halo keeps labels readable over bands and gridlines. */
       paint-order: stroke;
       stroke: var(--card-background-color, #fff);
       stroke-width: 3px;
@@ -176,6 +310,59 @@ export class AnnotationChart extends LitElement {
       fill: var(--primary-color, #03a9f4);
       fill-opacity: 0.25;
       stroke: var(--primary-color, #03a9f4);
+    }
+    .cursor {
+      stroke: var(--primary-text-color, #333);
+      stroke-opacity: 0.5;
+      stroke-dasharray: 2 2;
+      pointer-events: none;
+    }
+    .cursor-dot {
+      fill: var(--primary-color, #03a9f4);
+      stroke: var(--card-background-color, #fff);
+      stroke-width: 1.5;
+      pointer-events: none;
+    }
+    .readout {
+      position: absolute;
+      top: ${STRIP}px;
+      z-index: 1;
+      max-width: min(320px, 80%);
+      padding: 4px 8px;
+      border-radius: 6px;
+      font-size: 12px;
+      line-height: 1.35;
+      color: var(--primary-text-color, #222);
+      background: var(--card-background-color, #fff);
+      border: 1px solid var(--divider-color, #ddd);
+      box-shadow: 0 1px 4px rgba(0, 0, 0, 0.15);
+      pointer-events: none;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .readout .what {
+      font-weight: 500;
+    }
+    .readout .muted {
+      color: var(--secondary-text-color, #666);
+    }
+    .summary {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 4px 8px;
+      align-items: center;
+      margin-left: ${GUTTER}px;
+      font-size: 12px;
+      color: var(--secondary-text-color, #666);
+    }
+    .summary button {
+      font: inherit;
+      color: var(--primary-color, #03a9f4);
+      background: none;
+      border: none;
+      padding: 2px 0;
+      cursor: pointer;
     }
     .empty {
       fill: var(--secondary-text-color);
@@ -197,35 +384,172 @@ export class AnnotationChart extends LitElement {
   disconnectedCallback(): void {
     super.disconnectedCallback();
     this._observer?.disconnect();
+    this._cancelHold();
   }
 
+  /** The plot's width: the chart less the value labels on its left. */
+  private get _pw(): number {
+    return Math.max(40, this._width - GUTTER);
+  }
+
+  protected willUpdate(changed: PropertyValues): void {
+    // Everything but the cursor and a drag: worked out once, not on every
+    // mouse move.
+    const inputs = [
+      "range",
+      "points",
+      "annotations",
+      "changes",
+      "unit",
+      "cumulative",
+      "time",
+      "names",
+      "_width",
+      "_all",
+      "lane",
+    ];
+    if (!this._layout || inputs.some((k) => changed.has(k)))
+      this._layout = this._makeLayout();
+  }
+
+  private _makeLayout(): Layout {
+    const pw = this._pw;
+    const axis = timeTicks(this.range, pw, this.time, Date.now());
+    const values = valueAxis(this.points, this.range, STRIP + 4, PLOT - 8, {
+      cumulative: this.cumulative,
+      language: this.time.language,
+    });
+    const calm = calmChanges(this.changes, { cap: CAP, all: this._all });
+    const bandItems = this.annotations.map((a) => {
+      const variants = labelVariants(a.label, this._annotationAmount(a), null);
+      return { a, variants, ...this._band(a.start, a.end) };
+    });
+    const changeItems = calm.shown.map((c) => {
+      const guess = chartGuess(c.suggestions);
+      const amount = amountText(c, this.unit);
+      const time = clockTime(c.start_ms, this.time);
+      const others = c.group
+        ? c.group.parts
+            .filter((p) => p.entity_id !== this.entityId)
+            .map((p) => this.names?.[p.entity_id] ?? p.entity_id)
+        : [];
+      const extra = others.length ? `(with ${others.join(", ")})` : "";
+      const text = guess ? `${guess.label}?` : null;
+      return {
+        c,
+        guess: text,
+        variants: text ? labelVariants(text, amount, time, extra) : [],
+        ...this._band(c.start_ms, c.end_ms),
+      };
+    });
+    // Only your annotations and your own confident guesses are written on
+    // the chart; other changes are quiet marks, read on hover or tap.
+    const labelled = changeItems.filter((i) => i.variants.length);
+    const placed = layoutLabels(
+      [...bandItems, ...labelled].map((i) => ({
+        x0: i.x,
+        x1: i.x + i.w,
+        variants: i.variants,
+      })),
+      pw
+    );
+    const bands = bandItems.map((b, i) => ({ a: b.a, label: placed[i] }));
+    const changes = changeItems.map((item) => {
+      const k = labelled.indexOf(item);
+      return {
+        c: item.c,
+        guess: item.guess,
+        label: k < 0 ? null : placed[bandItems.length + k],
+        full: item.variants[0] ?? "",
+      };
+    });
+    return { axis, values, calm, bands, changes };
+  }
+
+  /** An annotation's amount on this entity, as text. */
+  private _annotationAmount(a: Annotation): string | null {
+    const own = a.parts?.[this.entityId];
+    const amount =
+      own?.amount ?? (a.entity_ids.length <= 1 ? (a.amount ?? null) : null);
+    if (amount == null) return null;
+    return amountText(
+      {
+        kind: "usage",
+        amount,
+        start_ms: own?.start ?? a.start,
+        end_ms: own?.end ?? a.end,
+      },
+      this.unit
+    );
+  }
+
+  /** x within the plot, from a pointer event. */
   private _x(ev: PointerEvent): number {
     const rect = (ev.currentTarget as Element).getBoundingClientRect();
     const scale = rect.width ? this._width / rect.width : 1;
-    return (ev.clientX - rect.left) * scale;
+    return (ev.clientX - rect.left) * scale - GUTTER;
+  }
+
+  private _msAt(x: number): number {
+    const pw = this._pw;
+    return msOf(Math.max(0, Math.min(pw, x)), this.range, pw);
+  }
+
+  private _cancelHold() {
+    if (this._hold) clearTimeout(this._hold.timer);
+    this._hold = undefined;
   }
 
   private _down(ev: PointerEvent) {
     if (ev.button !== 0) return;
+    if (this._cursor?.via === "hold") this._cursor = null;
     const band = (ev.target as Element).closest?.(
       "[data-annotation], [data-change]"
     );
+    const x = this._x(ev);
+    if (ev.pointerType === "touch") {
+      // Press and hold for the readout; move first to select instead.
+      this._cancelHold();
+      this._hold = {
+        x,
+        timer: setTimeout(() => {
+          this._hold = undefined;
+          this._drag = null;
+          this._cursor = { ms: this._msAt(x), via: "hold" };
+        }, HOLD_MS),
+      };
+    }
     if (band) return;
     (ev.currentTarget as Element).setPointerCapture?.(ev.pointerId);
-    const x = this._x(ev);
     this._drag = { x0: x, x1: x };
   }
 
   private _move(ev: PointerEvent) {
-    if (!this._drag) return;
-    this._drag = { ...this._drag, x1: this._x(ev) };
+    const x = this._x(ev);
+    if (this._hold && Math.abs(x - this._hold.x) > 8) this._cancelHold();
+    if (this._cursor?.via === "hold") {
+      this._cursor = { ms: this._msAt(x), via: "hold" };
+      return;
+    }
+    if (this._drag) {
+      this._drag = { ...this._drag, x1: x };
+      return;
+    }
+    if (ev.pointerType === "mouse" || ev.pointerType === "pen")
+      this._cursor = { ms: this._msAt(x), via: "hover" };
   }
 
   private _up(ev: PointerEvent) {
+    this._cancelHold();
+    if (this._cursor?.via === "hold") {
+      // The readout stays until the next touch.
+      this._drag = null;
+      return;
+    }
     if (!this._drag) return;
     const drag = { ...this._drag, x1: this._x(ev) };
     this._drag = null;
-    const { start, end } = selection(drag.x0, drag.x1, this.range, this._width);
+    const { start, end } = selection(drag.x0, drag.x1, this.range, this._pw);
     // A tap inside a dashed change (not only on its top strip) is about
     // that change, not a new moment.
     const tapped = end === null ? this._changeAt(drag.x1) : undefined;
@@ -233,6 +557,14 @@ export class AnnotationChart extends LitElement {
       this._annotateChange(tapped, ev);
       return;
     }
+    this._emitAnnotate(start, end);
+  }
+
+  private _leave() {
+    if (this._cursor?.via === "hover") this._cursor = null;
+  }
+
+  private _emitAnnotate(start: number, end: number | null) {
     this.dispatchEvent(
       new CustomEvent("annotate", {
         detail: { entityId: this.entityId, start, end },
@@ -240,6 +572,34 @@ export class AnnotationChart extends LitElement {
         composed: true,
       })
     );
+  }
+
+  /** Arrow keys move the readout across the chart (Shift: further); Home
+   * and End go to the ends; Enter notes a moment there; Escape hides it. */
+  private _key(ev: KeyboardEvent) {
+    if (ev.target !== ev.currentTarget) return;
+    const span = this.range.to - this.range.from;
+    const at = this._cursor?.ms ?? Math.min(Date.now(), this.range.to);
+    const step = ev.shiftKey ? span / 8 : span / 48;
+    let ms: number | null = null;
+    if (ev.key === "ArrowLeft") ms = at - step;
+    else if (ev.key === "ArrowRight") ms = at + step;
+    else if (ev.key === "Home") ms = this.range.from;
+    else if (ev.key === "End") ms = this.range.to;
+    else if (ev.key === "Escape") {
+      this._cursor = null;
+      return;
+    } else if (ev.key === "Enter" && this._cursor) {
+      ev.preventDefault();
+      this._emitAnnotate(Math.round(this._cursor.ms), null);
+      return;
+    }
+    if (ms === null) return;
+    ev.preventDefault();
+    this._cursor = {
+      ms: Math.max(this.range.from, Math.min(this.range.to, ms)),
+      via: "key",
+    };
   }
 
   /** The x range a change can be tapped in: at least HIT px wide. */
@@ -253,7 +613,7 @@ export class AnnotationChart extends LitElement {
   private _changeAt(px: number): UnlabeledChange | undefined {
     let best: UnlabeledChange | undefined;
     let bestW = Infinity;
-    for (const c of this.changes) {
+    for (const c of this._layout?.calm.shown ?? []) {
       const { x, w } = this._hitBox(c);
       if (px >= x && px <= x + w && w < bestW) {
         best = c;
@@ -292,189 +652,354 @@ export class AnnotationChart extends LitElement {
     );
   }
 
+  /** A span's x and width within the plot. */
   private _band(start: number, end: number | null) {
-    const x0 = xOf(start, this.range, this._width);
-    const x1 = end === null ? x0 : xOf(end, this.range, this._width);
+    const pw = this._pw;
+    const x0 = xOf(start, this.range, pw);
+    const x1 = end === null ? x0 : xOf(end, this.range, pw);
     return { x: x0, w: Math.max(3, x1 - x0) };
   }
 
-  /** Where a label of `text` at a span goes: from its start, or ending at
-   * its end when it would run off the right edge. */
-  private _labelSpan(start: number, end: number | null, text: string) {
-    const band = this._band(start, end);
-    // A band reaching past either edge is labelled within the chart.
-    const x = Math.max(0, band.x);
-    const w = Math.min(this._width, band.x + band.w) - x;
-    const width = text.length * CHAR;
-    const right = x + Math.max(6, w);
-    const atEnd = x + 3 + width > this._width && x > this._width / 2;
+  /** "label · 10:06–10:18 · 12 min · 12 ft³", or for a change with no label
+   * "12 ft³ · 07:22–07:35 · 13 min". */
+  private _describe(
+    label: string | null,
+    start: number,
+    end: number | null,
+    amount: string | null
+  ): string {
+    const span = clockSpan(start, end, this.time);
+    const long = end !== null && end > start ? duration(end - start) : null;
+    const parts = label
+      ? [label, span, long, amount]
+      : [amount ?? "Change", span, long];
+    return parts.filter((p) => p).join(" · ");
+  }
+
+  /** What the readout says about a time: what is there, then the time and
+   * the reading. */
+  private _readout(ms: number): { what: string | null; when: string } {
+    const x = xOf(ms, this.range, this._pw);
+    const layout = this._layout!;
+    let what: string | null = null;
+    const change = this._changeAt(x);
+    const bands = this.annotations
+      .filter((a) => ms >= a.start && ms <= (a.end ?? a.start) + 1)
+      .sort(
+        (a, b) => (a.end ?? a.start) - a.start - ((b.end ?? b.start) - b.start)
+      );
+    if (change) {
+      const item = layout.changes.find((i) => i.c === change);
+      what = this._describe(
+        item?.guess ?? null,
+        change.start_ms,
+        change.end_ms,
+        amountText(change, this.unit)
+      );
+    } else if (bands[0]) {
+      const a = bands[0];
+      what = this._describe(a.label, a.start, a.end, this._annotationAmount(a));
+    } else if (
+      layout.calm.background &&
+      ms >= layout.calm.background.start &&
+      ms <= layout.calm.background.end
+    ) {
+      what = this._backgroundText();
+    }
+    const value = valueAt(this.points, ms);
+    let reading = "";
+    if (value !== undefined) {
+      reading = formatReading(value, this.unit, this.time.language);
+      if (this.cumulative && layout.values) {
+        const rise = Math.max(0, value - layout.values.base);
+        reading += ` (+${formatAmount(rise, this.unit)} since the start)`;
+      }
+    }
     return {
-      atEnd,
-      span: (atEnd
-        ? [right - 3 - width, right - 3]
-        : [x + 3, x + 3 + width]) as [number, number],
-      x: atEnd ? right - 3 : x + 3,
+      what,
+      when: [dayTime(ms, this.time), reading].filter((p) => p).join(" · "),
     };
   }
 
-  /** Labels for annotations (first, so they get the top lines) and for
-   * unlabeled changes, each with its line; -1 is left out for lack of room. */
-  private _labels() {
-    const bands = this.annotations.map((a) => ({
-      a,
-      ...this._labelSpan(a.start, a.end, a.label),
-    }));
-    const changes = this._changeTexts().map((l) => ({
-      ...l,
-      ...this._labelSpan(l.c.start_ms, l.c.end_ms, l.text),
-    }));
-    const lines = labelLines([
-      ...bands.map((b) => b.span),
-      ...changes.map((c) => c.span),
-    ]);
-    return {
-      bands: bands.map((b, i) => ({ ...b, line: lines[i] })),
-      changes: changes.map((c, i) => ({ ...c, line: lines[bands.length + i] })),
-    };
-  }
-
-  /** Each change with its label text. */
-  private _changeTexts() {
-    return this.changes.map((c) => {
-      const best = c.suggestions[0];
-      let text = best
-        ? `${best.source === "typical" ? "maybe " : ""}${best.label}?`
-        : "?";
-      // A change together is marked on each of its charts with the same
-      // colour, and says what else changed with it.
-      const group = c.group;
-      const others = group
-        ? group.parts
-            .filter((p) => p.entity_id !== this.entityId)
-            .map((p) => this.names?.[p.entity_id] ?? p.entity_id)
-        : [];
-      if (group) text = `${text} (with ${others.join(", ")})`;
-      return { c, text };
-    });
+  private _backgroundText(): string {
+    const bg = this._layout?.calm.background;
+    if (!bg) return "";
+    const each = amountText(
+      { kind: "usage", amount: bg.typical, start_ms: 0, end_ms: null },
+      this.unit
+    );
+    return `${bg.count} similar small changes${each ? `, about ${each} each` : ""}`;
   }
 
   /** General annotations behind everything: a faint full-height band for a
    * span, a thin line for a moment. They don't catch taps or drags. */
-  private _general(height: number) {
+  private _general(top: number, height: number) {
     return this.general.map((a) => {
       const color = colorFor(a);
       if (a.end === null) {
-        const x = xOf(a.start, this.range, this._width);
-        return svg`<line class="general" data-general=${a.id} x1=${x} x2=${x} y1="0" y2=${height}
+        const x = xOf(a.start, this.range, this._pw);
+        return svg`<line class="general" data-general=${a.id} x1=${x} x2=${x} y1=${top} y2=${top + height}
           stroke=${color} stroke-opacity="0.55" stroke-width="1" stroke-dasharray="3 2"><title>${a.label}</title></line>`;
       }
       const { x, w } = this._band(a.start, a.end);
-      return svg`<rect class="general" data-general=${a.id} x=${x} y="0" width=${w} height=${height}
+      return svg`<rect class="general" data-general=${a.id} x=${x} y=${top} width=${w} height=${height}
         fill=${color} fill-opacity="0.08"><title>${a.label}</title></rect>`;
     });
   }
 
-  render() {
-    const width = this._width;
-    const height = this.lane ? LANE_HEIGHT : HEIGHT;
-    if (this.lane) return this._renderLane(width, height);
-    const path = linePath(this.points, this.range, width, HEIGHT);
-    const scale = valueScale(this.points, this.range, HEIGHT);
-    const drag = this._drag;
-    const labels = this._labels();
-    return html`<svg
-      viewBox="0 0 ${width} ${HEIGHT}"
-      preserveAspectRatio="none"
-      role="group"
-      aria-label=${`${this.names?.[this.entityId] ?? this.entityId} history. Drag across it to annotate a span, or tap for a moment.`}
-      @pointerdown=${this._down}
-      @pointermove=${this._move}
-      @pointerup=${this._up}
-      @pointercancel=${() => (this._drag = null)}
-    >
-      ${this._general(height)}
-      ${this.annotations.map((a) => {
-        const { x, w } = this._band(a.start, a.end);
-        return svg`<rect class="band" data-annotation=${a.id} x=${x} y="0" width=${w} height=${HEIGHT}
-          fill=${colorFor(a)} fill-opacity="0.22" stroke=${colorFor(a)} stroke-opacity="0.6"
-          tabindex="0" role="button" aria-label=${`Edit ${a.label}, ${formatSpan(a.start, a.end)}`}
-          @click=${(ev: Event) => this._edit(a, ev)}
-          @keydown=${(ev: KeyboardEvent) => activate(ev, () => this._edit(a, ev))}
-          ><title>${a.label}</title></rect>`;
+  private _renderAxes(layout: Layout) {
+    const pw = this._pw;
+    const bottom = STRIP + PLOT;
+    const { axis, values } = layout;
+    const nowX = axis.now ? Math.min(pw - 0.75, axis.now.x) : 0;
+    return svg`
+      ${axis.days.map((ms) => {
+        const x = Math.round(xOf(ms, this.range, pw)) + 0.5;
+        return svg`<line class="day" x1=${x} x2=${x} y1=${STRIP} y2=${bottom}></line>`;
       })}
-      ${labels.changes.map(({ c, text, line, atEnd, x: textX }) => {
-        const { x, w } = this._band(c.start_ms, c.end_ms);
-        const hit = this._hitBox(c);
-        const best = c.suggestions[0];
-        const group = c.group;
-        // An appliance's on/off is drawn as its own slab: from the level it
-        // sat on to that plus its draw, so stacked ones show apart.
-        let top = 1;
-        let height = HEIGHT - 2;
-        if (
-          c.kind === "on_off" &&
-          scale &&
-          c.base !== undefined &&
-          c.step !== undefined
-        ) {
-          const y0 = scale(c.base);
-          const y1 = scale(c.base + c.step);
-          top = Math.min(y0, y1);
-          height = Math.max(4, Math.abs(y0 - y1));
-        }
-        // A long rise or drop would cover the chart and block drags and taps
-        // there, so only its top strip, with the label, is tappable.
-        const slab = c.kind === "on_off";
-        const tone = group ? `group g${group.index}` : "";
-        const spoken = `What was this? ${formatSpan(c.start_ms, c.end_ms > c.start_ms ? c.end_ms : null)}${
-          best ? `, ${text}` : ""
-        }`;
-        return svg`<g data-change=${c.start_ms} data-group=${group ? group.index : ""}
-          tabindex="0" role="button" aria-label=${spoken}
-          @click=${(ev: Event) => this._annotateChange(c, ev)}
-          @keydown=${(ev: KeyboardEvent) =>
-            activate(ev, () => this._annotateChange(c, ev))}>
-          <rect class="change ${slab ? "" : "outline"} ${tone}" x=${x} y=${top} width=${Math.max(6, w)} height=${height}></rect>
-          <rect class="hit" x=${hit.x} y=${slab ? top : 0} width=${hit.w} height=${slab ? height : 16}>
-            <title>What was this? ${best ? `Looks like ${best.label}` : ""}</title>
-          </rect>
+      ${(values?.ticks ?? []).map((t) => {
+        const y = Math.round(t.y) + 0.5;
+        return svg`<line class="grid" x1="0" x2=${pw} y1=${y} y2=${y}></line>`;
+      })}
+      <line class="grid" x1="0" x2=${pw} y1=${bottom - 0.5} y2=${bottom - 0.5}></line>
+      ${axis.ticks.map(
+        (t) => svg`
+          <line class="tick" x1=${t.x} x2=${t.x} y1=${bottom} y2=${bottom + (t.day ? 5 : 3)}></line>
           ${
-            line < 0
-              ? nothing
-              : svg`<text class="change-label" x=${textX}
-            text-anchor=${atEnd ? "end" : "start"} y=${11 + LINE * line}>${text}</text>`
-          }
-        </g>`;
-      })}
-      ${labels.bands.map(({ a, line, atEnd, x }) =>
-        line < 0
-          ? nothing
-          : svg`<text class="band-label" x=${x} text-anchor=${atEnd ? "end" : "start"}
-              y=${11 + LINE * line}>${a.label}</text>`
+            t.label
+              ? svg`<text class="axis ${t.day ? "day-label" : ""}" x=${t.x} y=${HEIGHT - 3}
+                  text-anchor=${t.anchor}>${t.label}</text>`
+              : nothing
+          }`
       )}
-      ${this.highlight
-        ? (() => {
-            const { x, w } = this._band(
-              this.highlight.start,
-              this.highlight.end
-            );
-            return svg`<rect class="selection" x=${x} y="0" width=${w} height=${HEIGHT}></rect>`;
-          })()
+      ${
+        axis.now
+          ? svg`
+            ${
+              axis.now.x < pw - 1
+                ? svg`<rect class="future" x=${axis.now.x} y=${STRIP} width=${pw - axis.now.x} height=${PLOT}></rect>`
+                : nothing
+            }
+            <line class="now" x1=${nowX} x2=${nowX} y1=${STRIP} y2=${bottom + 4}></line>
+            <text class="axis now-label" x=${axis.now.x} y=${HEIGHT - 3}
+              text-anchor=${axis.now.anchor}>${axis.now.label}</text>`
+          : nothing
+      }`;
+  }
+
+  /** Value labels in the gutter, left of the plot. */
+  private _renderValues(values: ValueAxis | null) {
+    if (!values) return nothing;
+    return svg`
+      ${
+        this.unit
+          ? svg`<text class="unit" x=${GUTTER - 6} y=${STRIP - 6} text-anchor="end">${this.unit}</text>`
+          : nothing
+      }
+      ${values.ticks.map(
+        (t) =>
+          svg`<text class="value" x=${GUTTER - 6} y=${t.y + 3.5} text-anchor="end">${t.label}</text>`
+      )}`;
+  }
+
+  private _renderChanges(layout: Layout) {
+    const scale = layout.values?.y ?? null;
+    return layout.changes.map(({ c, label, full, guess }) => {
+      const { x, w } = this._band(c.start_ms, c.end_ms);
+      const hit = this._hitBox(c);
+      const group = c.group;
+      // An appliance's on/off is drawn as its own slab: from the level it
+      // sat on to that plus its draw, so stacked ones show apart.
+      let top = STRIP + 1;
+      let height = PLOT - 2;
+      if (
+        c.kind === "on_off" &&
+        scale &&
+        c.base !== undefined &&
+        c.step !== undefined
+      ) {
+        const y0 = scale(c.base);
+        const y1 = scale(c.base + c.step);
+        top = Math.min(y0, y1);
+        height = Math.max(4, Math.abs(y0 - y1));
+      }
+      // A long rise or drop would cover the chart and block drags and taps
+      // there, so only its top strip is tappable.
+      const slab = c.kind === "on_off";
+      const tone = group ? `group g${group.index}` : guess ? "yours" : "";
+      const described = this._describe(
+        guess,
+        c.start_ms,
+        c.end_ms,
+        amountText(c, this.unit)
+      );
+      return svg`<g data-change=${c.start_ms} data-group=${group ? group.index : ""}
+        tabindex="0" role="button" aria-label=${`What was this? ${described}`}
+        @click=${(ev: Event) => this._annotateChange(c, ev)}
+        @keydown=${(ev: KeyboardEvent) =>
+          activate(ev, () => this._annotateChange(c, ev))}>
+        <rect class="change ${slab ? "" : "outline"} ${tone}" x=${x} y=${top} width=${Math.max(6, w)} height=${height}></rect>
+        <rect class="hit" x=${hit.x} y=${slab ? top : STRIP} width=${hit.w} height=${slab ? height : 16}>
+          <title>${full || described}</title>
+        </rect>
+        ${
+          label?.text
+            ? svg`<text class="change-label" x=${label.x} y=${ROW_BASE + ROW * label.row}>${label.text}</text>`
+            : label
+              ? svg`<path class="marker" d="M${x + w / 2 - 3} ${STRIP - 5}h6l-3 4z"></path>`
+              : nothing
+        }
+      </g>`;
+    });
+  }
+
+  private _renderBackground(layout: Layout) {
+    const bg = layout.calm.background;
+    if (!bg) return nothing;
+    const { x, w } = this._band(bg.start, bg.end);
+    const y = STRIP + PLOT - 5;
+    return svg`<g class="background-strip">
+      <rect class="background" x=${x} y=${y} width=${w} height="4" rx="2">
+        <title>${this._backgroundText()}</title>
+      </rect>
+      ${bg.items.map((c) => {
+        const cx = xOf(c.start_ms, this.range, this._pw);
+        return svg`<line class="background-tick" x1=${cx} x2=${cx} y1=${y - 2} y2=${y + 6}></line>`;
+      })}
+    </g>`;
+  }
+
+  private _renderReadout() {
+    const cursor = this._cursor;
+    if (!cursor || !this._layout) return { line: nothing, box: nothing };
+    const pw = this._pw;
+    const x = xOf(cursor.ms, this.range, pw);
+    const value = valueAt(this.points, cursor.ms);
+    const y =
+      value !== undefined && this._layout.values
+        ? this._layout.values.y(value)
+        : null;
+    const { what, when } = this._readout(cursor.ms);
+    const style =
+      x > pw / 2
+        ? `right: ${this._width - (GUTTER + x) + 8}px`
+        : `left: ${GUTTER + x + 8}px`;
+    const spoken = cursor.via === "key";
+    return {
+      line: svg`<line class="cursor" x1=${x} x2=${x} y1=${STRIP} y2=${STRIP + PLOT}></line>
+        ${y !== null ? svg`<circle class="cursor-dot" cx=${x} cy=${y} r="3"></circle>` : nothing}`,
+      box: html`<div
+        class="readout"
+        style=${style}
+        role=${spoken ? "status" : nothing}
+        aria-live=${spoken ? "polite" : nothing}
+      >
+        ${what ? html`<div class="what">${what}</div>` : nothing}
+        <div class="muted">${when}</div>
+      </div>`,
+    };
+  }
+
+  private _renderSummary(layout: Layout) {
+    const { background, hidden } = layout.calm;
+    if (!background && !hidden && !this._all) return nothing;
+    return html`<div class="summary">
+      ${background
+        ? html`<span class="background-text">${this._backgroundText()}</span>`
         : nothing}
-      ${path
-        ? svg`<path class="line" d=${path}></path>`
-        : svg`<text class="empty" x="8" y=${HEIGHT / 2}>No numeric history in this period</text>`}
-      ${drag
-        ? svg`<rect class="selection" x=${Math.min(drag.x0, drag.x1)} y="0"
-            width=${Math.max(1, Math.abs(drag.x1 - drag.x0))} height=${HEIGHT}></rect>`
-        : nothing}
-    </svg>`;
+      ${hidden
+        ? html`<button class="more" @click=${() => (this._all = true)}>
+            Show ${hidden} more
+          </button>`
+        : this._all
+          ? html`<button class="more" @click=${() => (this._all = false)}>
+              Show fewer
+            </button>`
+          : nothing}
+    </div>`;
+  }
+
+  render() {
+    if (this.lane) return this._renderLane(this._width, LANE_HEIGHT);
+    const width = this._width;
+    const pw = this._pw;
+    const layout = this._layout ?? this._makeLayout();
+    const path = layout.values
+      ? linePath(this.points, this.range, pw, HEIGHT, 0, layout.values.y)
+      : "";
+    const drag = this._drag;
+    const readout = this._renderReadout();
+    const name = this.names?.[this.entityId] ?? this.entityId;
+    const time = this.time;
+    return html`<svg
+        viewBox="0 0 ${width} ${HEIGHT}"
+        preserveAspectRatio="none"
+        role="group"
+        tabindex="0"
+        aria-label=${`${name} history. Drag across it to annotate a span, or tap for a moment. Arrow keys read the value at a time; Enter notes a moment there.`}
+        @pointerdown=${this._down}
+        @pointermove=${this._move}
+        @pointerup=${this._up}
+        @pointerleave=${this._leave}
+        @pointercancel=${() => {
+          this._drag = null;
+          this._cancelHold();
+        }}
+        @contextmenu=${(ev: Event) => ev.preventDefault()}
+        @keydown=${this._key}
+        @blur=${() => {
+          if (this._cursor?.via === "key") this._cursor = null;
+        }}
+      >
+        ${this._renderValues(layout.values)}
+        <g transform="translate(${GUTTER} 0)">
+          ${this._general(STRIP, PLOT)} ${this._renderAxes(layout)}
+          ${this.annotations.map((a) => {
+            const { x, w } = this._band(a.start, a.end);
+            return svg`<rect class="band" data-annotation=${a.id} x=${x} y=${STRIP} width=${w} height=${PLOT}
+            fill=${colorFor(a)} fill-opacity="0.22" stroke=${colorFor(a)} stroke-opacity="0.6"
+            tabindex="0" role="button" aria-label=${`Edit ${a.label}, ${formatSpan(a.start, a.end, time.language, time.timeZone)}`}
+            @click=${(ev: Event) => this._edit(a, ev)}
+            @keydown=${(ev: KeyboardEvent) => activate(ev, () => this._edit(a, ev))}
+            ><title>${this._describe(a.label, a.start, a.end, this._annotationAmount(a))}</title></rect>`;
+          })}
+          ${this._renderBackground(layout)} ${this._renderChanges(layout)}
+          ${layout.bands.map(({ a, label }) => {
+            if (label.text)
+              return svg`<text class="band-label" x=${label.x} y=${ROW_BASE + ROW * label.row}>${label.text}</text>`;
+            const { x, w } = this._band(a.start, a.end);
+            return svg`<path class="marker" d="M${x + w / 2 - 3} ${STRIP - 5}h6l-3 4z"
+              fill=${colorFor(a)}></path>`;
+          })}
+          ${this.highlight
+            ? (() => {
+                const { x, w } = this._band(
+                  this.highlight.start,
+                  this.highlight.end
+                );
+                return svg`<rect class="selection" x=${x} y=${STRIP} width=${w} height=${PLOT}></rect>`;
+              })()
+            : nothing}
+          ${path
+            ? svg`<path class="line" d=${path}></path>`
+            : svg`<text class="empty" x="8" y=${STRIP + PLOT / 2}>No numeric history in this period</text>`}
+          ${readout.line}
+          ${drag
+            ? svg`<rect class="selection" x=${Math.min(drag.x0, drag.x1)} y=${STRIP}
+              width=${Math.max(1, Math.abs(drag.x1 - drag.x0))} height=${PLOT}></rect>`
+            : nothing}
+        </g>
+      </svg>
+      ${readout.box} ${this._renderSummary(layout)}`;
   }
 
   /** The General lane: general annotations as labelled bands (a moment is a
-   * narrow one). Drag across it for a span, tap for a moment. */
+   * narrow one), lined up with the charts' plots. Drag across it for a
+   * span, tap for a moment. */
   private _renderLane(width: number, height: number) {
     const drag = this._drag;
+    const pw = this._pw;
+    const time = this.time;
     return html`<svg
       viewBox="0 0 ${width} ${height}"
       preserveAspectRatio="none"
@@ -483,39 +1008,43 @@ export class AnnotationChart extends LitElement {
       @pointerdown=${this._down}
       @pointermove=${this._move}
       @pointerup=${this._up}
-      @pointercancel=${() => (this._drag = null)}
+      @pointercancel=${() => {
+        this._drag = null;
+        this._cancelHold();
+      }}
     >
-      ${this.annotations.map((a) => {
-        const { x, w } = this._band(a.start, a.end);
-        return svg`<g>
-          <rect class="band" data-annotation=${a.id} x=${x} y="4" width=${w} height=${height - 8} rx="3"
-            fill=${colorFor(a)} fill-opacity="0.35" stroke=${colorFor(a)} stroke-opacity="0.8"
-            tabindex="0" role="button" aria-label=${`Edit ${a.label}, ${formatSpan(a.start, a.end)}`}
-            @click=${(ev: Event) => this._edit(a, ev)}
-            @keydown=${(ev: KeyboardEvent) => activate(ev, () => this._edit(a, ev))}
-            ><title>${a.label}</title></rect>
-          ${
-            a.end === null
-              ? svg`<text class="band-label" x=${x + 6} y=${height / 2 + 4}>${a.label}</text>`
-              : w > a.label.length * CHAR + 6
-                ? svg`<text class="band-label" x=${x + 4} y=${height / 2 + 4}>${a.label}</text>`
+      <g transform="translate(${GUTTER} 0)">
+        ${this.annotations.map((a) => {
+          const { x, w } = this._band(a.start, a.end);
+          const room = a.end === null ? pw - x - 6 : w - 6;
+          return svg`<g>
+            <rect class="band" data-annotation=${a.id} x=${x} y="4" width=${w} height=${height - 8} rx="3"
+              fill=${colorFor(a)} fill-opacity="0.35" stroke=${colorFor(a)} stroke-opacity="0.8"
+              tabindex="0" role="button" aria-label=${`Edit ${a.label}, ${formatSpan(a.start, a.end, time.language, time.timeZone)}`}
+              @click=${(ev: Event) => this._edit(a, ev)}
+              @keydown=${(ev: KeyboardEvent) => activate(ev, () => this._edit(a, ev))}
+              ><title>${a.label}</title></rect>
+            ${
+              room > a.label.length * 6.2
+                ? svg`<text class="band-label" x=${x + (a.end === null ? 6 : 4)} y=${height / 2 + 4}>${a.label}</text>`
                 : nothing
-          }
-        </g>`;
-      })}
-      ${this.highlight
-        ? (() => {
-            const { x, w } = this._band(
-              this.highlight.start,
-              this.highlight.end
-            );
-            return svg`<rect class="selection" x=${x} y="0" width=${w} height=${height}></rect>`;
-          })()
-        : nothing}
-      ${drag
-        ? svg`<rect class="selection" x=${Math.min(drag.x0, drag.x1)} y="0"
-            width=${Math.max(1, Math.abs(drag.x1 - drag.x0))} height=${height}></rect>`
-        : nothing}
+            }
+          </g>`;
+        })}
+        ${this.highlight
+          ? (() => {
+              const { x, w } = this._band(
+                this.highlight.start,
+                this.highlight.end
+              );
+              return svg`<rect class="selection" x=${x} y="0" width=${w} height=${height}></rect>`;
+            })()
+          : nothing}
+        ${drag
+          ? svg`<rect class="selection" x=${Math.min(drag.x0, drag.x1)} y="0"
+              width=${Math.max(1, Math.abs(drag.x1 - drag.x0))} height=${height}></rect>`
+          : nothing}
+      </g>
     </svg>`;
   }
 }

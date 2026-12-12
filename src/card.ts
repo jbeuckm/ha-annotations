@@ -41,7 +41,8 @@ export class AnnotationsCard extends LitElement {
   }
 
   getCardSize(): number {
-    return 2 + (this._config?.entities?.length ?? 2) * 2;
+    // Each chart is about three rows tall with its axes.
+    return 2 + (this._config?.entities?.length ?? 2) * 3;
   }
 
   protected willUpdate(): void {

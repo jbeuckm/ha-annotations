@@ -99,8 +99,11 @@ export function colorFor(annotation: Pick<Annotation, "label" | "color">) {
   return PALETTE[Math.abs(hash) % PALETTE.length];
 }
 
-/** Step-line path of a series in a width × height box. */
-function shownPoints(points: HistoryPoint[], range: Range): HistoryPoint[] {
+/** The readings drawn for a range: those in it, and the last before it. */
+export function shownPoints(
+  points: HistoryPoint[],
+  range: Range
+): HistoryPoint[] {
   const visible: HistoryPoint[] = [];
   for (const point of points) {
     if (point[0] <= range.to) visible.push(point);
@@ -130,15 +133,17 @@ export function valueScale(
         ) / 10;
 }
 
+/** Step-line path of a series in a width × height box, or on `scale`. */
 export function linePath(
   points: HistoryPoint[],
   range: Range,
   width: number,
   height: number,
-  pad = 4
+  pad = 4,
+  scale?: (v: number) => number
 ): string {
   const shown = shownPoints(points, range);
-  const y = valueScale(points, range, height, pad);
+  const y = scale ?? valueScale(points, range, height, pad);
   if (!shown.length || !y) return "";
   let path = "";
   for (const [t, v] of shown) {
@@ -146,26 +151,4 @@ export function linePath(
     path += path ? `H${px}V${y(v)}` : `M${px} ${y(v)}`;
   }
   return `${path}H${width}`;
-}
-
-/** Line (0, 1, …) for each label on a chart, so labels that would overlap
- * go on the next line down. Labels are [left, right] in px, in priority
- * order; at most `lines` lines. A label with no free line gets -1 and is
- * not drawn (its band keeps its tooltip), so labels never overlap. */
-export function labelLines(
-  spans: Array<[number, number]>,
-  lines = 4,
-  gap = 4
-): number[] {
-  const taken: Array<Array<[number, number]>> = [];
-  return spans.map(([left, right]) => {
-    for (let line = 0; line < lines; line++) {
-      const used = (taken[line] ??= []);
-      if (used.every(([l, r]) => right + gap <= l || left >= r + gap)) {
-        used.push([left, right]);
-        return line;
-      }
-    }
-    return -1;
-  });
 }

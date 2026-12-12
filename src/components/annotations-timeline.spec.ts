@@ -253,13 +253,29 @@ describe("annotations-timeline", () => {
     const anchors = [...lane.querySelectorAll("text.axis")].map((t) =>
       t.getAttribute("text-anchor")
     );
-    expect(anchors[0]).toBe("start");
-    expect(anchors.at(-1)).toBe("end");
+    // Every label inside the lane, none running into the next.
+    const spans = () =>
+      [...lane.querySelectorAll("text.axis")].map((t) => {
+        const w = (t.textContent ?? "").length * 5.6;
+        const x = Number(t.getAttribute("x"));
+        const anchor = t.getAttribute("text-anchor");
+        const l = anchor === "start" ? x : anchor === "end" ? x - w : x - w / 2;
+        return [l, l + w];
+      });
+    const width = el["_laneWidth"] as number;
+    for (const [l, r] of spans()) {
+      expect(l).toBeGreaterThanOrEqual(0);
+      expect(r).toBeLessThanOrEqual(width);
+    }
+    expect(anchors.length).toBeGreaterThanOrEqual(3);
     // On a phone, fewer times so they don't run together.
-    el["_laneWidth"] = 358;
+    el["_laneWidth"] = 314;
     el.requestUpdate();
     await el.updateComplete;
-    expect(lane.querySelectorAll("text.axis").length).toBe(4);
+    const phone = spans().sort((a, b) => a[0] - b[0]);
+    expect(phone.length).toBeGreaterThanOrEqual(3);
+    expect(phone.length).toBeLessThanOrEqual(6);
+    phone.slice(1).forEach(([l], i) => expect(l).toBeGreaterThan(phone[i][1]));
   });
 
   it("uses fixed entities on a card", async () => {
@@ -279,6 +295,57 @@ describe("annotations-timeline", () => {
 });
 
 describe("unlabeled changes", () => {
+  it("are off until asked for", async () => {
+    const { el, sendMessagePromise } = await mount({
+      "annotations/list": () => ({ annotations: [SHOWER] }),
+    });
+    await until(() => el.rows().length === 1, "row");
+    await el.updateComplete;
+    expect(el["_showChanges"]).toBe(false);
+    expect(
+      sendMessagePromise.mock.calls.some(
+        ([m]) => m.type === "annotations/changes"
+      )
+    ).toBe(false);
+  });
+
+  it("draws a change with no label of yours quietly, its amount on hover", async () => {
+    const change = {
+      start_ms: NOW - 2_400_000,
+      end_ms: NOW - 1_800_000,
+      kind: "usage",
+      amount: 12,
+      suggestions: [
+        // A starter guess, or one of yours learned from one example.
+        {
+          label: "furnace cycle",
+          confidence: 0.9,
+          examples: [],
+          source: "typical",
+        },
+      ],
+    };
+    const { el } = await mount({
+      "annotations/list": () => ({ annotations: [SHOWER] }),
+      "annotations/changes": () => ({ changes: [change] }),
+    });
+    el["_showChanges"] = true;
+    await until(() => el.rows().length === 1, "row");
+    await el["_loadChanges"]();
+    await el.updateComplete;
+    const chart = el.shadowRoot!.querySelector("annotation-chart:not([lane])")!;
+    await until(
+      () => !!chart.shadowRoot?.querySelector("[data-change]"),
+      "change"
+    );
+    expect(chart.shadowRoot!.querySelector(".change-label")).toBeNull();
+    expect(
+      chart
+        .shadowRoot!.querySelector("[data-change]")!
+        .getAttribute("aria-label")
+    ).toMatch(/^What was this\? 12 ft³ · .+ · 10 min$/);
+  });
+
   it("draws them dashed and opens the editor with a guess when tapped", async () => {
     const change = {
       start_ms: NOW - 2_400_000,
@@ -286,7 +353,13 @@ describe("unlabeled changes", () => {
       kind: "usage",
       amount: 12,
       suggestions: [
-        { label: "shower", confidence: 0.8, examples: ["a1"], source: "yours" },
+        {
+          label: "shower",
+          confidence: 0.8,
+          examples: ["a1"],
+          source: "yours",
+          count: 3,
+        },
       ],
     };
     const { el, sendMessagePromise } = await mount({
@@ -304,18 +377,20 @@ describe("unlabeled changes", () => {
         ],
       }),
     });
-    await until(
-      () => !!el.shadowRoot?.querySelector("annotation-chart:not([lane])"),
-      "chart"
-    );
+    el["_showChanges"] = true;
+    await until(() => el.rows().length === 1, "row");
+    await el["_loadChanges"]();
+    await el.updateComplete;
     const chart = el.shadowRoot!.querySelector("annotation-chart:not([lane])")!;
     await until(
       () => !!chart.shadowRoot?.querySelector("[data-change]"),
       "change"
     );
-    expect(chart.shadowRoot!.querySelector(".change-label")!.textContent).toBe(
-      "shower?"
-    );
+    // Your own label, learned from three of your showers: on the chart,
+    // with how much and when.
+    expect(
+      chart.shadowRoot!.querySelector(".change-label")!.textContent
+    ).toMatch(/^shower\? · 12 ft³/);
     chart
       .shadowRoot!.querySelector("[data-change]")!
       .dispatchEvent(new Event("click", { bubbles: true }));

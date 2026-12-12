@@ -10,10 +10,13 @@ import {
 import {
   amountOver,
   entityName,
+  entityUnit,
+  formatAmount,
   formatSpan,
   isCumulative,
   numericEntities,
 } from "../lib/format";
+import { GUTTER, formatReading, timeOpts, timeTicks, zoned } from "../lib/axis";
 import {
   HOUR,
   PERIODS,
@@ -23,6 +26,7 @@ import {
   lastPeriod,
   pan,
   plottedEntities,
+  shownPoints,
   xOf,
   zoom,
   type Range,
@@ -99,7 +103,8 @@ export class AnnotationsTimeline extends LitElement {
     this._adding = false;
     this._loading = false;
     this._changes = {};
-    this._showChanges = true;
+    // Off until asked for: the chart shows your own annotations first.
+    this._showChanges = false;
     this._editorAt = null;
     this._addError = "";
   }
@@ -144,10 +149,11 @@ export class AnnotationsTimeline extends LitElement {
         color: var(--primary-color);
       }
       .lane {
-        /* Lined up with the charts below, which sit inside 16px padding. */
+        /* Lined up with the charts' plots below, which sit inside 16px
+         * padding and right of their value labels. */
         display: block;
-        width: calc(100% - 32px);
-        margin: 0 16px;
+        width: calc(100% - 32px - ${GUTTER}px);
+        margin: 0 16px 0 ${16 + GUTTER}px;
         height: 40px;
         overflow: visible;
       }
@@ -178,6 +184,9 @@ export class AnnotationsTimeline extends LitElement {
       }
       .row header .name {
         flex: 1;
+      }
+      .row header .period {
+        font-size: 0.9em;
       }
       .general-row header .name {
         flex: none;
@@ -210,8 +219,15 @@ export class AnnotationsTimeline extends LitElement {
         display: none !important;
       }
       .axis {
-        font-size: 11px;
+        font-size: 10px;
         fill: var(--secondary-text-color);
+      }
+      .axis.day {
+        font-weight: 600;
+      }
+      .axis.now {
+        fill: var(--primary-color);
+        font-weight: 600;
       }
     `,
   ];
@@ -224,7 +240,9 @@ export class AnnotationsTimeline extends LitElement {
     this._subscribed = false;
     if (typeof ResizeObserver !== "undefined") {
       this._laneObserver = new ResizeObserver((entries) => {
-        const width = Math.round((entries[0]?.contentRect.width ?? 0) - 32);
+        const width = Math.round(
+          (entries[0]?.contentRect.width ?? 0) - 32 - GUTTER
+        );
         if (width > 0 && width !== this._laneWidth) {
           this._laneWidth = width;
           this.requestUpdate();
@@ -241,11 +259,17 @@ export class AnnotationsTimeline extends LitElement {
     try {
       const saved = JSON.parse(
         window.localStorage.getItem(ROWS_KEY) ?? "null"
-      ) as { added?: string[]; removed?: string[]; order?: string[] } | null;
+      ) as {
+        added?: string[];
+        removed?: string[];
+        order?: string[];
+        changes?: boolean;
+      } | null;
       if (!saved) return;
       this._added = saved.added ?? [];
       this._removed = saved.removed ?? [];
       this._order = saved.order ?? [];
+      this._showChanges = saved.changes === true;
     } catch {
       // Storage unavailable or not ours: start fresh.
     }
@@ -260,6 +284,7 @@ export class AnnotationsTimeline extends LitElement {
           added: this._added,
           removed: this._removed,
           order: this._order.slice(-50),
+          changes: this._showChanges,
         })
       );
     } catch {
@@ -392,7 +417,10 @@ export class AnnotationsTimeline extends LitElement {
     const until = Math.min(to, Date.now());
     const [found, groups] = await Promise.all([
       Promise.all(
-        rows.map((id) => fetchChanges(hass, id, from, until).catch(() => []))
+        // More than are drawn: frequent small ones are summarised.
+        rows.map((id) =>
+          fetchChanges(hass, id, from, until, 100).catch(() => [])
+        )
       ),
       fetchChangesTogether(hass, rows, from, until).catch(() => []),
     ]);
@@ -595,27 +623,21 @@ export class AnnotationsTimeline extends LitElement {
       trackEnds[track] = Math.max(trackEnds[track] ?? 0, end);
       return { a, track };
     });
-    // About one time per 110 px, so they don't run together on a phone.
-    const ticks = Math.max(2, Math.min(6, Math.floor(width / 110)));
+    const axis = timeTicks(range, width, timeOpts(this.hass), Date.now());
     return html`<svg
       class="lane"
       viewBox="0 0 ${width} 40"
       role="group"
       aria-label="All annotations in this period"
     >
-      ${Array.from({ length: ticks + 1 }, (_, i) => {
-        const ms = range.from + ((range.to - range.from) * i) / ticks;
-        const x = (width * i) / ticks;
-        const text = new Date(ms).toLocaleString(this.hass?.locale?.language, {
-          hour: "2-digit",
-          minute: "2-digit",
-          ...(range.to - range.from > 36 * HOUR
-            ? { day: "numeric", month: "short" }
-            : {}),
-        });
-        const anchor = i === 0 ? "start" : i === ticks ? "end" : "middle";
-        return svg`<text class="axis" x=${x} y="39" text-anchor=${anchor}>${text}</text>`;
-      })}
+      ${axis.ticks.map((t) =>
+        t.label
+          ? svg`<text class="axis ${t.day ? "day" : ""}" x=${t.x} y="39" text-anchor=${t.anchor}>${t.label}</text>`
+          : nothing
+      )}
+      ${axis.now
+        ? svg`<text class="axis now" x=${axis.now.x} y="39" text-anchor=${axis.now.anchor}>now</text>`
+        : nothing}
       ${placed.map(({ a, track }) => {
         const x0 = Math.max(0, xOf(a.start, range, width));
         const x1 = Math.min(width, xOf(a.end ?? a.start, range, width));
@@ -635,6 +657,22 @@ export class AnnotationsTimeline extends LitElement {
         </g>`;
       })}
     </svg>`;
+  }
+
+  /** For a meter: how much it rose in the period, and its reading now,
+   * since its axis counts from the period's start. */
+  private _periodNote(id: string) {
+    const hass = this.hass;
+    if (!hass || !isCumulative(hass, id)) return nothing;
+    const shown = shownPoints(this._history[id] ?? [], this.range);
+    if (!shown.length) return nothing;
+    const unit = entityUnit(hass, id);
+    const first = shown[0][1];
+    const last = shown[shown.length - 1][1];
+    return html`<span class="muted period"
+      >+${formatAmount(Math.max(0, last - first), unit)} in this period · reads
+      ${formatReading(last, unit, hass.locale?.language)}</span
+    >`;
   }
 
   /** The editor, hidden when nothing is being edited. It sits under the
@@ -665,20 +703,22 @@ export class AnnotationsTimeline extends LitElement {
     const rows = this.rows();
     const general = this._annotations.filter(isGeneral);
     const span = range.to - range.from;
-    const label = `${new Date(range.from).toLocaleString(
-      hass.locale?.language,
-      {
-        dateStyle: "medium",
-        timeStyle: "short",
-      }
-    )} – ${new Date(range.to).toLocaleString(hass.locale?.language, {
-      dateStyle:
-        new Date(range.from).toDateString() !==
-        new Date(range.to).toDateString()
-          ? "medium"
-          : undefined,
-      timeStyle: "short",
-    })}`;
+    const time = timeOpts(hass);
+    const when = (ms: number, date: boolean) =>
+      new Date(ms).toLocaleString(time.language, {
+        ...(date ? { weekday: "short", month: "short", day: "numeric" } : {}),
+        hour: "numeric",
+        minute: "2-digit",
+        hour12: time.hour12,
+        timeZone: time.timeZone,
+      });
+    const [a, b] = [
+      zoned(range.from, time.timeZone),
+      zoned(range.to, time.timeZone),
+    ];
+    const sameDay = a.y === b.y && a.mo === b.mo && a.d === b.d;
+    // The period's start and end, in HA's time zone and 12/24 h.
+    const label = `${when(range.from, true)} – ${when(range.to, !sameDay)}`;
     return html`<nav aria-label="Period">
         ${PERIODS.map(
           (p) =>
@@ -732,6 +772,7 @@ export class AnnotationsTimeline extends LitElement {
               lane
               entity-id=""
               .range=${range}
+              .time=${time}
               .annotations=${general}
               .highlight=${this._draft && !this._draft.entity_ids.length
                 ? { start: this._draft.start, end: this._draft.end }
@@ -748,6 +789,7 @@ export class AnnotationsTimeline extends LitElement {
                 html`<div class="row" style="order: ${2 * index}">
                   <header>
                     <span class="name">${entityName(hass, id)}</span>
+                    ${this._periodNote(id)}
                     ${this.entities
                       ? nothing
                       : html`<button
@@ -779,6 +821,9 @@ export class AnnotationsTimeline extends LitElement {
                     .names=${Object.fromEntries(
                       rows.map((r) => [r, entityName(hass, r)])
                     )}
+                    .unit=${entityUnit(hass, id)}
+                    .cumulative=${isCumulative(hass, id)}
+                    .time=${time}
                     @annotate=${this._onAnnotate}
                     @edit-annotation=${this._onEdit}
                   ></annotation-chart>
@@ -832,6 +877,7 @@ export class AnnotationsTimeline extends LitElement {
                 .checked=${this._showChanges}
                 @change=${(e: Event) => {
                   this._showChanges = (e.target as HTMLInputElement).checked;
+                  this._saveRows();
                   void this._loadChanges();
                 }}
               />

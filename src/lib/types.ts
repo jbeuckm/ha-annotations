@@ -15,7 +15,9 @@ export interface HassConnection {
 export interface HassLike {
   states: Record<string, HassEntityState>;
   connection: HassConnection;
-  locale?: { language?: string };
+  /** time_format: "language" | "system" | "12" | "24"; time_zone: "local"
+   * (the browser's) or "server" (HA's). */
+  locale?: { language?: string; time_format?: string; time_zone?: string };
   config?: { time_zone?: string };
   user?: { is_admin?: boolean };
   themes?: { darkMode?: boolean };
@@ -74,6 +76,8 @@ export interface Suggestion {
   extra?: number;
   /** Meters this label usually goes with that did not change this time. */
   missing?: string[];
+  /** For your own labels: how many of your annotations it is learned from. */
+  count?: number;
 }
 
 export interface Quartiles {

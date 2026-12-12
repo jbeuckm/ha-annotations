@@ -2,7 +2,6 @@ import { describe, expect, it } from "vitest";
 import {
   colorFor,
   entitiesWithAnnotations,
-  labelLines,
   linePath,
   pan,
   plottedEntities,
@@ -91,43 +90,5 @@ describe("colorFor", () => {
       colorFor({ label: "shower", color: null })
     );
     expect(colorFor({ label: "x", color: "#123456" })).toBe("#123456");
-  });
-});
-
-describe("labelLines", () => {
-  it("moves a label that would overlap down a line", () => {
-    // A dishwasher label, then a shower that starts 10 min later.
-    expect(
-      labelLines([
-        [100, 280],
-        [150, 300],
-        [400, 450],
-      ])
-    ).toEqual([0, 1, 0]);
-  });
-
-  it("reuses the first free line and leaves out a label with no room", () => {
-    expect(
-      labelLines(
-        [
-          [0, 100],
-          [10, 100],
-          [20, 100],
-          [120, 200],
-        ],
-        2
-      )
-    ).toEqual([0, 1, -1, 0]);
-  });
-
-  it("fits a later label into a gap left of an earlier one", () => {
-    // Labels are laid out in priority order, not left to right.
-    expect(
-      labelLines([
-        [300, 400],
-        [0, 100],
-        [50, 350],
-      ])
-    ).toEqual([0, 0, 1]);
   });
 });

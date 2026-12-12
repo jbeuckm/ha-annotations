@@ -1,0 +1,247 @@
+import { formatAmount, formatDraw } from "./format";
+import type { Suggestion, UnlabeledChange } from "./types";
+
+const isPower = (unit: string) => /^(m|k|M)?W$/.test(unit);
+
+/** How much a change was, in the entity's unit: "14 ft³", "+2.5 °C", or a
+ * power sensor's draw ("1.8 kW", from its energy over its span). */
+export function amountText(
+  c: Pick<UnlabeledChange, "kind" | "amount" | "change" | "step"> & {
+    start_ms: number;
+    end_ms: number | null;
+  },
+  unit: string
+): string | null {
+  if (isPower(unit)) {
+    if (c.step !== undefined) return formatDraw(c.step, unit);
+    const hours = c.end_ms !== null ? (c.end_ms - c.start_ms) / 3_600_000 : 0;
+    if (c.amount == null || hours <= 0) return null;
+    return formatDraw(c.amount / hours, unit);
+  }
+  if (c.kind === "rise" || c.kind === "drop") {
+    const change = c.change ?? c.amount;
+    if (change == null) return null;
+    return `${change > 0 ? "+" : change < 0 ? "−" : ""}${formatAmount(Math.abs(change), unit)}`;
+  }
+  const amount = c.amount ?? c.change;
+  return amount == null ? null : formatAmount(amount, unit);
+}
+
+/** About this wide per character, for 11 px chart labels. */
+export const LABEL_CHAR = 6.2;
+
+export interface LabelItem {
+  /** The band or change it labels, in px. */
+  x0: number;
+  x1: number;
+  /** Its texts, longest first; the shortest is used when crowded. */
+  variants: string[];
+}
+
+export interface PlacedLabel {
+  /** The text drawn, or null for only a marker (full text on hover). */
+  text: string | null;
+  /** Row in the label strip above the plot; -1 for a marker. */
+  row: number;
+  /** Left edge of the text, in px. */
+  x: number;
+  width: number;
+}
+
+/** Lays labels out in a strip of `rows` rows above a plot `width` px wide,
+ * so none overlap and none leave the chart. Each is written from its band's
+ * start, or ending at its band's end. First as many as fit get their
+ * shortest text ("furnace?"), in the order given, so put the ones that
+ * matter most (your annotations) first; those with no room left are only a
+ * marker, with the full text on hover. Then each placed label gets the
+ * longest of its texts that still fits ("Shower? · 14 ft³ · 07:22"). */
+export function layoutLabels(
+  items: LabelItem[],
+  width: number,
+  { rows = 2, char = LABEL_CHAR, gap = 6 } = {}
+): PlacedLabel[] {
+  const w = (text: string) => text.length * char;
+  const placed: PlacedLabel[] = items.map((item) => ({
+    text: null,
+    row: -1,
+    x: Math.max(0, Math.min(width, item.x0)),
+    width: 0,
+  }));
+  const free = (row: number, l: number, r: number, self: number) =>
+    placed.every(
+      (p, j) =>
+        j === self ||
+        p.row !== row ||
+        r + gap <= p.x ||
+        l >= p.x + p.width + gap
+    );
+  /** Where `text` can go for item i, on `rows`, or null. */
+  const spot = (i: number, text: string, onRows: number[]) => {
+    const item = items[i];
+    const tw = w(text);
+    if (tw > width) return null;
+    const start = Math.max(0, Math.min(width, item.x0));
+    const end = Math.min(width, Math.max(item.x1, start));
+    const starts = [start, end - tw]
+      .map((l) => Math.max(0, Math.min(width - tw, l)))
+      // Still over or next to its band, not pushed away from it.
+      .filter((l) => l <= end + gap && l + tw >= start - gap);
+    for (const row of onRows)
+      for (const l of starts)
+        if (free(row, l, l + tw, i)) return { row, x: l, width: tw };
+    return null;
+  };
+  const all = [...Array(rows).keys()];
+  items.forEach((item, i) => {
+    const shortest = item.variants[item.variants.length - 1];
+    const at = shortest ? spot(i, shortest, all) : null;
+    if (at) placed[i] = { text: shortest, ...at };
+  });
+  items.forEach((item, i) => {
+    if (!placed[i].text) return;
+    for (const text of item.variants) {
+      if (text === placed[i].text) break;
+      const own = placed[i].row;
+      const at = spot(i, text, [own, ...all.filter((r) => r !== own)]);
+      if (at) {
+        placed[i] = { text, ...at };
+        break;
+      }
+    }
+  });
+  return placed;
+}
+
+/** "shower (water heater)" or "furnace cycle" as one short word. */
+export function shortLabel(label: string): string {
+  const word = label
+    .replace(/\(.*?\)/g, "")
+    .trim()
+    .split(/\s+/)[0];
+  return word || label;
+}
+
+/** Texts for a label with an amount and time, longest first:
+ * "Shower? · 14 ft³ · 07:22", "Shower? · 14 ft³", "Shower?", "14 ft³". */
+export function labelVariants(
+  label: string,
+  amount: string | null,
+  time: string | null,
+  extra = ""
+): string[] {
+  const short = label.endsWith("?")
+    ? `${shortLabel(label.slice(0, -1))}?`
+    : shortLabel(label);
+  const join = (...parts: Array<string | null>) =>
+    parts.filter((p) => p).join(" · ");
+  const out = [
+    extra ? join(`${label} ${extra}`, amount, time) : "",
+    join(label, amount, time),
+    join(label, amount),
+    join(short, amount),
+    label,
+    short,
+  ];
+  return out.filter((t, i) => t && out.indexOf(t) === i);
+}
+
+/** A guess is put on the chart only when it is one of your own labels,
+ * learned from at least `examples` of your annotations, and a good match.
+ * Starter guesses ("maybe furnace cycle?") are never drawn on a chart. */
+export function chartGuess(
+  suggestions: Suggestion[],
+  { examples = 3, confidence = 0.6 } = {}
+): Suggestion | null {
+  const best = suggestions[0];
+  if (!best || best.source !== "yours") return null;
+  if (best.confidence < confidence) return null;
+  if ((best.count ?? best.examples.length) < examples) return null;
+  return best;
+}
+
+/** How big a change is, whatever its kind. */
+export function sizeOf(c: UnlabeledChange): number {
+  return Math.abs(c.amount ?? c.change ?? 0);
+}
+
+export interface CalmChanges {
+  /** Drawn, each as its own quiet dashed mark. */
+  shown: UnlabeledChange[];
+  /** Many similar small ones (furnace cycling), drawn as one strip. */
+  background: {
+    count: number;
+    start: number;
+    end: number;
+    /** Their typical size. */
+    typical: number;
+    items: UnlabeledChange[];
+  } | null;
+  /** Left out over the cap; "show N more". */
+  hidden: number;
+}
+
+/** Which unlabeled changes a chart draws, so your own annotations stay what
+ * you see. Many similar small changes (at least `background` of them, all
+ * within 2.5× of their median, which is at most half the biggest change in
+ * view, or at least twice `background` of them) are summarised as one
+ * strip. Of the rest at most `cap` are drawn, the biggest, counting those
+ * that carry one of your labels (always drawn) and changes together. */
+export function calmChanges(
+  changes: UnlabeledChange[],
+  {
+    cap = 8,
+    all = false,
+    background = 6,
+    labelled = (c: UnlabeledChange) => !!chartGuess(c.suggestions),
+  }: {
+    cap?: number;
+    all?: boolean;
+    background?: number;
+    labelled?: (c: UnlabeledChange) => boolean;
+  } = {}
+): CalmChanges {
+  const keep = changes.filter((c) => labelled(c));
+  const rest = changes.filter((c) => !labelled(c));
+  const loose = rest.filter((c) => !c.group && sizeOf(c) > 0);
+  let summary: CalmChanges["background"] = null;
+  if (loose.length >= background) {
+    const m = median(loose.map(sizeOf));
+    const similar = loose.filter(
+      (c) => sizeOf(c) <= m * 2.5 && sizeOf(c) >= m / 2.5
+    );
+    const biggest = Math.max(...changes.map(sizeOf));
+    const small = median(similar.map(sizeOf)) <= biggest / 2;
+    if (
+      similar.length >= background &&
+      (small || similar.length >= 2 * background)
+    ) {
+      summary = {
+        count: similar.length,
+        start: Math.min(...similar.map((c) => c.start_ms)),
+        end: Math.max(...similar.map((c) => c.end_ms)),
+        typical: median(similar.map(sizeOf)),
+        items: similar,
+      };
+    }
+  }
+  const inSummary = new Set(summary?.items ?? []);
+  const others = rest
+    .filter((c) => !inSummary.has(c))
+    .sort((a, b) => sizeOf(b) - sizeOf(a));
+  const room = all ? others.length : Math.max(0, cap - keep.length);
+  const shown = [...keep, ...others.slice(0, room)].sort(
+    (a, b) => a.start_ms - b.start_ms
+  );
+  return {
+    shown,
+    background: summary,
+    hidden: Math.max(0, others.length - room),
+  };
+}
+
+function median(values: number[]): number {
+  if (!values.length) return 0;
+  const sorted = [...values].sort((a, b) => a - b);
+  const mid = Math.floor(sorted.length / 2);
+  return sorted.length % 2 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
+}

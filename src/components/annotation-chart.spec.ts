@@ -163,9 +163,163 @@ describe("annotation-chart", () => {
     document.body.appendChild(chart);
     await chart.updateComplete;
     const text = chart.shadowRoot!.querySelector("text.band-label")!;
-    expect(text.getAttribute("text-anchor")).toBe("end");
-    expect(Number(text.getAttribute("x"))).toBeLessThanOrEqual(
-      chart["_width"] as number
+    const right =
+      Number(text.getAttribute("x")) + (text.textContent ?? "").length * 6.2;
+    expect(right).toBeLessThanOrEqual((chart["_width"] as number) - 44);
+  });
+});
+
+describe("annotation-chart axes and readout", () => {
+  const H = 60 * M;
+  const yours = {
+    label: "shower",
+    confidence: 0.8,
+    examples: [],
+    source: "yours" as const,
+    count: 4,
+  };
+  const gas = (): AnnotationChart => {
+    const chart = document.createElement("annotation-chart") as AnnotationChart;
+    chart.entityId = "sensor.gas";
+    chart.unit = "ft³";
+    chart.cumulative = true;
+    chart.time = { language: "en-GB", timeZone: "UTC", hour12: false };
+    chart.range = { from: 0, to: 7 * 24 * H };
+    chart.points = [
+      [0, 12_403],
+      [3 * 24 * H, 12_417],
+      [6 * 24 * H, 12_431],
+    ];
+    return chart;
+  };
+
+  it("labels values with the unit, counting a meter up from the start", async () => {
+    const chart = gas();
+    document.body.appendChild(chart);
+    await chart.updateComplete;
+    const root = chart.shadowRoot!;
+    expect(root.querySelector("text.unit")!.textContent).toBe("ft³");
+    expect(
+      [...root.querySelectorAll("text.value")].map((t) => t.textContent)
+    ).toEqual(["0", "+10", "+20", "+30"]);
+    // A week: a date under each day, and a faint line at each midnight.
+    const days = [...root.querySelectorAll("text.axis")].map(
+      (t) => t.textContent
     );
+    expect(days).toContain("Thu 1 Jan");
+    expect(root.querySelectorAll("line.day").length).toBe(8);
+  });
+
+  it("keeps 14 crowded labels apart, above the line, shortened or as markers", async () => {
+    const chart = gas();
+    chart.range = { from: 0, to: 24 * H };
+    chart.changes = [
+      0.04, 0.18, 0.33, 0.52, 0.8, 0.83, 0.85, 0.87, 0.89, 0.9, 0.92, 0.94,
+      0.96, 0.98,
+    ].map((f, i) => ({
+      start_ms: f * 24 * H,
+      end_ms: f * 24 * H + 10 * M,
+      kind: "usage",
+      amount: 10 + i,
+      suggestions: [yours],
+    }));
+    document.body.appendChild(chart);
+    await chart.updateComplete;
+    const root = chart.shadowRoot!;
+    const texts = [...root.querySelectorAll<SVGTextElement>(".change-label")];
+    const pw = (chart["_width"] as number) - 44;
+    const spans = texts.map((t) => ({
+      y: Number(t.getAttribute("y")),
+      l: Number(t.getAttribute("x")),
+      r: Number(t.getAttribute("x")) + (t.textContent ?? "").length * 6.2,
+    }));
+    for (const s of spans) {
+      // In the strip above the plot, not over the line.
+      expect(s.y).toBeLessThan(28);
+      expect(s.l).toBeGreaterThanOrEqual(0);
+      expect(s.r).toBeLessThanOrEqual(pw);
+    }
+    for (const a of spans)
+      for (const b of spans)
+        if (a !== b && a.y === b.y) expect(a.r <= b.l || b.r <= a.l).toBe(true);
+    expect(texts.length).toBeGreaterThan(3);
+    expect(root.querySelectorAll("path.marker").length).toBe(14 - texts.length);
+    expect(texts[0].textContent).toMatch(/^shower\? · 10 ft³/);
+  });
+
+  it("reads out the time and value on hover, and what a change was", async () => {
+    const chart = gas();
+    chart.range = { from: 0, to: 24 * H };
+    chart.changes = [
+      {
+        start_ms: 7 * H + 22 * M,
+        end_ms: 7 * H + 35 * M,
+        kind: "usage",
+        amount: 14,
+        suggestions: [],
+      },
+    ];
+    document.body.appendChild(chart);
+    await chart.updateComplete;
+    const svg = chart.shadowRoot!.querySelector("svg")!;
+    svg.getBoundingClientRect = () =>
+      ({ left: 0, width: 600, top: 0, height: 122 }) as DOMRect;
+    const x = 44 + ((7.5 * H) / (24 * H)) * 556;
+    svg.dispatchEvent(
+      new PointerEvent("pointermove", { clientX: x, pointerType: "mouse" })
+    );
+    await chart.updateComplete;
+    const readout = chart.shadowRoot!.querySelector(".readout")!;
+    expect(readout.querySelector(".what")!.textContent).toBe(
+      "14 ft³ · 07:22–07:35 · 13 min"
+    );
+    expect(readout.textContent).toContain(
+      "12,403 ft³ (+0 ft³ since the start)"
+    );
+    svg.dispatchEvent(new PointerEvent("pointerleave"));
+    await chart.updateComplete;
+    expect(chart.shadowRoot!.querySelector(".readout")).toBeNull();
+  });
+
+  it("moves the readout with the arrow keys and notes a moment with Enter", async () => {
+    const chart = gas();
+    document.body.appendChild(chart);
+    await chart.updateComplete;
+    const svg = chart.shadowRoot!.querySelector("svg")!;
+    expect(svg.getAttribute("tabindex")).toBe("0");
+    svg.dispatchEvent(new KeyboardEvent("keydown", { key: "Home" }));
+    await chart.updateComplete;
+    const readout = chart.shadowRoot!.querySelector(".readout")!;
+    expect(readout.getAttribute("role")).toBe("status");
+    expect(readout.textContent).toContain("Thu 1 Jan, 00:00");
+    let detail: { start: number; end: number | null } | null = null;
+    chart.addEventListener(
+      "annotate",
+      (e) => (detail = (e as CustomEvent).detail)
+    );
+    svg.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight" }));
+    svg.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter" }));
+    expect(detail).toMatchObject({ start: (7 * 24 * H) / 48, end: null });
+  });
+
+  it("shows only the biggest few changes, and the rest on request", async () => {
+    const chart = gas();
+    chart.range = { from: 0, to: 24 * H };
+    chart.changes = Array.from({ length: 11 }, (_, i) => ({
+      start_ms: i * 2 * H,
+      end_ms: i * 2 * H + 10 * M,
+      kind: "usage",
+      amount: 2 ** i,
+      suggestions: [],
+    }));
+    document.body.appendChild(chart);
+    await chart.updateComplete;
+    const root = chart.shadowRoot!;
+    expect(root.querySelectorAll("[data-change]").length).toBe(8);
+    const more = root.querySelector<HTMLButtonElement>("button.more")!;
+    expect(more.textContent!.trim()).toBe("Show 3 more");
+    more.click();
+    await chart.updateComplete;
+    expect(root.querySelectorAll("[data-change]").length).toBe(11);
   });
 });
