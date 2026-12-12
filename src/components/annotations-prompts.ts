@@ -3,8 +3,11 @@ import {
   CHANGED_EVENT,
   answerPending,
   dismissPending,
+  fetchOptions,
   fetchPending,
+  setOptions,
 } from "../lib/api";
+import { dateText, clockSpan, timeOpts } from "../lib/axis";
 import { guessReasons } from "../lib/format";
 import type { HassLike, PendingChange } from "../lib/types";
 import { buttonStyles } from "./shared-styles";
@@ -17,12 +20,15 @@ export class AnnotationsPrompts extends LitElement {
     _items: { state: true },
     _busy: { state: true },
     _error: { state: true },
+    _on: { state: true },
   };
 
   declare hass?: HassLike;
   declare _items: PendingChange[] | null;
   declare _busy: Set<string>;
   declare _error: string;
+  /** Whether "What was that?" is turned on; null until known. */
+  declare _on: boolean | null;
   private _started = false;
   private _unsubscribe?: () => void;
 
@@ -31,6 +37,7 @@ export class AnnotationsPrompts extends LitElement {
     this._items = null;
     this._busy = new Set();
     this._error = "";
+    this._on = null;
   }
 
   static styles = [
@@ -91,6 +98,8 @@ export class AnnotationsPrompts extends LitElement {
 
   async refresh(): Promise<void> {
     if (!this.hass) return;
+    const options = await fetchOptions(this.hass).catch(() => null);
+    this._on = options ? options.detect : null;
     try {
       this._items = await fetchPending(this.hass);
       this._error = "";
@@ -136,7 +145,7 @@ export class AnnotationsPrompts extends LitElement {
     const busy = this._busy.has(item.id);
     const best = item.suggestions[0];
     return html`<div class="item" data-id=${item.id}>
-      <div class="what">${item.description}</div>
+      <div class="what">${this._what(item)}</div>
       ${best && best.confidence >= 0.1
         ? html`<div class="guess muted">
             Looks like:
@@ -187,9 +196,44 @@ export class AnnotationsPrompts extends LitElement {
     </div>`;
   }
 
+  /** "12 ft³ on Gas meter · Tue, Dec 8, 7:56–8:05 PM", in the user's own
+   * 12/24 h, like the charts. */
+  private _what(item: PendingChange): string {
+    if (!this.hass || !item.what) return item.description;
+    const opts = timeOpts(this.hass);
+    return `${item.what} · ${dateText(item.start, opts)}, ${clockSpan(
+      item.start,
+      item.end,
+      opts
+    )}`;
+  }
+
+  async turnOn(): Promise<void> {
+    if (!this.hass) return;
+    const options = await setOptions(this.hass, { detect: true });
+    this._on = options.detect;
+    void this.refresh();
+  }
+
   render() {
     if (this._items === null)
       return html`<div class="empty muted">Loading…</div>`;
+    if (this._on === false) {
+      const admin = this.hass?.user?.is_admin !== false;
+      return html`<div class="empty off">
+        <p>
+          <strong>“What was that?” is off.</strong> Nothing is queued here while
+          it is off, and you are never asked. Turn it on to have changes on the
+          entities you have annotated collected here (and, if you choose phones
+          in the options, sent as notifications).
+        </p>
+        ${admin
+          ? html`<button class="turn-on" @click=${() => this.turnOn()}>
+              Turn on “What was that?”
+            </button>`
+          : html`<p class="muted">An administrator can turn it on.</p>`}
+      </div>`;
+    }
     return html`${this._error
       ? html`<div class="empty error" role="alert">${this._error}</div>`
       : nothing}

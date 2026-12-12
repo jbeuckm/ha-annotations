@@ -272,4 +272,32 @@ describe("annotations-settings", () => {
       suggest_starters: true,
     });
   });
+
+  it("greys out each entity's Ask while prompts are off", async () => {
+    const { hass } = fakeHass({
+      "annotations/watched": () => ({
+        watched: [
+          {
+            entity_id: "sensor.gas",
+            enabled: true,
+            min_steps: null,
+            last_prompt: null,
+          },
+        ],
+      }),
+      "annotations/options": () => ({
+        options: { detect: false, suggest_starters: false },
+      }),
+    });
+    const el = document.createElement("annotations-settings") as HTMLElement & {
+      updateComplete: Promise<unknown>;
+    };
+    (el as unknown as { hass: unknown }).hass = hass;
+    document.body.appendChild(el);
+    await until(() => !!el.shadowRoot?.querySelector(".prompts-off"), "note");
+    const ask = el.shadowRoot!.querySelector<HTMLInputElement>(
+      'input[aria-label^="Ask about"]'
+    )!;
+    expect(ask.disabled).toBe(true);
+  });
 });

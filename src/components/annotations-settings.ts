@@ -65,10 +65,36 @@ export class AnnotationsSettings extends LitElement {
         border-top: 1px solid var(--divider-color, #eee);
       }
       input[type="number"] {
-        width: 7em;
+        width: 5.5em;
+        max-width: 100%;
       }
       section {
         margin-top: 20px;
+      }
+      .table {
+        overflow-x: auto;
+      }
+      label {
+        display: inline-flex;
+        gap: 6px;
+        align-items: baseline;
+      }
+      p,
+      td {
+        overflow-wrap: anywhere;
+      }
+      tr.off td {
+        opacity: 0.55;
+      }
+      /* A phone: each entity's settings under its name. */
+      @media (max-width: 480px) {
+        :host {
+          padding: 4px 12px 12px;
+        }
+        td,
+        th {
+          padding: 6px 2px;
+        }
       }
     `,
   ];
@@ -150,6 +176,11 @@ export class AnnotationsSettings extends LitElement {
         />
         Ask "What was that?" about new changes
       </label>
+      <p class="muted">
+        ${options.detect
+          ? "On: changes on the entities ticked under Ask below are collected in the What was that? tab (and sent to the phones chosen in Configure)."
+          : "Off: nothing is collected or asked, and the What was that? tab stays empty. The entities below keep their choices for when you turn it on."}
+      </p>
     </section>`;
   }
 
@@ -221,6 +252,8 @@ export class AnnotationsSettings extends LitElement {
     const hass = this.hass;
     if (!hass) return nothing;
     const admin = hass.user?.is_admin !== false;
+    // The per-entity choices only matter while prompts are on.
+    const asking = this._options?.detect !== false;
     return html`${this._suggestions(admin)}
       <section>
         <h3>"What was that?" prompts per entity</h3>
@@ -229,84 +262,94 @@ export class AnnotationsSettings extends LitElement {
           quiet hours and the default size are in Settings → Devices & services
           → Annotations → Configure.
         </p>
+        ${asking
+          ? nothing
+          : html`<p class="prompts-off" role="note">
+              “What was that?” is off, so these don't apply. Turn it on above to
+              choose which entities to ask about.
+            </p>`}
         ${this._watched === null
           ? html`<p class="muted">Loading…</p>`
           : this._watched.length
-            ? html`<table>
-                <tr>
-                  <th>Entity</th>
-                  <th>Ask</th>
-                  <th>Smallest change</th>
-                </tr>
-                ${this._watched.map(
-                  (w) =>
-                    html`<tr>
-                      <td>${entityName(hass, w.entity_id)}</td>
-                      <td>
-                        <input
-                          type="checkbox"
-                          aria-label="Ask about ${entityName(
-                            hass,
-                            w.entity_id
-                          )}"
-                          .checked=${w.enabled}
-                          ?disabled=${!admin}
-                          @change=${(e: Event) =>
-                            this._set(w.entity_id, {
-                              enabled: (e.target as HTMLInputElement).checked,
-                            })}
-                        />
-                      </td>
-                      <td>
-                        ${isPower(hass, w.entity_id)
-                          ? html`<input
-                                type="number"
-                                min="0"
-                                step="10"
-                                placeholder="300"
-                                aria-label="Smallest appliance to ask about on ${entityName(
-                                  hass,
-                                  w.entity_id
-                                )}"
-                                .value=${w.min_power == null
-                                  ? ""
-                                  : String(w.min_power)}
-                                ?disabled=${!admin}
-                                @change=${(e: Event) => {
-                                  const raw = (e.target as HTMLInputElement)
-                                    .value;
-                                  void this._set(w.entity_id, {
-                                    min_power: raw === "" ? null : Number(raw),
-                                  });
-                                }}
-                              />
-                              W`
-                          : html`<input
-                                type="number"
-                                min="1"
-                                max="100"
-                                placeholder="default"
-                                aria-label="Smallest change for ${entityName(
-                                  hass,
-                                  w.entity_id
-                                )}"
-                                .value=${w.min_steps === null
-                                  ? ""
-                                  : String(w.min_steps)}
-                                ?disabled=${!admin}
-                                @change=${(e: Event) => {
-                                  const raw = (e.target as HTMLInputElement)
-                                    .value;
-                                  void this._set(w.entity_id, {
-                                    min_steps: raw === "" ? null : Number(raw),
-                                  });
-                                }}
-                              />
-                              steps`}
-                      </td>
-                    </tr>`
-                )}
-              </table>`
+            ? html`<div class="table">
+                <table>
+                  <tr>
+                    <th>Entity</th>
+                    <th>Ask</th>
+                    <th>Smallest change</th>
+                  </tr>
+                  ${this._watched.map(
+                    (w) =>
+                      html`<tr class=${asking ? "" : "off"}>
+                        <td>${entityName(hass, w.entity_id)}</td>
+                        <td>
+                          <input
+                            type="checkbox"
+                            aria-label="Ask about ${entityName(
+                              hass,
+                              w.entity_id
+                            )}"
+                            .checked=${w.enabled}
+                            ?disabled=${!admin || !asking}
+                            @change=${(e: Event) =>
+                              this._set(w.entity_id, {
+                                enabled: (e.target as HTMLInputElement).checked,
+                              })}
+                          />
+                        </td>
+                        <td>
+                          ${isPower(hass, w.entity_id)
+                            ? html`<input
+                                  type="number"
+                                  min="0"
+                                  step="10"
+                                  placeholder="300"
+                                  aria-label="Smallest appliance to ask about on ${entityName(
+                                    hass,
+                                    w.entity_id
+                                  )}"
+                                  .value=${w.min_power == null
+                                    ? ""
+                                    : String(w.min_power)}
+                                  ?disabled=${!admin || !asking}
+                                  @change=${(e: Event) => {
+                                    const raw = (e.target as HTMLInputElement)
+                                      .value;
+                                    void this._set(w.entity_id, {
+                                      min_power:
+                                        raw === "" ? null : Number(raw),
+                                    });
+                                  }}
+                                />
+                                W`
+                            : html`<input
+                                  type="number"
+                                  min="1"
+                                  max="100"
+                                  placeholder="default"
+                                  aria-label="Smallest change for ${entityName(
+                                    hass,
+                                    w.entity_id
+                                  )}"
+                                  .value=${w.min_steps === null
+                                    ? ""
+                                    : String(w.min_steps)}
+                                  ?disabled=${!admin || !asking}
+                                  @change=${(e: Event) => {
+                                    const raw = (e.target as HTMLInputElement)
+                                      .value;
+                                    void this._set(w.entity_id, {
+                                      min_steps:
+                                        raw === "" ? null : Number(raw),
+                                    });
+                                  }}
+                                />
+                                steps`}
+                        </td>
+                      </tr>`
+                  )}
+                </table>
+              </div>`
             : html`<p class="muted">No entities annotated yet.</p>`}
       </section>
       ${this._syncLine()}

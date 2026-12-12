@@ -68,4 +68,56 @@ describe("annotations-prompts", () => {
       )
     ).toBe(false);
   });
+
+  it("writes the time in the user's 12/24 h, like the charts", async () => {
+    const { hass } = fakeHass({
+      "annotations/pending": () => ({
+        pending: [
+          {
+            ...ITEM,
+            start: 19 * 3_600_000 + 56 * 60_000,
+            end: 20 * 3_600_000 + 5 * 60_000,
+            what: "12 ft³ on Gas",
+          },
+        ],
+      }),
+    });
+    hass.locale = { language: "en-US", time_format: "12", time_zone: "server" };
+    hass.config = { time_zone: "UTC" };
+    const el = document.createElement(
+      "annotations-prompts"
+    ) as AnnotationsPrompts;
+    el.hass = hass;
+    document.body.appendChild(el);
+    await until(() => !!el.shadowRoot?.querySelector(".item"), "item");
+    expect(el.shadowRoot!.querySelector(".what")!.textContent).toBe(
+      "12 ft³ on Gas · Thu, Jan 1, 1970, 7:56–8:05 PM"
+    );
+  });
+
+  it("explains that it is off instead of listing prompts", async () => {
+    const { hass, sendMessagePromise } = fakeHass({
+      "annotations/options": () => ({
+        options: { detect: false, suggest_starters: false },
+      }),
+      "annotations/set_options": () => ({
+        options: { detect: true, suggest_starters: false },
+      }),
+    });
+    const el = document.createElement(
+      "annotations-prompts"
+    ) as AnnotationsPrompts;
+    el.hass = hass;
+    document.body.appendChild(el);
+    await until(() => !!el.shadowRoot?.querySelector(".off"), "off");
+    expect(el.shadowRoot!.textContent).toContain("is off");
+    el.shadowRoot!.querySelector<HTMLButtonElement>("button.turn-on")!.click();
+    await until(
+      () =>
+        sendMessagePromise.mock.calls.some(
+          ([m]) => (m as { type: string }).type === "annotations/set_options"
+        ),
+      "turned on"
+    );
+  });
 });

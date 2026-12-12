@@ -1,6 +1,7 @@
 import { LitElement, css, html, nothing } from "lit";
 import { listAnnotations } from "../lib/api";
-import { entityName, formatSpan } from "../lib/format";
+import { clockSpan, dateText, timeOpts } from "../lib/axis";
+import { entityName, entityUnit, formatAmount } from "../lib/format";
 import { colorFor } from "../lib/timeline";
 import type { Annotation, HassLike } from "../lib/types";
 import { buttonStyles } from "./shared-styles";
@@ -146,7 +147,7 @@ export class AnnotationsList extends LitElement {
                     <span class="meta">
                       <span class="label">${a.label}</span>
                       <span class="muted">
-                        · ${formatSpan(a.start, a.end, hass.locale?.language)}
+                        · ${when(hass, a)} ${amountOf(hass, a)}
                         ${a.entity_ids.length
                           ? `· ${a.entity_ids.map((id) => entityName(hass, id)).join(", ")}`
                           : "· General"}
@@ -158,6 +159,25 @@ export class AnnotationsList extends LitElement {
             </ul>`
           : html`<div class="empty muted">No annotations match.</div>`}`;
   }
+}
+
+/** "Wed, Dec 9, 5:21–5:33 PM", in HA's zone and 12/24 h. */
+function when(hass: HassLike, a: Annotation): string {
+  const opts = timeOpts(hass);
+  return `${dateText(a.start, opts)}, ${clockSpan(a.start, a.end, opts)}`;
+}
+
+/** "· 18 ft³" on its first entity, or "· ≈18 ft³" measured for one saved
+ * without an amount (not stored). Power sensors' energy is left out. */
+function amountOf(hass: HassLike, a: Annotation): string {
+  const first = a.entity_ids[0];
+  if (!first) return "";
+  const unit = entityUnit(hass, first);
+  if (/^k?W$/.test(unit)) return "";
+  const saved = a.parts?.[first]?.amount ?? a.amount;
+  if (saved != null) return `· ${formatAmount(saved, unit)}`;
+  const measured = a.estimated?.[first];
+  return measured != null ? `· ≈${formatAmount(measured, unit)}` : "";
 }
 
 if (!customElements.get("annotations-list")) {

@@ -37,6 +37,7 @@ export class AnnotationEditor extends LitElement {
     _error: { state: true },
     _snapped: { state: true },
     _guesses: { state: true },
+    _confirming: { state: true },
   };
 
   declare hass?: HassLike;
@@ -54,6 +55,8 @@ export class AnnotationEditor extends LitElement {
   declare _error: string;
   declare _snapped: string;
   declare _guesses: Suggestion[];
+  /** Asking "Delete …?" in the editor, not in a browser dialog. */
+  declare _confirming: boolean;
   private _guessFor = "";
   private _amount: number | null = null;
   private _parts: AnnotationDraft["parts"] = undefined;
@@ -73,6 +76,7 @@ export class AnnotationEditor extends LitElement {
     this._error = "";
     this._snapped = "";
     this._guesses = [];
+    this._confirming = false;
   }
 
   static styles = [
@@ -165,6 +169,7 @@ export class AnnotationEditor extends LitElement {
       this._snapped = "";
       this._guesses = [];
       this._guessFor = "";
+      this._confirming = false;
     }
   }
 
@@ -252,10 +257,19 @@ export class AnnotationEditor extends LitElement {
     }
   }
 
+  /** Delete, after "Delete …?" is confirmed in the editor itself. */
   async remove(): Promise<void> {
     const id = this.draft?.id;
     if (!this.hass || !id) return;
-    if (!confirm(`Delete "${this.draft?.label}"?`)) return;
+    if (!this._confirming) {
+      this._confirming = true;
+      await this.updateComplete;
+      this.renderRoot
+        .querySelector<HTMLButtonElement>("button.confirm-delete")
+        ?.focus();
+      return;
+    }
+    this._confirming = false;
     this._busy = true;
     try {
       await deleteAnnotation(this.hass, id);
@@ -298,6 +312,16 @@ export class AnnotationEditor extends LitElement {
     } catch (err) {
       this._snapped = (err as { message?: string })?.message ?? String(err);
     }
+    // Back to the label: typing goes there, not to Home Assistant's
+    // keyboard shortcuts.
+    await this.updateComplete;
+    this.focusLabel();
+  }
+
+  focusLabel(): void {
+    this.renderRoot
+      .querySelector<HTMLInputElement>("input[name=label]")
+      ?.focus({ preventScroll: true });
   }
 
   /** Attach an entity (any, not only those on screen). */
@@ -399,7 +423,11 @@ export class AnnotationEditor extends LitElement {
             .value=${toLocalInput(this._start)}
             @change=${(e: Event) => {
               const ms = fromLocalInput((e.target as HTMLInputElement).value);
-              if (ms !== null) this._start = ms;
+              // A new span: measured again when saved.
+              if (ms !== null && ms !== this._start) {
+                this._start = ms;
+                this._amount = null;
+              }
             }}
           />
         </label>
@@ -408,10 +436,11 @@ export class AnnotationEditor extends LitElement {
           <input
             type="datetime-local"
             .value=${this._end === null ? "" : toLocalInput(this._end)}
-            @change=${(e: Event) =>
-              (this._end = fromLocalInput(
-                (e.target as HTMLInputElement).value
-              ))}
+            @change=${(e: Event) => {
+              const end = fromLocalInput((e.target as HTMLInputElement).value);
+              if (end !== this._end) this._amount = null;
+              this._end = end;
+            }}
           />
         </label>
         <label
@@ -508,16 +537,35 @@ export class AnnotationEditor extends LitElement {
           Cancel
         </button>
         <span class="spacer"></span>
-        ${editing
-          ? html`<button
-              type="button"
-              class="quiet error"
-              @click=${() => this.remove()}
-              ?disabled=${this._busy}
-            >
-              Delete
-            </button>`
-          : nothing}
+        ${editing && this._confirming
+          ? html`<span class="confirm" role="alert"
+              >Delete “${this.draft.label}”? This can't be undone.
+              <button
+                type="button"
+                class="error confirm-delete"
+                @click=${() => this.remove()}
+                ?disabled=${this._busy}
+              >
+                Delete
+              </button>
+              <button
+                type="button"
+                class="quiet keep"
+                @click=${() => (this._confirming = false)}
+              >
+                Keep
+              </button></span
+            >`
+          : editing
+            ? html`<button
+                type="button"
+                class="quiet error delete"
+                @click=${() => this.remove()}
+                ?disabled=${this._busy}
+              >
+                Delete
+              </button>`
+            : nothing}
       </div>
     </form>`;
   }
