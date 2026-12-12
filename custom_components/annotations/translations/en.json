@@ -140,7 +140,7 @@
           "quiet_start": "No notifications between these times. Prompts found then still show in the panel and the To-do list, but are not sent later.",
           "announce_entity": "Leave empty to stay silent.",
           "min_steps": "A cumulative meter must change by this many of its smallest increments (a gas meter counting in 2 ft³ needs 6 ft³ at 3). Each entity can override it in the panel.",
-          "min_power": "On power sensors, an appliance drawing less than this (a fridge, about 120 W) is still shown on the timeline but never prompts. Each entity can override it in the panel.",
+          "min_power": "On power sensors, an appliance drawing less than this (a fridge, about 120 W) never prompts, and is summarised on the timeline instead of marked on its own. Each entity can override it in the panel.",
           "sidebar": "Off: use Home Assistant's own screens only (Calendar, To-do, Logbook, History, Assist). Dashboard cards keep working."
         }
       }

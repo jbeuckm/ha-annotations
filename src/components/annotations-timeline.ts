@@ -11,7 +11,6 @@ import {
   amountOver,
   entityName,
   entityUnit,
-  formatAmount,
   formatSpan,
   isCumulative,
   numericEntities,
@@ -670,7 +669,8 @@ export class AnnotationsTimeline extends LitElement {
     const first = shown[0][1];
     const last = shown[shown.length - 1][1];
     return html`<span class="muted period"
-      >+${formatAmount(Math.max(0, last - first), unit)} in this period · reads
+      >+${formatReading(Math.max(0, last - first), unit, hass.locale?.language)}
+      in this period · reads
       ${formatReading(last, unit, hass.locale?.language)}</span
     >`;
   }

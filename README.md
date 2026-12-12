@@ -90,6 +90,21 @@ charts, and Annotations doesn't patch them.
   one.
   - **Drag across a chart** (mouse or touch) to annotate a span, or tap to
     annotate a moment. Tap a band to edit or delete it.
+  - **Axes.** Each chart has times along the bottom, sized to the period
+    (every 1–3 hours over a day, dates over a week or a month), in Home
+    Assistant's time zone and 12/24 h setting, with faint lines at
+    midnight and a mark at "now". Values are on the left with the unit. A
+    meter (gas, water, energy) is labelled with how much it has gone up
+    since the period's start ("+20 ft³"), since its reading (12,431 ft³)
+    changes only in its last digits; the row header gives the period's
+    total and the current reading.
+  - **Readout.** Hover (desktop), press and hold (touch), or focus a chart
+    and use the arrow keys to read the time and value anywhere; over a
+    band or a change it also says what it is: "shower · 10:06–10:18 ·
+    12 min · 12 ft³". Enter notes a moment there.
+  - **Labels** sit above the plot, never on the line, with their amount
+    ("shower · 12 ft³"). When crowded they shorten to one word, and then
+    to a small marker; the readout gives the full text.
   - **Snap to change** narrows a rough selection to the change inside it.
   - The panel also has a filterable **List** tab, the **Library** and
     **Settings**.
@@ -125,9 +140,16 @@ length and time of day). The suggestion appears as "Looks like: shower
 (78%)":
 
 - in the editor when you drag across a change,
-- on the timeline, where changes with no annotation are dashed with their
-  best guess ("shower?"). Tap one to annotate it. Turn this off with **Show
-  unlabeled changes**.
+- on the timeline, with **Show unlabeled changes** (off by default).
+  Changes with no annotation are quiet dashed marks; hover or tap one for
+  its amount, time and length ("12 ft³ · 07:22–07:35 · 13 min"), and tap
+  to annotate it. Only a guess from your own labels is written on the
+  chart ("shower? · 14 ft³ · 07:22"), once you have annotated at least 3
+  like it and it matches with 60% confidence. At most 8 are drawn, the
+  biggest ("Show N more" for the rest). Frequent small changes are one
+  quiet band each stretch: a furnace's bursts on a gas meter (only
+  isolated burns of 12 ft³ or more, after 20 min of no gas, get their own
+  mark), and appliances under the minimum power (the fridge).
 - in "What was that?" prompts and notifications,
 - and by voice.
 
@@ -147,13 +169,19 @@ not part of the dryer's.
   "kettle: 1.8 kW, 3 min" and "dryer: 5 kW, 50 min" apart.
 - Steps that last under a minute (glitches) are ignored, as is an appliance
   that is still on, until it goes off.
+- A rise is paired with a fall at most 3 hours later, so a load that
+  changed while other things came and went isn't taken for one 20-hour
+  appliance.
+- An element cycling on its thermostat (an oven or dryer switching every
+  few minutes) is one block, not dozens of kettles.
 - Small appliances count too. A 120 W fridge cycle is found even on a day
-  with a 5 kW dryer: it shows as a dashed guess on the timeline, you can
-  tap it, snap to it or name it by voice, and once labelled it is learned
-  and suggested like anything else ("maybe fridge cycle" before that).
+  with a 5 kW dryer: you can snap to it or name it by voice, and once
+  labelled it is learned and suggested like anything else. On the
+  timeline appliances under the minimum power are summarised, not marked
+  one by one.
   It is not joined to a change on another meter that starts at the same
   time, so a fridge cycle beside the furnace stays its own change.
-- Prompts on power sensors are only for appliances drawing at least 300 W,
+- Prompts on power sensors are only for appliances drawing at least 500 W,
   so the phone isn't asking about the fridge all day. Change it in
   Configure, or per sensor in the panel's Settings (down to 0 W: ask about
   everything).
@@ -194,12 +222,17 @@ within a few minutes of each other are treated as one change.
 - Starter combinations cover a shower and a bath (water + gas), a
   dishwasher and a washing machine (water + power).
 
-Before you have your own examples, a small **starter library** of typical
-gas, water and electricity changes makes the first guesses: furnace cycle,
-shower, washing machine, kettle, electric dryer, EV charging and so on.
-These are shown as "maybe kettle". Once an entity has known changes of its
-own, those rank first unless a starter guess fits clearly better: a 5 ft³
-furnace cycle is "maybe furnace cycle", not a poor match to your shower.
+A small **starter library** of typical gas, water and electricity changes
+(furnace cycle, shower, washing machine, kettle, electric dryer and so on)
+can make guesses before you have your own examples. It is **off by
+default**: turn on **Suggest common appliances (starter guesses)** in
+Configure or the panel's Settings. Its guesses show as "maybe kettle" in
+the editor and prompts, never on the timeline. The gas ranges come from a
+real furnace (bursts of 2–10 ft³ over 2–12 min) and shower (12–30 ft³ over
+8–25 min, only after 20 min with no gas). One of your own labels ranks
+first once it is learned from at least 3 annotations and matches with 60%
+confidence; before that it competes on its confidence alone, so one
+"Sauna" isn't offered for every step on the power meter.
 A label you know across several meters is less likely when the others
 didn't change: gas alone is not your shower if your showers always used
 water too. The editor and prompts say so under the guesses ("shower: like
@@ -250,16 +283,17 @@ that?** tab.
 
 Configure it under Settings → Devices & services → Annotations → **Configure**:
 
-| Option                                                      | Default                             |
-| ----------------------------------------------------------- | ----------------------------------- |
-| Look for changes                                            | on (prompts only show in the panel) |
-| Ask on these phones (`notify.mobile_app_*`)                 | none                                |
-| Include quick-label buttons                                 | on                                  |
-| Also ask out loud on a voice assistant (`assist_satellite`) | off                                 |
-| At most one prompt per entity every                         | 30 min                              |
-| Quiet hours                                                 | 22:00–07:00                         |
-| Smallest change, in meter steps                             | 3                                   |
-| Smallest appliance to ask about on power sensors            | 300 W                               |
+| Option                                                      | Default     |
+| ----------------------------------------------------------- | ----------- |
+| Suggest common appliances (starter guesses)                 | off         |
+| Look for changes                                            | off         |
+| Ask on these phones (`notify.mobile_app_*`)                 | none        |
+| Include quick-label buttons                                 | on          |
+| Also ask out loud on a voice assistant (`assist_satellite`) | off         |
+| At most one prompt per entity every                         | 30 min      |
+| Quiet hours                                                 | 22:00–07:00 |
+| Smallest change, in meter steps                             | 3           |
+| Smallest appliance to ask about on power sensors            | 500 W       |
 
 In the panel's **Settings** tab you can turn prompts off for one entity or
 give it its own minimum.
@@ -404,6 +438,21 @@ Drag to annotate:
 Tap a change together, pick a guess and save:
 
 ![Tap a change together, pick "shower" and save](docs/screenshots/38-tap-change-together.gif)
+
+## Changes
+
+### 0.3.1
+
+- Charts have time and value axes, a readout on hover, press-and-hold or
+  the arrow keys, and labels with amounts that never overlap.
+- Calmer by default. "What was that?" prompts and starter guesses are
+  off until you turn them on; an install that saved its options keeps
+  its choice for prompts. **Show unlabeled changes** is off; when on,
+  changes are quiet marks, at most 8 a chart, and frequent small ones are
+  summarised.
+- Detection follows real usage: gas runs split at a 5 min pause, power
+  rises pair with falls within 3 h, cycling elements are one block, and
+  the power minimum is 500 W.
 
 ## Install
 
