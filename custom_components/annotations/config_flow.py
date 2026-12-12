@@ -27,6 +27,7 @@ from .const import (
     CONF_QUIET_END,
     CONF_QUIET_START,
     CONF_SIDEBAR,
+    CONF_SUGGEST_STARTERS,
     CONF_THROTTLE_MINUTES,
     DEFAULT_DETECT,
     DEFAULT_MIN_POWER,
@@ -35,6 +36,7 @@ from .const import (
     DEFAULT_QUIET_END,
     DEFAULT_QUIET_START,
     DEFAULT_SIDEBAR,
+    DEFAULT_SUGGEST_STARTERS,
     DEFAULT_THROTTLE_MINUTES,
     DOMAIN,
 )
@@ -88,6 +90,12 @@ class AnnotationsOptionsFlow(OptionsFlow):
             {
                 vol.Required(
                     CONF_SIDEBAR, default=current.get(CONF_SIDEBAR, DEFAULT_SIDEBAR)
+                ): selector.BooleanSelector(),
+                vol.Required(
+                    CONF_SUGGEST_STARTERS,
+                    default=current.get(
+                        CONF_SUGGEST_STARTERS, DEFAULT_SUGGEST_STARTERS
+                    ),
                 ): selector.BooleanSelector(),
                 vol.Required(
                     CONF_DETECT, default=current.get(CONF_DETECT, DEFAULT_DETECT)

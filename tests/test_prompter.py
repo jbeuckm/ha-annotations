@@ -72,9 +72,20 @@ def _shower_points():
     return pts
 
 
+# Both off by default; most tests here are about prompts and guesses.
+ON = {"detect": True, "suggest_starters": True}
+
+
 def _prompter(hass, store, **options):
     prompter = Prompter(
-        hass, store, {"quiet_start": "00:00", "quiet_end": "00:00", **options}
+        hass,
+        store,
+        {
+            "quiet_start": "00:00",
+            "quiet_end": "00:00",
+            **ON,
+            **options,
+        },
     )
     prompter._async_points = AsyncMock(return_value=_shower_points())
     return prompter
@@ -276,7 +287,9 @@ class DescribeTogether:
                 "amount": 1.5,
             }
         )
-        prompter = Prompter(hass, store, {"quiet_start": "00:00", "quiet_end": "00:00"})
+        prompter = Prompter(
+            hass, store, {"quiet_start": "00:00", "quiet_end": "00:00", **ON}
+        )
         prompter._async_points = AsyncMock(
             side_effect=lambda e, *_: (
                 _water_points() if e == "sensor.water" else _shower_points()
@@ -376,7 +389,7 @@ class DescribeSmallAppliances:
             prompter = Prompter(
                 hass,
                 store,
-                {"quiet_start": "00:00", "quiet_end": "00:00", **options},
+                {"quiet_start": "00:00", "quiet_end": "00:00", **ON, **options},
             )
             prompter._async_points = AsyncMock(return_value=_fridge_points())
             prompter._async_prompt = AsyncMock()
@@ -417,7 +430,7 @@ class DescribeOwnLabelsVsStarters:
                     "amount": 13,
                 }
             )
-        prompter = Prompter(hass, store, {})
+        prompter = Prompter(hass, store, dict(ON))
         item = {
             "entity_id": "sensor.gas",
             "entity_ids": ["sensor.gas"],
@@ -449,7 +462,7 @@ class DescribeOwnLabelsVsStarters:
                     },
                 }
             )
-        prompter = Prompter(hass, store, {})
+        prompter = Prompter(hass, store, dict(ON))
         flat = [(_ms(NOW - timedelta(hours=2)), 5000.0), (_ms(NOW), 5000.0)]
         prompter._async_points = AsyncMock(return_value=flat)
         item = {
@@ -542,7 +555,7 @@ class DescribeSmallSignals:
             prompter = Prompter(
                 hass,
                 store,
-                {"quiet_start": "00:00", "quiet_end": "00:00", **options},
+                {"quiet_start": "00:00", "quiet_end": "00:00", **ON, **options},
             )
             prompter._async_points = AsyncMock(return_value=_busy_day_points())
             prompter._async_prompt = AsyncMock()
@@ -574,3 +587,62 @@ class DescribeSmallSignals:
             )
         store.set_prompt_mode("sensor.power", "dryer", "suggest")
         assert await labelled().async_scan() == []
+
+
+class DescribeCalmerDefaults:
+    """0.3.1: prompts and starter guesses are opt-in."""
+
+    def it_asks_nothing_and_guesses_no_starters_by_default(self, hass, store):
+        prompter = Prompter(hass, store, {})
+        assert prompter.enabled is False
+        assert prompter.suggest_starters is False
+
+    def it_keeps_prompts_on_where_they_were_turned_on(self, hass, store):
+        # Saving the options stores every field, so an install that chose
+        # prompts keeps them.
+        assert Prompter(hass, store, {"detect": True}).enabled is True
+
+    async def it_offers_only_your_own_labels_without_starters(self, hass, store):
+        for day in range(1, 5):
+            start = _ms(NOW - timedelta(days=day, hours=9))
+            store.create(
+                {
+                    "label": "shower",
+                    "start_ms": start,
+                    "end_ms": start + 12 * MIN,
+                    "entity_ids": ["sensor.gas"],
+                    "amount": 13,
+                }
+            )
+        prompter = Prompter(hass, store, {"detect": True})
+        item = {
+            "entity_id": "sensor.gas",
+            "entity_ids": ["sensor.gas"],
+            "start": _ms(NOW - timedelta(minutes=30)),
+            "end": _ms(NOW - timedelta(minutes=20)),
+            "amount": 5,
+            "kind": "usage",
+        }
+        guesses = await prompter.async_suggest(item)
+        assert guesses
+        assert all(g["source"] == "yours" for g in guesses)
+        # How many of your own examples it rests on, for the timeline.
+        assert guesses[0]["count"] == 4
+
+    async def it_prompts_with_no_starter_guess(self, hass, store):
+        prompter = _prompter(hass, store, suggest_starters=False)
+        prompter._async_call = AsyncMock()
+        prompter.options["notify_targets"] = ["mobile_app_phone"]
+        item = {
+            "id": "p1",
+            "entity_id": "sensor.gas",
+            "entity_ids": ["sensor.gas"],
+            "start": _ms(NOW - timedelta(minutes=30)),
+            "end": _ms(NOW - timedelta(minutes=20)),
+            "amount": 5,
+            "kind": "usage",
+        }
+        await prompter._async_prompt(item)
+        message = prompter._async_call.await_args.args[2]["message"]
+        assert "Maybe" not in message
+        assert message.startswith("5 ft³ on")

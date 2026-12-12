@@ -265,13 +265,15 @@ export async function fetchChanges(
   hass: HassLike,
   entityId: string,
   start: number,
-  end: number
+  end: number,
+  limit?: number
 ): Promise<UnlabeledChange[]> {
   const result = await send<{ changes: UnlabeledChange[] }>(hass, {
     type: `${DOMAIN}/changes`,
     entity_id: entityId,
     start_ms: Math.round(start),
     end_ms: Math.round(end),
+    ...(limit ? { limit } : {}),
   });
   return result.changes ?? [];
 }
@@ -350,4 +352,28 @@ export async function forgetLabel(
     label,
     forgotten,
   });
+}
+
+/** The options Settings shows; both off unless turned on. */
+export interface Options {
+  suggest_starters: boolean;
+  detect: boolean;
+}
+
+export async function fetchOptions(hass: HassLike): Promise<Options> {
+  const result = await send<{ options: Options }>(hass, {
+    type: `${DOMAIN}/options`,
+  });
+  return result.options;
+}
+
+export async function setOptions(
+  hass: HassLike,
+  changes: Partial<Options>
+): Promise<Options> {
+  const result = await send<{ options: Options }>(hass, {
+    type: `${DOMAIN}/set_options`,
+    ...changes,
+  });
+  return result.options;
 }

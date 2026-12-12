@@ -13,6 +13,7 @@ from homeassistant.util import dt as dt_util
 
 from .const import (
     DEFAULT_MIN_POWER,
+    DEFAULT_SUGGEST_STARTERS,
     DOMAIN,
     EVENT_CHANGED,
     EVENT_LOGGED,
@@ -22,7 +23,7 @@ from .const import (
     LEVEL_MIN_SHARE,
 )
 from .detect import big_enough, covered, detect_changes
-from .library import build_library, suggest
+from .library import build_library, suggest, without_starters
 from .model import InvalidAnnotation
 from .store import AnnotationStore
 from .together import discount_missing, group_changes, partners, suggest_group
@@ -35,6 +36,13 @@ def get_store(hass: HomeAssistant) -> AnnotationStore:
     if store is None:
         raise HomeAssistantError("Annotations is not set up")
     return store
+
+
+def starters_on(hass: HomeAssistant) -> bool:
+    """Whether starter-library guesses are offered (an option, off by default)."""
+    data = getattr(hass, "data", None) or {}
+    prompter = data.get(DOMAIN, {}).get(KEY_PROMPTER)
+    return prompter.suggest_starters if prompter else DEFAULT_SUGGEST_STARTERS
 
 
 def _changed(
@@ -330,7 +338,8 @@ async def async_suggest(
         forgotten,
         limit,
     )
-    return await _async_discount(hass, entity_id, start_ms, end_ms, out, examples)
+    out = await _async_discount(hass, entity_id, start_ms, end_ms, out, examples)
+    return without_starters(out, starters_on(hass))
 
 
 async def _async_discount(
@@ -410,7 +419,9 @@ async def _async_group_suggestions(
         )
         for p in group["parts"]
     }
-    return suggest_group(group, annotations, states, forgotten, single)
+    return without_starters(
+        suggest_group(group, annotations, states, forgotten, single), starters_on(hass)
+    )
 
 
 async def async_suggest_span(
@@ -566,6 +577,7 @@ async def async_changes(
         guesses = await _async_discount(
             hass, entity_id, item["start_ms"], item["end_ms"], guesses, examples
         )
+        guesses = without_starters(guesses, starters_on(hass))
         out.append({**item, "suggestions": guesses[:2]})
     out.sort(key=lambda c: -abs(c.get("amount", c.get("change")) or 0))
     return sorted(out[:limit], key=lambda c: c["start_ms"])

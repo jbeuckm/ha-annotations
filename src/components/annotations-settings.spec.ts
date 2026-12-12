@@ -239,4 +239,37 @@ describe("annotations-settings", () => {
       min_power: 150,
     });
   });
+
+  it("turns starter guesses on, off by default", async () => {
+    let options = { suggest_starters: false, detect: false };
+    const { hass, sendMessagePromise } = fakeHass({
+      "annotations/watched": () => ({ watched: [] }),
+      "annotations/options": () => ({ options }),
+      "annotations/set_options": (msg) => {
+        options = { ...options, ...(msg as Partial<typeof options>) };
+        return { options };
+      },
+    });
+    const el = document.createElement(
+      "annotations-settings"
+    ) as AnnotationsSettings;
+    el.hass = hass;
+    document.body.appendChild(el);
+    await until(() => el._watched !== null, "loaded");
+    await el.updateComplete;
+    const box = el.shadowRoot!.querySelector<HTMLInputElement>(
+      "input[name=suggest_starters]"
+    )!;
+    expect(box.checked).toBe(false);
+    expect(el.shadowRoot!.textContent).toContain(
+      "Suggest common appliances (starter guesses)"
+    );
+    box.checked = true;
+    box.dispatchEvent(new Event("change"));
+    await until(() => el._options?.suggest_starters === true, "saved");
+    expect(sendMessagePromise).toHaveBeenCalledWith({
+      type: "annotations/set_options",
+      suggest_starters: true,
+    });
+  });
 });

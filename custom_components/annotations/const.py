@@ -33,8 +33,12 @@ CONF_QUIET_END = "quiet_end"
 CONF_MIN_STEPS = "min_steps"
 CONF_MIN_POWER = "min_power"
 CONF_SIDEBAR = "sidebar"
+# Guesses from the starter library ("maybe furnace cycle?"), off until asked
+# for: only your own labels are suggested by default.
+CONF_SUGGEST_STARTERS = "suggest_starters"
 
-DEFAULT_DETECT = True
+# Prompts are opt-in; an install that saved its options keeps its choice.
+DEFAULT_DETECT = False
 DEFAULT_QUICK_LABELS = True
 DEFAULT_THROTTLE_MINUTES = 30
 DEFAULT_QUIET_START = "22:00:00"
@@ -43,6 +47,7 @@ DEFAULT_MIN_STEPS = 3
 # On power sensors, appliances drawing less than this (W) never prompt.
 DEFAULT_MIN_POWER = 300
 DEFAULT_SIDEBAR = True
+DEFAULT_SUGGEST_STARTERS = False
 
 SCAN_MINUTES = 10
 SCAN_LOOKBACK_HOURS = 6

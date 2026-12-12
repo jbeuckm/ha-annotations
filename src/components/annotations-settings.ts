@@ -2,8 +2,11 @@ import { LitElement, css, html, nothing } from "lit";
 import {
   datapointsStatus,
   exportDatapoints,
+  fetchOptions,
   fetchWatched,
+  setOptions,
   setWatched,
+  type Options,
   syncDatapoints,
 } from "../lib/api";
 import { entityName } from "../lib/format";
@@ -20,6 +23,7 @@ export class AnnotationsSettings extends LitElement {
     _message: { state: true },
     _syncError: { state: true },
     _busy: { state: true },
+    _options: { state: true },
   };
 
   declare hass?: HassLike;
@@ -29,6 +33,8 @@ export class AnnotationsSettings extends LitElement {
   /** Why Data Points' sync status or Sync now failed, if it did. */
   declare _syncError: string;
   declare _busy: boolean;
+  /** Starter guesses and prompts, or null until loaded (or unavailable). */
+  declare _options: Options | null;
   private _started = false;
 
   constructor() {
@@ -38,6 +44,7 @@ export class AnnotationsSettings extends LitElement {
     this._message = "";
     this._syncError = "";
     this._busy = false;
+    this._options = null;
   }
 
   static styles = [
@@ -76,13 +83,15 @@ export class AnnotationsSettings extends LitElement {
   async refresh(): Promise<void> {
     if (!this.hass) return;
     const hass = this.hass;
-    const [watched, sync] = await Promise.all([
+    const [watched, sync, options] = await Promise.all([
       fetchWatched(hass),
       datapointsStatus(hass).catch((err: unknown) => {
         this._syncError = `Could not check sync with Data Points: ${errorText(err)}`;
         return null;
       }),
+      fetchOptions(hass).catch(() => null),
     ]);
+    this._options = options;
     this._watched = watched;
     this._sync = sync;
     if (sync) this._syncError = "";
@@ -98,6 +107,50 @@ export class AnnotationsSettings extends LitElement {
   ) {
     if (!this.hass) return;
     this._watched = await setWatched(this.hass, entityId, changes);
+  }
+
+  private async _setOption(changes: Partial<Options>) {
+    if (!this.hass) return;
+    this._options = await setOptions(this.hass, changes);
+  }
+
+  private _suggestions(admin: boolean) {
+    const options = this._options;
+    if (!options) return nothing;
+    return html`<section class="suggestions">
+      <h3>Suggestions</h3>
+      <label>
+        <input
+          type="checkbox"
+          name="suggest_starters"
+          .checked=${options.suggest_starters}
+          ?disabled=${!admin}
+          @change=${(e: Event) =>
+            this._setOption({
+              suggest_starters: (e.target as HTMLInputElement).checked,
+            })}
+        />
+        Suggest common appliances (starter guesses)
+      </label>
+      <p class="muted">
+        Off: only your own labels are suggested, once you have labelled a few
+        changes like it. On: also guesses like "maybe furnace cycle?" in the
+        editor and in prompts.
+      </p>
+      <label>
+        <input
+          type="checkbox"
+          name="detect"
+          .checked=${options.detect}
+          ?disabled=${!admin}
+          @change=${(e: Event) =>
+            this._setOption({
+              detect: (e.target as HTMLInputElement).checked,
+            })}
+        />
+        Ask "What was that?" about new changes
+      </label>
+    </section>`;
   }
 
   async syncNow(): Promise<void> {
@@ -168,7 +221,8 @@ export class AnnotationsSettings extends LitElement {
     const hass = this.hass;
     if (!hass) return nothing;
     const admin = hass.user?.is_admin !== false;
-    return html`<section>
+    return html`${this._suggestions(admin)}
+      <section>
         <h3>"What was that?" prompts per entity</h3>
         <p class="muted">
           Entities are watched once you have annotated them. Prompts, phones,

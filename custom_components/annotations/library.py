@@ -242,7 +242,7 @@ def suggest(
         why = f"like your {noun}"
         if signature["typical"]:
             why += f" (usually {signature['typical']})"
-        out.append({**item, "source": "yours", "why": why})
+        out.append({**item, "source": "yours", "why": why, "count": count})
     have = {s["label"].lower() for s in out} | set(by_label)
     for guess in starter_guesses(change, attributes):
         if guess["label"].lower() in have:
@@ -251,3 +251,12 @@ def suggest(
             continue
         out.append({**guess, "examples": []})
     return rank(out)[:limit]
+
+
+def without_starters(
+    suggestions: list[dict[str, Any]], starters: bool
+) -> list[dict[str, Any]]:
+    """Only guesses from your own labels, unless starter guesses are on."""
+    if starters:
+        return suggestions
+    return [s for s in suggestions if s.get("source") != "typical"]

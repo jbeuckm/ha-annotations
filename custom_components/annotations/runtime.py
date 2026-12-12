@@ -26,6 +26,7 @@ from .const import (
     CONF_QUICK_LABELS,
     CONF_QUIET_END,
     CONF_QUIET_START,
+    CONF_SUGGEST_STARTERS,
     CONF_THROTTLE_MINUTES,
     DEFAULT_DETECT,
     DEFAULT_MIN_POWER,
@@ -33,6 +34,7 @@ from .const import (
     DEFAULT_QUICK_LABELS,
     DEFAULT_QUIET_END,
     DEFAULT_QUIET_START,
+    DEFAULT_SUGGEST_STARTERS,
     DEFAULT_THROTTLE_MINUTES,
     DOMAIN,
     EVENT_CHANGED,
@@ -55,7 +57,7 @@ from .detect import (
     parse_action,
 )
 from .edges import applies
-from .library import forget_key, suggest
+from .library import forget_key, suggest, without_starters
 from .manager import async_create
 from .store import AnnotationStore
 from .together import (
@@ -101,6 +103,10 @@ class Prompter:
         if isinstance(targets, str):
             targets = [targets]
         return [t.strip().removeprefix("notify.") for t in targets if t and t.strip()]
+
+    @property
+    def suggest_starters(self) -> bool:
+        return bool(self.options.get(CONF_SUGGEST_STARTERS, DEFAULT_SUGGEST_STARTERS))
 
     @property
     def quick_labels(self) -> bool:
@@ -407,7 +413,9 @@ class Prompter:
         entity first, then the starter library for its kind of meter. For
         meters that changed together, what they look like as one change."""
         if item.get("parts"):
-            return await self._async_suggest_group(item)
+            return without_starters(
+                await self._async_suggest_group(item), self.suggest_starters
+            )
         examples = await self.hass.async_add_executor_job(
             partial(self.store.list, entity_ids=[item["entity_id"]], limit=500)
         )
@@ -427,7 +435,9 @@ class Prompter:
             dt_util.get_default_time_zone(),
             forgotten,
         )
-        return await self._async_discount(item, out)
+        return without_starters(
+            await self._async_discount(item, out), self.suggest_starters
+        )
 
     async def _async_discount(
         self, item: dict[str, Any], out: list[dict[str, Any]]

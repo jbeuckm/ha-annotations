@@ -12,7 +12,11 @@ from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError
 
 from .const import (
+    CONF_DETECT,
+    CONF_SUGGEST_STARTERS,
+    DEFAULT_DETECT,
     DEFAULT_MIN_STEPS,
+    DEFAULT_SUGGEST_STARTERS,
     DOMAIN,
     KEY_DATAPOINTS,
     KEY_PROMPTER,
@@ -63,6 +67,8 @@ def async_register(hass: HomeAssistant) -> None:
         ws_rename_label,
         ws_forget,
         ws_set_prompt,
+        ws_options,
+        ws_set_options,
         ws_datapoints_status,
         ws_datapoints_sync,
         ws_datapoints_export,
@@ -381,7 +387,7 @@ async def _min_steps(hass: HomeAssistant, entity_id: str) -> float:
 async def _changes(hass: HomeAssistant, msg: dict) -> list[dict]:
     steps = await _min_steps(hass, msg["entity_id"])
     return await async_changes(
-        hass, msg["entity_id"], msg["start_ms"], msg["end_ms"], steps
+        hass, msg["entity_id"], msg["start_ms"], msg["end_ms"], steps, msg["limit"]
     )
 
 
@@ -391,6 +397,9 @@ async def _changes(hass: HomeAssistant, msg: dict) -> list[dict]:
         vol.Required("entity_id"): str,
         vol.Required("start_ms"): int,
         vol.Required("end_ms"): int,
+        # The biggest this many; the timeline asks for more, to summarise
+        # frequent small ones (furnace cycling) instead of hiding them.
+        vol.Optional("limit", default=20): vol.All(int, vol.Range(min=1, max=200)),
     }
 )
 @websocket_api.async_response
@@ -501,6 +510,57 @@ async def ws_set_prompt(hass: HomeAssistant, connection, msg: dict[str, Any]) ->
         async_set_prompt_mode(hass, msg["entity_id"], msg["label"], msg["mode"]),
         None,
     )
+
+
+def _entry(hass: HomeAssistant):
+    entries = hass.config_entries.async_entries(DOMAIN)
+    if not entries:
+        raise HomeAssistantError("Annotations is not set up")
+    return entries[0]
+
+
+def _options(hass: HomeAssistant) -> dict[str, bool]:
+    options = _entry(hass).options
+    return {
+        "suggest_starters": bool(
+            options.get(CONF_SUGGEST_STARTERS, DEFAULT_SUGGEST_STARTERS)
+        ),
+        "detect": bool(options.get(CONF_DETECT, DEFAULT_DETECT)),
+    }
+
+
+@websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/options"})
+@callback
+def ws_options(hass: HomeAssistant, connection, msg: dict[str, Any]) -> None:
+    """The options Settings shows: starter guesses and prompts on or off."""
+    try:
+        connection.send_result(msg["id"], {"options": _options(hass)})
+    except HomeAssistantError as err:
+        connection.send_error(msg["id"], "invalid", str(err))
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{DOMAIN}/set_options",
+        vol.Optional("suggest_starters"): bool,
+        vol.Optional("detect"): bool,
+    }
+)
+@websocket_api.require_admin
+@callback
+def ws_set_options(hass: HomeAssistant, connection, msg: dict[str, Any]) -> None:
+    """Change those options, as the options flow would (it reloads)."""
+    try:
+        entry = _entry(hass)
+        changes = {
+            key: msg[key] for key in ("suggest_starters", "detect") if key in msg
+        }
+        hass.config_entries.async_update_entry(
+            entry, options={**entry.options, **changes}
+        )
+        connection.send_result(msg["id"], {"options": _options(hass)})
+    except HomeAssistantError as err:
+        connection.send_error(msg["id"], "invalid", str(err))
 
 
 def _datapoints(hass: HomeAssistant):
