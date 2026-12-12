@@ -312,7 +312,7 @@ export class AnnotationChart extends LitElement {
     }
     .background-wash {
       fill: var(--secondary-text-color, #777);
-      fill-opacity: 0.12;
+      fill-opacity: 0.09;
       pointer-events: none;
     }
     .bar {

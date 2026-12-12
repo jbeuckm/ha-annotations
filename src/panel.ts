@@ -86,6 +86,22 @@ export class AnnotationsPanel extends LitElement {
       font-size: 0.8em;
       text-align: center;
     }
+    /* A phone: the five tabs fit on one line (none cut off at the edge). */
+    @media (max-width: 480px) {
+      header {
+        padding: 0 4px;
+      }
+      [role="tablist"] {
+        margin-left: 0;
+        width: 100%;
+        justify-content: space-between;
+        overflow-x: visible;
+      }
+      [role="tab"] {
+        padding: 8px 4px;
+        font-size: 0.92em;
+      }
+    }
     main {
       max-width: 1200px;
       margin: 16px auto;

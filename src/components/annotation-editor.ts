@@ -11,12 +11,12 @@ import {
   formatAmount,
   formatDraw,
   entityUnit,
-  formatSpan,
   fromLocalInput,
   parseTags,
   toLocalInput,
   guessReasons,
 } from "../lib/format";
+import { clockSpan, dateText, timeOpts } from "../lib/axis";
 import type { AnnotationDraft, HassLike, Suggestion } from "../lib/types";
 import { buttonStyles } from "./shared-styles";
 
@@ -365,7 +365,8 @@ export class AnnotationEditor extends LitElement {
       <div class="muted">
         ${editing ? "Edit" : "New"}
         ${this._entities.length ? "annotation" : "general annotation"} ·
-        ${formatSpan(this._start, this._end, hass.locale?.language)}
+        ${dateText(this._start, timeOpts(hass))},
+        ${clockSpan(this._start, this._end, timeOpts(hass))}
       </div>
       <div class="grid">
         <label class="wide"

@@ -205,6 +205,18 @@ export class AnnotationsTimeline extends LitElement {
       .row header .period {
         font-size: 0.9em;
       }
+      .row header button.rate {
+        white-space: nowrap;
+      }
+      @media (max-width: 480px) {
+        .row header {
+          flex-wrap: wrap;
+        }
+        .row header .period {
+          order: 3;
+          flex-basis: 100%;
+        }
+      }
       .general-row header .name {
         flex: none;
         font-weight: 500;
@@ -283,7 +295,7 @@ export class AnnotationsTimeline extends LitElement {
         background: rgba(255, 152, 0, 0.12);
       }
       .key.together {
-        border: 2px solid #1e88e5;
+        border: 2px dotted #1e88e5;
         background: rgba(30, 136, 229, 0.15);
       }
       .key.shaded {
