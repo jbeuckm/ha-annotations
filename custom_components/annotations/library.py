@@ -16,7 +16,7 @@ from typing import Any
 
 from .priors import confident_own, family, rank, starter_guesses, starters_for
 from .suggest import rank_labels
-from .together import for_entity, known_groups, starter_groups_for
+from .together import for_entity, known_groups, no_change, starter_groups_for
 
 _PARTS = (
     (0, 5, "nights"),
@@ -154,6 +154,8 @@ def build_library(
     names: dict[tuple[str, str], str] = {}
     for annotation in annotations:
         for entity_id in annotation["entity_ids"]:
+            if no_change(annotation, entity_id):
+                continue  # ticked, but this meter didn't change
             key = (entity_id, annotation["label"].lower())
             groups[key].append(for_entity(annotation, entity_id))
             # The most recent spelling wins.
@@ -232,6 +234,7 @@ def suggest(
         for e in examples
         if entity_id in e.get("entity_ids", [entity_id])
         and forget_key(entity_id, e["label"]) not in forgotten
+        and not no_change(e, entity_id)
     ]
     unit = _unit(attributes)
     by_label: dict[str, list[dict]] = defaultdict(list)

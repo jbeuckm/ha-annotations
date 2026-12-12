@@ -32,6 +32,7 @@ from .manager import (
     async_import,
     async_library,
     async_list,
+    async_own_parts,
     async_propose,
     async_rename_label,
     async_set_forgotten,
@@ -63,6 +64,7 @@ def async_register(hass: HomeAssistant) -> None:
         ws_changes,
         ws_changes_together,
         ws_suggest_together,
+        ws_parts,
         ws_rename_label,
         ws_forget,
         ws_set_prompt,
@@ -430,6 +432,26 @@ async def ws_changes_together(
 ) -> None:
     """Unannotated changes where several entities changed together."""
     await _run(connection, msg, _changes_together(hass, msg), "groups")
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{DOMAIN}/parts",
+        vol.Required("entity_ids"): vol.All([str], vol.Length(min=1, max=20)),
+        vol.Required("start_ms"): int,
+        vol.Required("end_ms"): int,
+    }
+)
+@websocket_api.async_response
+async def ws_parts(hass: HomeAssistant, connection, msg: dict[str, Any]) -> None:
+    """Each entity's own change near a span, measured as Snap measures it.
+    Saves nothing."""
+    await _run(
+        connection,
+        msg,
+        async_own_parts(hass, msg["entity_ids"], msg["start_ms"], msg["end_ms"]),
+        "parts",
+    )
 
 
 @websocket_api.websocket_command(

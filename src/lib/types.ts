@@ -46,6 +46,21 @@ export interface Annotation {
   updated?: number;
 }
 
+/** One meter's own part of an annotation on several. */
+export interface DraftPart {
+  amount: number | null;
+  start_ms: number | null;
+  end_ms: number | null;
+}
+
+/** One entity's own change near a span (annotations/parts). */
+export interface FoundPart extends DraftPart {
+  /** How long after the change the span is about it started. */
+  lag_ms?: number;
+  /** It started with the others, as a change together would. */
+  together: boolean;
+}
+
 /** Fields for creating or editing an annotation. */
 export interface AnnotationDraft {
   id?: string;
@@ -56,11 +71,9 @@ export interface AnnotationDraft {
   tags: string[];
   entity_ids: string[];
   amount?: number | null;
-  /** For meters that changed together: each one's own amount and span. */
-  parts?: Record<
-    string,
-    { amount: number | null; start_ms: number; end_ms: number }
-  >;
+  /** On several meters: each one's own amount and span. A meter that
+   * didn't change has amount 0 and no span ("no change"). */
+  parts?: Record<string, DraftPart>;
   /** What a change together looked like when it was found, from its
    * parts: kept while the span and meters stay as they were. */
   suggestions?: Suggestion[];

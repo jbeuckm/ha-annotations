@@ -221,6 +221,14 @@ within a few minutes of each other are treated as one change.
 - In the editor, **On** lists every meter on screen with a checkbox, ticked
   for the ones that changed, and shows each one's own amount ("Water ·
   18 gal", "Gas · 12 ft³"). Untick one that doesn't belong.
+- Each meter of an annotation on several is measured over its own change,
+  found near the span the way a change together is, whichever way you
+  made it. Snap finds every ticked meter's change (the shower's gas starts
+  and ends a little after its water) and widens the span to cover them
+  all; ticking a meter measures its change straight away; a save finds any
+  that are missing. A span you set yourself is kept as it is, and each
+  meter's part keeps its own times. A ticked meter that didn't change shows
+  "no change" and isn't learned.
 - An annotation on several meters keeps each meter's own amount. The
   library learns the label both per meter and as one known change across
   them: "shower: water 16–20 gal + gas 11–12 ft³ (from +1 min)".
@@ -514,6 +522,11 @@ Tap a change together, pick a guess and save:
 - Focus stays in the label after Snap; Delete asks in the editor; the
   Settings tab fits a phone.
 - **Per hour** view for meters.
+- On an annotation across several meters, each meter is measured over its
+  own change, found the way a change together is, so dragging on the water
+  and ticking gas gives the shower's gas its 18 ft³ (not the 12 ft³ that
+  fell inside the water's span), the same as tapping the change together.
+  A ticked meter that didn't change says "no change".
 
 ## Install
 
@@ -559,7 +572,9 @@ restart.
   `end_ms`) returns unannotated changes where several entities changed
   together, each with its parts and guesses; `annotations/suggest_together`
   (`entity_ids`, `start_ms`, `end_ms`) suggests labels for a span across
-  several entities. `annotations/create` and `annotations/update` take an
+  several entities; `annotations/parts` (`entity_ids`, `start_ms`,
+  `end_ms`) finds each entity's own change near a span and measures it,
+  saving nothing. `annotations/create` and `annotations/update` take an
   optional `parts` map of each entity's own `amount`, `start_ms` and
   `end_ms`.
 - **Settings:** `annotations/watched` and `annotations/set_watched`.

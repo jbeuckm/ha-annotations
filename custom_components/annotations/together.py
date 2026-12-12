@@ -211,6 +211,82 @@ def _rejoin(
     return out
 
 
+def own_parts(
+    found: dict[str, list[dict[str, Any]]],
+    start_ms: float,
+    end_ms: float,
+    anchor: dict[str, Any] | None = None,
+    lag_ms: float = LAG_MS,
+) -> dict[str, dict[str, Any] | None]:
+    """Each entity's own change near a span, as a change together is put
+    together: {entity_id: {start_ms, end_ms, amount, kind, lag_ms}}, or None
+    for an entity that didn't change. `found` holds each entity's usage
+    changes ({start_ms, end_ms, amount}), its order the annotation's.
+
+    The change the span is about anchors it: `anchor` if given (a part
+    already measured), else the first entity's change that overlaps the span
+    most. Every entity's part is its change near the span (within `lag_ms`)
+    that starts closest to the anchor, with its later changes inside the
+    whole group's span added, like a dishwasher's further fills."""
+
+    def near(change: dict[str, Any], slack: float) -> bool:
+        return (
+            change["start_ms"] <= end_ms + slack
+            and change["end_ms"] >= start_ms - slack
+        )
+
+    def overlap(change: dict[str, Any]) -> float:
+        return min(change["end_ms"], end_ms) - max(change["start_ms"], start_ms)
+
+    usage = {
+        e: [c for c in changes if c.get("amount") is not None]
+        for e, changes in found.items()
+    }
+    if anchor is None:
+        for changes in usage.values():
+            inside = [c for c in changes if near(c, 0)]
+            if inside:
+                anchor = max(inside, key=lambda c: (overlap(c), abs(_amount(c) or 0)))
+                break
+    picked: dict[str, dict[str, Any] | None] = {}
+    for entity_id, changes in usage.items():
+        close = [c for c in changes if near(c, lag_ms)]
+        if not close:
+            picked[entity_id] = None
+            continue
+        if anchor is not None:
+            best = min(
+                close,
+                key=lambda c: (abs(c["start_ms"] - anchor["start_ms"]), -overlap(c)),
+            )
+        else:
+            best = max(close, key=lambda c: (overlap(c), abs(_amount(c) or 0)))
+        picked[entity_id] = {
+            "start_ms": best["start_ms"],
+            "end_ms": best["end_ms"],
+            "amount": _amount(best),
+            "kind": best.get("kind"),
+        }
+    spans = [p for p in picked.values() if p is not None]
+    if not spans:
+        return picked
+    first = min(p["start_ms"] for p in spans)
+    last = max(p["end_ms"] for p in spans)
+    for entity_id, part in picked.items():
+        if part is None:
+            continue
+        for change in usage[entity_id]:
+            inside = first <= change["start_ms"] and change["end_ms"] <= last
+            if inside and change["start_ms"] > part["end_ms"]:
+                part["end_ms"] = change["end_ms"]
+                if part["amount"] is not None and _amount(change) is not None:
+                    part["amount"] += _amount(change)
+    origin = anchor["start_ms"] if anchor is not None else first
+    for part in spans:
+        part["lag_ms"] = part["start_ms"] - origin
+    return picked
+
+
 # ── the library ───────────────────────────────────────────────────────────
 
 
@@ -219,7 +295,7 @@ def parts_of(annotation: dict[str, Any]) -> dict[str, dict[str, Any]]:
     falling back to the annotation's span."""
     out = {}
     for entity_id, part in (annotation.get("parts") or {}).items():
-        if part.get("amount") is None:
+        if part.get("amount") is None or no_change(annotation, entity_id):
             continue
         start = (
             part.get("start") if part.get("start") is not None else annotation["start"]
@@ -227,6 +303,18 @@ def parts_of(annotation: dict[str, Any]) -> dict[str, dict[str, Any]]:
         end = part.get("end") if part.get("end") is not None else annotation.get("end")
         out[entity_id] = {"amount": part["amount"], "start": start, "end": end}
     return out
+
+
+def no_change(annotation: dict[str, Any], entity_id: str) -> bool:
+    """Whether a meter ticked on an annotation across several entities had
+    no change of its own near it (stored as amount 0 with no span)."""
+    part = (annotation.get("parts") or {}).get(entity_id)
+    return (
+        len(annotation.get("entity_ids") or []) > 1
+        and part is not None
+        and part.get("amount") == 0
+        and part.get("start") is None
+    )
 
 
 def for_entity(annotation: dict[str, Any], entity_id: str) -> dict[str, Any]:

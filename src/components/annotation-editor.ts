@@ -1,6 +1,7 @@
 import { LitElement, css, html, nothing } from "lit";
 import {
   deleteAnnotation,
+  findParts,
   proposeSpans,
   saveAnnotation,
   suggestLabels,
@@ -17,7 +18,13 @@ import {
   guessReasons,
 } from "../lib/format";
 import { clockSpan, dateText, timeOpts } from "../lib/axis";
-import type { AnnotationDraft, HassLike, Suggestion } from "../lib/types";
+import type {
+  AnnotationDraft,
+  DraftPart,
+  FoundPart,
+  HassLike,
+  Suggestion,
+} from "../lib/types";
 import { buttonStyles } from "./shared-styles";
 
 /** Create or edit one annotation. Emits `saved`, `deleted` and `cancel`. */
@@ -244,10 +251,9 @@ export class AnnotationEditor extends LitElement {
         tags: parseTags(this._tags),
         entity_ids: this._entities,
         amount: this._amount,
-        parts:
-          this._start === this.draft?.start && this._end === this.draft?.end
-            ? this._parts
-            : undefined,
+        // Each meter's own part, found by Snap, a tick or the change
+        // together; the server finds any that are missing.
+        parts: this._parts,
       });
       this._emit("saved", { annotation: saved });
     } catch (err) {
@@ -281,7 +287,8 @@ export class AnnotationEditor extends LitElement {
     }
   }
 
-  /** Narrow a rough selection to the change inside it. */
+  /** Narrow a rough selection to the change inside it. On several meters,
+   * each one's own change near it: the span then covers all of them. */
   async snap(): Promise<void> {
     if (!this.hass || !this._entities.length) return;
     const entityId = this._entities[0];
@@ -289,26 +296,33 @@ export class AnnotationEditor extends LitElement {
     const start = this._end === null ? this._start - 30 * 60_000 : this._start;
     try {
       const [best] = await proposeSpans(this.hass, entityId, start, end);
-      if (!best) {
+      if (this._entities.length > 1) {
+        const found = best && best.end_ms > best.start_ms;
+        await this._snapParts(
+          found ? best.start_ms : start,
+          found ? best.end_ms : end
+        );
+      } else if (!best) {
         this._snapped = "No clear change in that span.";
         return;
-      }
-      this._start = best.start_ms;
-      this._end = best.end_ms > best.start_ms ? best.end_ms : null;
-      const size = best.amount ?? best.change;
-      if (best.amount !== undefined) this._amount = best.amount;
-      this._snapped =
-        best.kind === "on_off" && best.step !== undefined
-          ? `Snapped to one appliance's on and off: ${formatDraw(
-              best.step,
-              entityUnit(this.hass, entityId)
-            )} for ${Math.round((best.end_ms - best.start_ms) / 60_000)} min.`
-          : size === undefined
-            ? `Snapped to the ${best.kind}.`
-            : `Snapped to the ${best.kind}: ${formatAmount(
-                size,
+      } else {
+        this._start = best.start_ms;
+        this._end = best.end_ms > best.start_ms ? best.end_ms : null;
+        const size = best.amount ?? best.change;
+        if (best.amount !== undefined) this._amount = best.amount;
+        this._snapped =
+          best.kind === "on_off" && best.step !== undefined
+            ? `Snapped to one appliance's on and off: ${formatDraw(
+                best.step,
                 entityUnit(this.hass, entityId)
-              )}.`;
+              )} for ${Math.round((best.end_ms - best.start_ms) / 60_000)} min.`
+            : size === undefined
+              ? `Snapped to the ${best.kind}.`
+              : `Snapped to the ${best.kind}: ${formatAmount(
+                  size,
+                  entityUnit(this.hass, entityId)
+                )}.`;
+      }
     } catch (err) {
       this._snapped = (err as { message?: string })?.message ?? String(err);
     }
@@ -316,6 +330,57 @@ export class AnnotationEditor extends LitElement {
     // keyboard shortcuts.
     await this.updateComplete;
     this.focusLabel();
+  }
+
+  /** Snap on several meters: each one's own change near the span (the way
+   * a change together is found), and the span over all of them. */
+  private async _snapParts(start: number, end: number): Promise<void> {
+    if (!this.hass) return;
+    const found = await findParts(this.hass, this._entities, start, end);
+    const changed = Object.values(found).filter(
+      (p) => p.amount && p.start_ms !== null && p.end_ms !== null
+    );
+    if (!changed.length) {
+      this._snapped = "No clear change in that span.";
+      return;
+    }
+    this._parts = partsOf(found);
+    this._start = Math.min(...changed.map((p) => p.start_ms as number));
+    this._end = Math.max(...changed.map((p) => p.end_ms as number));
+    this._amount = found[this._entities[0]]?.amount ?? null;
+    this._snapped = `Snapped to each meter's own change: ${this._entities
+      .map((id) => `${entityName(this.hass!, id)} ${this._partAmount(id)}`)
+      .join(" · ")}.`;
+  }
+
+  /** Tick or untick a meter. A meter ticked on a span gets its own change
+   * near it measured, as Snap would. */
+  private async _tick(id: string, on: boolean): Promise<void> {
+    this._entities = on
+      ? [...this._entities, id]
+      : this._entities.filter((x) => x !== id);
+    if (!on || !this.hass || this._end === null || this._entities.length < 2)
+      return;
+    const missing = this._entities.filter((e) => !this._parts?.[e]);
+    if (!missing.length) return;
+    const span = [this._start, this._end];
+    try {
+      const found = await findParts(
+        this.hass,
+        this._entities,
+        this._start,
+        this._end
+      );
+      // Only if nothing moved meanwhile.
+      if (span[0] !== this._start || span[1] !== this._end) return;
+      const fresh = partsOf(found);
+      const parts = { ...(this._parts ?? {}) };
+      for (const e of missing) if (fresh[e]) parts[e] = fresh[e];
+      this._parts = parts;
+      this.requestUpdate();
+    } catch {
+      // Measured when saved.
+    }
   }
 
   focusLabel(): void {
@@ -331,17 +396,30 @@ export class AnnotationEditor extends LitElement {
     this._entities = [...this._entities, id];
   }
 
-  /** " · 12 ft³" for an entity measured as part of a change together. */
-  private _partText(id: string): string {
+  /** "12 ft³" (or a power sensor's draw) for a meter's own part, "no
+   * change" for one that didn't change, or "" if not measured yet. */
+  private _partAmount(id: string): string {
     const part = this._parts?.[id];
     if (!this.hass || !part || part.amount === null) return "";
+    if (part.amount === 0 && part.start_ms === null) return "no change";
     const unit = entityUnit(this.hass, id);
     // On a power sensor the amount is energy (W·h): show the draw instead.
-    if (/^k?W$/.test(unit) && part.end_ms > part.start_ms) {
+    if (
+      /^k?W$/.test(unit) &&
+      part.start_ms !== null &&
+      part.end_ms !== null &&
+      part.end_ms > part.start_ms
+    ) {
       const hours = (part.end_ms - part.start_ms) / 3_600_000;
-      return ` · ${formatDraw(part.amount / hours, unit)}`;
+      return formatDraw(part.amount / hours, unit);
     }
-    return ` · ${formatAmount(part.amount, unit)}`;
+    return formatAmount(part.amount, unit);
+  }
+
+  /** " · 12 ft³" for a meter with its own part. */
+  private _partText(id: string): string {
+    const text = this._partAmount(id);
+    return text ? ` · ${text}` : "";
   }
 
   render() {
@@ -428,6 +506,7 @@ export class AnnotationEditor extends LitElement {
               if (ms !== null && ms !== this._start) {
                 this._start = ms;
                 this._amount = null;
+                this._parts = undefined;
               }
             }}
           />
@@ -439,7 +518,10 @@ export class AnnotationEditor extends LitElement {
             .value=${this._end === null ? "" : toLocalInput(this._end)}
             @change=${(e: Event) => {
               const end = fromLocalInput((e.target as HTMLInputElement).value);
-              if (end !== this._end) this._amount = null;
+              if (end !== this._end) {
+                this._amount = null;
+                this._parts = undefined;
+              }
               this._end = end;
             }}
           />
@@ -465,12 +547,8 @@ export class AnnotationEditor extends LitElement {
                 <input
                   type="checkbox"
                   .checked=${this._entities.includes(id)}
-                  @change=${(e: Event) => {
-                    const on = (e.target as HTMLInputElement).checked;
-                    this._entities = on
-                      ? [...this._entities, id]
-                      : this._entities.filter((x) => x !== id);
-                  }}
+                  @change=${(e: Event) =>
+                    void this._tick(id, (e.target as HTMLInputElement).checked)}
                 />
                 ${entityName(hass, id)}${this._partText(id)}
               </label>`
@@ -570,6 +648,16 @@ export class AnnotationEditor extends LitElement {
       </div>
     </form>`;
   }
+}
+
+/** The parts to keep from annotations/parts: amount and span. */
+function partsOf(found: Record<string, FoundPart>): Record<string, DraftPart> {
+  return Object.fromEntries(
+    Object.entries(found).map(([id, p]) => [
+      id,
+      { amount: p.amount, start_ms: p.start_ms, end_ms: p.end_ms },
+    ])
+  );
 }
 
 if (!customElements.get("annotation-editor")) {

@@ -124,3 +124,35 @@ def power_points(seed: int = 11) -> list[tuple[float, float]]:
             w += 6500  # sauna
         points.append((float(t), round(w, 1)))
     return points
+
+
+WATER = {
+    "unit_of_measurement": "gal",
+    "device_class": "water",
+    "state_class": "total_increasing",
+}
+
+
+def water_points(seed: int = 3) -> list[tuple[float, float]]:
+    """A water meter read once a minute while it runs: 20 gal with each of
+    the gas showers (day 0, 3 and 6 at 11:00, 12.5 min), a dishwasher's two
+    fills in the evening, and taps and toilets through the day."""
+    rnd = random.Random(seed)
+    reading = 41_200.0
+    points = [(float(T0 - 6 * H), reading)]
+    for day in range(7):
+        base = T0 + day * DAY
+        events = []
+        if day in (0, 3, 6):
+            events.append((base + 11 * H, 12.5, 20))
+        events.append((base + 19 * H + 30 * M, 3, 2))
+        events.append((base + 20 * H + 10 * M, 3, 2))
+        for hour in (7, 8, 12, 17, 18, 21):
+            minute = rnd.randrange(0, 50)
+            events.append((base + hour * H + minute * M, 1, rnd.choice([1, 1.6, 2])))
+        for start, minutes, gallons in sorted(events):
+            steps = max(1, int(minutes))
+            for k in range(steps):
+                reading += gallons / steps
+                points.append((float(start + (k + 1) * M), round(reading, 1)))
+    return points

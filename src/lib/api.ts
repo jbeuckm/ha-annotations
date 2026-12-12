@@ -4,6 +4,7 @@ import type {
   ChangeGroup,
   DatapointNote,
   DatapointsStatus,
+  FoundPart,
   HassLike,
   HistoryPoint,
   Library,
@@ -307,6 +308,24 @@ export async function fetchChangesTogether(
     end_ms: Math.round(end),
   });
   return result.groups ?? [];
+}
+
+/** Each entity's own change near a span, measured as Snap measures it: a
+ * meter that didn't change has amount 0 and no span. Saves nothing. */
+export async function findParts(
+  hass: HassLike,
+  entityIds: string[],
+  start: number,
+  end: number
+): Promise<Record<string, FoundPart>> {
+  if (!entityIds.length) return {};
+  const result = await send<{ parts: Record<string, FoundPart> }>(hass, {
+    type: `${DOMAIN}/parts`,
+    entity_ids: entityIds,
+    start_ms: Math.round(start),
+    end_ms: Math.round(end),
+  });
+  return result.parts ?? {};
 }
 
 /** What a span across several entities looks like as one change. */

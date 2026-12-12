@@ -220,6 +220,134 @@ describe("changes together", () => {
     expect(Object.keys(create.parts as object)).toEqual(["sensor.water"]);
   });
 
+  it("snaps each ticked meter to its own change and saves its part", async () => {
+    // The demo shower: water 11:01–11:12, its gas 11:01:30–11:12:30.
+    const W0 = T + MIN;
+    const G0 = W0 + 30_000;
+    const { hass, sendMessagePromise } = fakeHass({
+      "annotations/propose": () => ({
+        spans: [
+          { start_ms: W0, end_ms: W0 + 11 * MIN, kind: "usage", amount: 20 },
+        ],
+      }),
+      "annotations/parts": (msg) => ({
+        parts: Object.fromEntries(
+          (msg.entity_ids as string[]).map((id) => [
+            id,
+            id === "sensor.water"
+              ? {
+                  amount: 20,
+                  start_ms: W0,
+                  end_ms: W0 + 11 * MIN,
+                  together: true,
+                }
+              : {
+                  amount: 18,
+                  start_ms: G0,
+                  end_ms: G0 + 11 * MIN,
+                  together: true,
+                },
+          ])
+        ),
+      }),
+      "annotations/create": (msg) => ({ annotation: { id: "n", ...msg } }),
+    });
+    withWater(hass);
+    const editor = document.createElement(
+      "annotation-editor"
+    ) as AnnotationEditor;
+    editor.hass = hass;
+    editor.candidates = ["sensor.water", "sensor.gas"];
+    editor.draft = {
+      start: T - 15 * MIN,
+      end: T + 35 * MIN,
+      label: "",
+      note: "",
+      tags: [],
+      entity_ids: ["sensor.water"],
+      amount: 20,
+    };
+    document.body.appendChild(editor);
+    await editor.updateComplete;
+    const gas = editor.shadowRoot!.querySelectorAll<HTMLInputElement>(
+      "fieldset.entities input[type=checkbox]"
+    )[1];
+    gas.checked = true;
+    gas.dispatchEvent(new Event("change"));
+    await until(
+      () => (editor.shadowRoot!.textContent ?? "").includes("Gas · 18 ft³"),
+      "the ticked gas meter's own amount"
+    );
+    await editor.snap();
+    const text = (editor.shadowRoot!.textContent ?? "").replace(/\s+/g, " ");
+    expect(text).toContain(
+      "Snapped to each meter's own change: Water 20 gal · Gas 18 ft³."
+    );
+    editor.shadowRoot!.querySelector<HTMLInputElement>(
+      "input[name=label]"
+    )!.value = "shower";
+    editor
+      .shadowRoot!.querySelector<HTMLInputElement>("input[name=label]")!
+      .dispatchEvent(new Event("input"));
+    await editor.save();
+    const create = sendMessagePromise.mock.calls
+      .map(([m]) => m)
+      .find((m) => m.type === "annotations/create")!;
+    // The span covers both meters' changes; each keeps its own.
+    expect([create.start_ms, create.end_ms]).toEqual([W0, G0 + 11 * MIN]);
+    expect(create.parts).toEqual({
+      "sensor.water": { amount: 20, start_ms: W0, end_ms: W0 + 11 * MIN },
+      "sensor.gas": { amount: 18, start_ms: G0, end_ms: G0 + 11 * MIN },
+    });
+  });
+
+  it("says a ticked meter had no change", async () => {
+    const { hass } = fakeHass({
+      "annotations/parts": () => ({
+        parts: {
+          "sensor.water": {
+            amount: 20,
+            start_ms: T,
+            end_ms: T + 11 * MIN,
+            together: true,
+          },
+          "sensor.gas": {
+            amount: 0,
+            start_ms: null,
+            end_ms: null,
+            together: false,
+          },
+        },
+      }),
+    });
+    withWater(hass);
+    const editor = document.createElement(
+      "annotation-editor"
+    ) as AnnotationEditor;
+    editor.hass = hass;
+    editor.candidates = ["sensor.water", "sensor.gas"];
+    editor.draft = {
+      start: T,
+      end: T + 11 * MIN,
+      label: "",
+      note: "",
+      tags: [],
+      entity_ids: ["sensor.water"],
+      amount: 20,
+    };
+    document.body.appendChild(editor);
+    await editor.updateComplete;
+    const gas = editor.shadowRoot!.querySelectorAll<HTMLInputElement>(
+      "fieldset.entities input[type=checkbox]"
+    )[1];
+    gas.checked = true;
+    gas.dispatchEvent(new Event("change"));
+    await until(
+      () => (editor.shadowRoot!.textContent ?? "").includes("Gas · no change"),
+      "no change"
+    );
+  });
+
   it("shows labels learned across meters in the library", async () => {
     const library: Library = {
       known: [],

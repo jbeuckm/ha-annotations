@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import contextlib
+import logging
 from datetime import datetime, timedelta
 from functools import partial
 from typing import Any
@@ -11,8 +12,10 @@ from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 from homeassistant.util import dt as dt_util
 
+from .bumps import detect_mode
 from .const import (
     DEFAULT_MIN_POWER,
+    DEFAULT_MIN_STEPS,
     DEFAULT_SUGGEST_STARTERS,
     DOMAIN,
     EVENT_CHANGED,
@@ -27,14 +30,18 @@ from .library import build_library, suggest, without_starters
 from .model import InvalidAnnotation, clean_entity_ids
 from .store import AnnotationStore
 from .together import (
+    LAG_MS,
     discount_missing,
     for_entity,
     group_changes,
+    own_parts,
     partners,
     suggest_group,
 )
 from .usage import measure, propose_spans, states_to_points
 from .when import parse_when
+
+_LOGGER = logging.getLogger(__name__)
 
 
 def get_store(hass: HomeAssistant) -> AnnotationStore:
@@ -250,14 +257,133 @@ async def async_measure(
     return measure(points, dict(state.attributes), start_ms, end_ms)
 
 
+def _is_usage(attributes: dict[str, Any]) -> bool:
+    """A meter or a power sensor: something used, with a change of its own
+    to find (not a temperature that moved)."""
+    unit = str(attributes.get("unit_of_measurement") or "").strip().lower()
+    return detect_mode(attributes) == "counter" or unit in ("w", "kw")
+
+
+async def async_min_steps(hass: HomeAssistant, entity_id: str) -> float:
+    """The smallest change (in meter steps) worth finding on an entity."""
+    prompter = (getattr(hass, "data", None) or {}).get(DOMAIN, {}).get(KEY_PROMPTER)
+    default = prompter.min_steps if prompter else DEFAULT_MIN_STEPS
+    watched = await hass.async_add_executor_job(get_store(hass).watched)
+    for row in watched:
+        if row["entity_id"] == entity_id and row.get("min_steps"):
+            return float(row["min_steps"])
+    return float(default)
+
+
+async def async_own_parts(
+    hass: HomeAssistant,
+    entity_ids: list[str],
+    start_ms: float,
+    end_ms: float,
+    anchor: dict[str, Any] | None = None,
+) -> dict[str, dict[str, Any]]:
+    """Each entity's own part of a change across several entities near a
+    span, found the way changes together are and measured the way Snap
+    measures (whole seconds and all): {entity_id: {amount, start_ms, end_ms,
+    lag_ms, together}}. A meter that didn't change gets amount 0 and no
+    span; an entity that isn't a meter or power sensor is measured over the
+    span. `together` says it started with the others, as a change together
+    would (and, on a power sensor, drew at least the minimum power)."""
+    found: dict[str, list[dict[str, Any]]] = {}
+    attributes: dict[str, dict[str, Any]] = {}
+    for entity_id in entity_ids:
+        state = hass.states.get(entity_id)
+        attributes[entity_id] = dict(state.attributes) if state else {}
+        if state is None or not _is_usage(attributes[entity_id]):
+            continue
+        found[entity_id] = await _async_found(
+            hass,
+            entity_id,
+            start_ms - 3_600_000,
+            end_ms + 30 * 60_000,
+            await async_min_steps(hass, entity_id),
+        )
+    picked = await hass.async_add_executor_job(
+        partial(own_parts, found, start_ms, end_ms, anchor)
+    )
+    minimum = await _async_min_power(hass)
+    prompter = (getattr(hass, "data", None) or {}).get(DOMAIN, {}).get(KEY_PROMPTER)
+    default = prompter.min_power if prompter else DEFAULT_MIN_POWER
+    out: dict[str, dict[str, Any]] = {}
+    for entity_id in entity_ids:
+        if entity_id not in found:
+            amount = None
+            with contextlib.suppress(HomeAssistantError, LookupError, ValueError):
+                amount = await async_measure(hass, entity_id, start_ms, end_ms)
+            out[entity_id] = {
+                "amount": amount,
+                "start_ms": int(start_ms),
+                "end_ms": int(end_ms),
+                "together": False,
+            }
+            continue
+        part = picked.get(entity_id)
+        if part is None:
+            out[entity_id] = {
+                "amount": 0.0,
+                "start_ms": None,
+                "end_ms": None,
+                "together": False,
+            }
+            continue
+        amount = part["amount"]
+        with contextlib.suppress(HomeAssistantError, LookupError, ValueError):
+            measured = await async_measure(
+                hass, entity_id, part["start_ms"], part["end_ms"]
+            )
+            if measured is not None:
+                amount = measured
+        sizable = bool(
+            big_enough(
+                [{"kind": part.get("kind"), "step": _draw(part)}],
+                attributes[entity_id],
+                minimum.get(entity_id, default),
+            )
+        )
+        out[entity_id] = {
+            "amount": amount,
+            "start_ms": int(part["start_ms"]),
+            "end_ms": int(part["end_ms"]),
+            "lag_ms": int(part.get("lag_ms", 0)),
+            "together": bool(amount)
+            and sizable
+            and abs(part.get("lag_ms", 0)) <= LAG_MS,
+        }
+    return out
+
+
+def _draw(part: dict[str, Any]) -> float:
+    """Average draw over a part (W·h over hours), for the minimum power."""
+    hours = (part["end_ms"] - part["start_ms"]) / 3_600_000
+    return abs(part.get("amount") or 0) / hours if hours > 0 else 0.0
+
+
+def _spanned(part: dict[str, Any] | None) -> bool:
+    return (
+        part is not None
+        and part.get("start_ms") is not None
+        and part.get("end_ms") is not None
+        and part["end_ms"] > part["start_ms"]
+    )
+
+
 async def _async_with_amounts(
     hass: HomeAssistant, data: dict[str, Any], current: dict[str, Any] | None
 ) -> dict[str, Any]:
-    """`data` with an amount for each entity of the span that has none, from
-    history, as Snap measures it. Only for a save the user makes; nothing
-    here writes. Best effort: an entity without history stays unmeasured."""
-    if "parts" in data and data["parts"]:
-        return data
+    """`data` with an amount for each entity of the span, from history, as
+    Snap measures it. Only for a save the user makes; nothing here writes.
+    Best effort: an entity without history stays unmeasured.
+
+    On several entities each one is measured over its own change: a part
+    that comes with its own span is measured again over it, and an entity
+    without one gets its change near the span found, as a change together
+    would be (a meter with none gets 0, "no change"). The annotation keeps
+    the span it was saved with."""
     cur = current or {}
 
     def field(key: str, stored: str) -> Any:
@@ -275,8 +401,9 @@ async def _async_with_amounts(
         or end != cur.get("end")
         or set(entity_ids) != set(cur.get("entity_ids") or [])
     )
+    fresh = current is None or moved
     parts: dict[str, dict[str, Any]] = {}
-    if current is not None and not moved:
+    if not fresh and "parts" not in data:
         parts = {
             e: {"amount": p["amount"], "start_ms": p["start"], "end_ms": p["end"]}
             for e, p in (cur.get("parts") or {}).items()
@@ -288,26 +415,70 @@ async def _async_with_amounts(
                 "start_ms": None,
                 "end_ms": None,
             }
-    if data.get("amount") is not None:
+    given = data.get("parts") or {}
+    if isinstance(given, dict):
+        for entity_id, part in given.items():
+            if entity_id in entity_ids and isinstance(part, dict):
+                parts[entity_id] = {
+                    "amount": part.get("amount"),
+                    "start_ms": part.get("start_ms"),
+                    "end_ms": part.get("end_ms"),
+                }
+    if data.get("amount") is not None and not _spanned(parts.get(entity_ids[0])):
         parts[entity_ids[0]] = {
             "amount": float(data["amount"]),
             "start_ms": None,
             "end_ms": None,
         }
-    missing = [e for e in entity_ids if parts.get(e, {}).get("amount") is None]
-    if not missing:
-        return data
-    for entity_id in missing:
-        try:
-            amount = await async_measure(hass, entity_id, start, end)
-        except (HomeAssistantError, LookupError, ValueError, TypeError, AttributeError):
-            continue
-        if amount is not None:
-            parts[entity_id] = {"amount": amount, "start_ms": None, "end_ms": None}
+
+    if len(entity_ids) == 1:
+        entity_id = entity_ids[0]
+        if parts.get(entity_id, {}).get("amount") is None:
+            with contextlib.suppress(
+                HomeAssistantError, LookupError, ValueError, TypeError, AttributeError
+            ):
+                amount = await async_measure(hass, entity_id, start, end)
+                if amount is not None:
+                    parts[entity_id] = {
+                        "amount": amount,
+                        "start_ms": None,
+                        "end_ms": None,
+                    }
+    else:
+        need = []
+        for entity_id in entity_ids:
+            part = parts.get(entity_id)
+            if _spanned(part):
+                with contextlib.suppress(
+                    HomeAssistantError, LookupError, ValueError, TypeError
+                ):
+                    measured = await async_measure(
+                        hass, entity_id, part["start_ms"], part["end_ms"]
+                    )
+                    if measured is not None:
+                        part["amount"] = measured
+            elif part is None or part.get("amount") is None or fresh:
+                need.append(entity_id)
+        if need:
+            spanned = [p for p in parts.values() if _spanned(p)]
+            anchor = min(spanned, key=lambda p: p["start_ms"]) if spanned else None
+            try:
+                found = await async_own_parts(hass, entity_ids, start, end, anchor)
+            except (HomeAssistantError, LookupError, ValueError, TypeError) as err:
+                _LOGGER.debug("Could not find each entity's part: %s", err)
+                found = {}
+            for entity_id in need:
+                part = found.get(entity_id)
+                if part is not None and part.get("amount") is not None:
+                    parts[entity_id] = {
+                        "amount": part["amount"],
+                        "start_ms": part["start_ms"],
+                        "end_ms": part["end_ms"],
+                    }
     if not parts:
         return data
     out = {**data, "parts": parts}
-    if entity_ids[0] in parts:
+    if parts.get(entity_ids[0], {}).get("amount") is not None:
         out["amount"] = parts[entity_ids[0]]["amount"]
     return out
 
@@ -527,25 +698,26 @@ async def async_suggest_span(
     hass: HomeAssistant, entity_ids: list[str], start_ms: float, end_ms: float
 ) -> list[dict[str, Any]]:
     """What a span drawn across several entities most looks like, as one
-    change: each entity is measured over the span."""
-    parts = []
-    for entity_id in entity_ids:
-        amount = None
-        with contextlib.suppress(HomeAssistantError, LookupError, ValueError):
-            amount = await async_measure(hass, entity_id, start_ms, end_ms)
-        if amount:
-            parts.append(
-                {
-                    "entity_id": entity_id,
-                    "start_ms": start_ms,
-                    "end_ms": end_ms,
-                    "amount": amount,
-                    "lag_ms": 0,
-                }
-            )
+    change: each entity by its own change near the span."""
+    found = await async_own_parts(hass, entity_ids, start_ms, end_ms)
+    parts = [
+        {
+            "entity_id": entity_id,
+            "start_ms": part["start_ms"],
+            "end_ms": part["end_ms"],
+            "amount": part["amount"],
+            "lag_ms": part.get("lag_ms", 0),
+        }
+        for entity_id, part in found.items()
+        if part.get("amount") and part.get("start_ms") is not None
+    ]
     if len(parts) < 2:
         return []
-    group = {"start_ms": start_ms, "end_ms": end_ms, "parts": parts}
+    group = {
+        "start_ms": min(p["start_ms"] for p in parts),
+        "end_ms": max(p["end_ms"] for p in parts),
+        "parts": parts,
+    }
     return await _async_group_suggestions(hass, group)
 
 
