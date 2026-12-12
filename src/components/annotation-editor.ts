@@ -27,7 +27,19 @@ import type {
 } from "../lib/types";
 import { buttonStyles } from "./shared-styles";
 
-/** Create or edit one annotation. Emits `saved`, `deleted` and `cancel`. */
+/** What the editor holds now, sent as `editor-change` whenever it moves:
+ * the span, the ticked meters and each one's own part. */
+export interface EditorState {
+  /** The draft it was opened on. */
+  draft: AnnotationDraft;
+  start: number;
+  end: number | null;
+  entity_ids: string[];
+  parts?: Record<string, DraftPart>;
+}
+
+/** Create or edit one annotation. Emits `saved`, `deleted`, `cancel` and
+ * `editor-change` (an {@link EditorState}). */
 export class AnnotationEditor extends LitElement {
   static properties = {
     hass: { attribute: false },
@@ -177,11 +189,41 @@ export class AnnotationEditor extends LitElement {
       this._guesses = [];
       this._guessFor = "";
       this._confirming = false;
+      this._sentState = "";
     }
   }
 
+  private _sentState = "";
+
   protected updated(): void {
     void this._loadGuesses();
+    this._sendState();
+  }
+
+  /** Tell the timeline what the span and meters are now, so each chart's
+   * highlight follows Snap, ticks and each meter's own part. */
+  private _sendState(): void {
+    if (!this.draft) {
+      this._sentState = "";
+      return;
+    }
+    const parts = this._parts
+      ? Object.fromEntries(
+          Object.entries(this._parts).filter(([id]) =>
+            this._entities.includes(id)
+          )
+        )
+      : undefined;
+    const key = JSON.stringify([this._start, this._end, this._entities, parts]);
+    if (key === this._sentState) return;
+    this._sentState = key;
+    this._emit("editor-change", {
+      draft: this.draft,
+      start: this._start,
+      end: this._end,
+      entity_ids: this._entities,
+      parts,
+    } satisfies EditorState);
   }
 
   /** What this span most looks like, for new annotations only. */

@@ -499,6 +499,81 @@ describe("annotation-editor", () => {
     );
   });
 
+  it("moves each chart's highlight with Snap and the ticked meters", async () => {
+    const MIN = 60_000;
+    const W0 = NOW - 60 * MIN;
+    const G0 = W0 + 30_000;
+    const water = { ...SHOWER, id: "a2", entity_ids: ["sensor.water"] };
+    const { el } = await mount({
+      "annotations/list": () => ({ annotations: [SHOWER, water] }),
+      "annotations/propose": () => ({
+        spans: [
+          { start_ms: W0, end_ms: W0 + 11 * MIN, kind: "usage", amount: 20 },
+        ],
+      }),
+      "annotations/parts": (msg: Record<string, unknown>) => ({
+        parts: Object.fromEntries(
+          (msg.entity_ids as string[]).map((id) => [
+            id,
+            id === "sensor.water"
+              ? { amount: 20, start_ms: W0, end_ms: W0 + 11 * MIN }
+              : { amount: 18, start_ms: G0, end_ms: G0 + 11 * MIN },
+          ])
+        ),
+      }),
+    });
+    const chart = (id: string) =>
+      el.shadowRoot!.querySelector(`annotation-chart[entity-id="${id}"]`) as
+        | (HTMLElement & {
+            highlight: { start: number; end: number | null } | null;
+          })
+        | null;
+    await until(() => !!chart("sensor.water") && !!chart("sensor.gas"));
+    const drag = { start: W0 - 15 * MIN, end: W0 + 35 * MIN };
+    chart("sensor.water")!.dispatchEvent(
+      new CustomEvent("annotate", {
+        detail: { entityId: "sensor.water", ...drag },
+      })
+    );
+    await until(() => !!chart("sensor.water")!.highlight, "the drag");
+    expect(chart("sensor.water")!.highlight).toEqual(drag);
+    expect(chart("sensor.gas")!.highlight).toBeNull();
+
+    const editor = el.shadowRoot!.querySelector(
+      "annotation-editor"
+    ) as AnnotationEditor;
+    await editor.snap();
+    await until(
+      () => chart("sensor.water")!.highlight?.start === W0,
+      "the snapped span"
+    );
+    expect(chart("sensor.water")!.highlight).toEqual({
+      start: W0,
+      end: W0 + 11 * MIN,
+    });
+
+    const gas = () =>
+      [
+        ...editor.shadowRoot!.querySelectorAll<HTMLInputElement>(
+          "fieldset.entities input[type=checkbox]"
+        ),
+      ].find((b) => b.parentElement!.textContent!.includes("Gas"))!;
+    gas().checked = true;
+    gas().dispatchEvent(new Event("change"));
+    await until(
+      () => chart("sensor.gas")!.highlight?.start === G0,
+      "the gas meter's own part"
+    );
+    expect(chart("sensor.gas")!.highlight).toEqual({
+      start: G0,
+      end: G0 + 11 * MIN,
+    });
+
+    gas().checked = false;
+    gas().dispatchEvent(new Event("change"));
+    await until(() => chart("sensor.gas")!.highlight === null, "untick");
+  });
+
   it("asks for a label before saving", async () => {
     const { hass, sendMessagePromise } = fakeHass();
     const editor = document.createElement(

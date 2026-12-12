@@ -45,6 +45,7 @@ import type {
   UnlabeledChange,
   ChangeGroup,
 } from "../lib/types";
+import type { EditorState } from "./annotation-editor";
 import "./annotation-chart";
 import "./annotation-editor";
 import { buttonStyles } from "./shared-styles";
@@ -72,6 +73,7 @@ export class AnnotationsTimeline extends LitElement {
     _addError: { state: true },
     _rate: { state: true },
     _hint: { state: true },
+    _live: { state: true },
   };
 
   declare hass?: HassLike;
@@ -95,6 +97,9 @@ export class AnnotationsTimeline extends LitElement {
   declare _rate: string[];
   /** The one-line "drag to annotate, hold to read" tip, until dismissed. */
   declare _hint: boolean;
+  /** What the open editor holds now (after Snap, a tick): its span, meters
+   * and each meter's own part, for the highlight on each chart. */
+  declare _live: EditorState | null;
 
   private _loadedKey = "";
   /** Each reload's number: an older one finishing late is dropped, so
@@ -114,6 +119,7 @@ export class AnnotationsTimeline extends LitElement {
     this._added = [];
     this._removed = [];
     this._draft = null;
+    this._live = null;
     this._labels = [];
     this._adding = false;
     this._loading = false;
@@ -657,7 +663,47 @@ export class AnnotationsTimeline extends LitElement {
       tags: a.tags,
       entity_ids: a.entity_ids,
       amount: a.amount ?? null,
+      parts: a.parts
+        ? Object.fromEntries(
+            Object.entries(a.parts).map(([id, p]) => [
+              id,
+              { amount: p.amount, start_ms: p.start, end_ms: p.end },
+            ])
+          )
+        : undefined,
     };
+  }
+
+  /** The span highlighted on a row while the editor is open: that meter's
+   * own part if it has one, else the annotation's span; nothing on a meter
+   * that isn't ticked. `id` "" is the General lane. */
+  highlightFor(id: string): { start: number; end: number | null } | null {
+    const draft = this._draft;
+    if (!draft) return null;
+    const live =
+      this._live && this._live.draft === draft
+        ? this._live
+        : {
+            start: draft.start,
+            end: draft.end,
+            entity_ids: draft.entity_ids,
+            parts: draft.parts,
+          };
+    if (id === "") {
+      return live.entity_ids.length
+        ? null
+        : { start: live.start, end: live.end };
+    }
+    if (!live.entity_ids.includes(id)) return null;
+    const part = live.parts?.[id];
+    if (
+      part &&
+      part.start_ms !== null &&
+      part.end_ms !== null &&
+      part.end_ms > part.start_ms
+    )
+      return { start: part.start_ms, end: part.end_ms };
+    return { start: live.start, end: live.end };
   }
 
   private _closeEditor() {
@@ -821,6 +867,8 @@ export class AnnotationsTimeline extends LitElement {
       .draft=${this._draft}
       .labels=${this._labelsFor(this._draft?.entity_ids[0])}
       .candidates=${rows}
+      @editor-change=${(ev: CustomEvent) =>
+        (this._live = ev.detail as EditorState)}
       @saved=${this._closeEditor}
       @deleted=${this._closeEditor}
       @cancel=${() => {
@@ -912,9 +960,7 @@ export class AnnotationsTimeline extends LitElement {
               .range=${range}
               .time=${time}
               .annotations=${general}
-              .highlight=${this._draft && !this._draft.entity_ids.length
-                ? { start: this._draft.start, end: this._draft.end }
-                : null}
+              .highlight=${this.highlightFor("")}
               @annotate=${this._onAnnotate}
               @edit-annotation=${this._onEdit}
             ></annotation-chart>
@@ -960,10 +1006,7 @@ export class AnnotationsTimeline extends LitElement {
                       a.entity_ids.includes(id)
                     )}
                     .general=${general}
-                    .highlight=${this._draft &&
-                    this._draft.entity_ids.includes(id)
-                      ? { start: this._draft.start, end: this._draft.end }
-                      : null}
+                    .highlight=${this.highlightFor(id)}
                     .changes=${this._showChanges
                       ? (this._changes[id] ?? [])
                       : []}

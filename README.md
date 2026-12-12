@@ -116,7 +116,9 @@ charts, and Annotations doesn't patch them.
     ("shower · 12 ft³"). When crowded they shorten to one word, and then
     to a small marker; the readout gives the full text.
   - **Snap to change** narrows a rough selection to the change inside it,
-    and leaves you typing in the label.
+    and leaves you typing in the label. The selection on the chart moves
+    with it, and on several meters each ticked meter's chart highlights
+    its own change.
   - The panel also has a filterable **List** tab (each item with its date
     and amount; opening one jumps the timeline there), the **Library** and
     **Settings**.
@@ -527,6 +529,9 @@ Tap a change together, pick a guess and save:
   and ticking gas gives the shower's gas its 18 ft³ (not the 12 ft³ that
   fell inside the water's span), the same as tapping the change together.
   A ticked meter that didn't change says "no change".
+- The selection on the charts follows the editor: after Snap it moves to
+  the snapped span, each ticked meter's chart highlights its own part, and
+  unticking a meter takes its highlight away.
 
 ## Install
 
