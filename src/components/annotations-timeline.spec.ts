@@ -193,7 +193,7 @@ describe("annotations-timeline", () => {
       "chart"
     );
     el.shadowRoot!.querySelector<HTMLButtonElement>(
-      ".row:not(.general-row) header button"
+      ".row:not(.general-row) header button.remove"
     )!.click();
     await el.updateComplete;
     expect(el.rows()).toEqual([]);
@@ -442,12 +442,61 @@ describe("annotation-editor", () => {
         tags: ["bath", "hot"],
       })
     );
-    globalThis.confirm = () => true;
-    await editor.remove();
+    // Asked in the editor itself, not with the browser's confirm().
+    editor
+      .shadowRoot!.querySelector<HTMLButtonElement>("button.delete")!
+      .click();
+    await editor.updateComplete;
+    expect(editor.shadowRoot!.querySelector(".confirm")!.textContent).toContain(
+      "can't be undone"
+    );
+    expect(sendMessagePromise).not.toHaveBeenCalledWith(
+      expect.objectContaining({ type: "annotations/delete" })
+    );
+    editor
+      .shadowRoot!.querySelector<HTMLButtonElement>("button.confirm-delete")!
+      .click();
+    await until(
+      () =>
+        sendMessagePromise.mock.calls.some(
+          ([m]) => (m as { type: string }).type === "annotations/delete"
+        ),
+      "delete"
+    );
     expect(sendMessagePromise).toHaveBeenCalledWith({
       type: "annotations/delete",
       annotation_id: "a1",
     });
+  });
+
+  it("keeps typing in the label after Snap to change", async () => {
+    const { hass } = fakeHass({
+      "annotations/propose": () => ({
+        spans: [{ start_ms: 1000, end_ms: 61_000, kind: "usage", amount: 18 }],
+      }),
+    });
+    const editor = document.createElement(
+      "annotation-editor"
+    ) as AnnotationEditor;
+    editor.hass = hass;
+    editor.draft = {
+      start: 0,
+      end: 120_000,
+      label: "",
+      note: "",
+      tags: [],
+      entity_ids: ["sensor.gas"],
+    };
+    document.body.appendChild(editor);
+    await editor.updateComplete;
+    const snap = [
+      ...editor.shadowRoot!.querySelectorAll<HTMLButtonElement>("button"),
+    ].find((b) => b.textContent!.includes("Snap"))!;
+    snap.focus();
+    await editor.snap();
+    expect(editor.shadowRoot!.activeElement?.getAttribute("name")).toBe(
+      "label"
+    );
   });
 
   it("asks for a label before saving", async () => {
@@ -474,5 +523,42 @@ describe("annotation-editor", () => {
         ([m]) => m.type === "annotations/create"
       )
     ).toBe(false);
+  });
+
+  it("shows the history of a range it jumped to, however late the first load answers", async () => {
+    const OLD = NOW - 5 * 24 * 3_600_000;
+    let releaseFirst: () => void = () => undefined;
+    const first = new Promise<void>((r) => (releaseFirst = r));
+    let lists = 0;
+    const { el } = await mount({
+      "annotations/list": async () => {
+        lists += 1;
+        // The panel's first load (the last 24 h) answers last.
+        if (lists === 1) await first;
+        return {
+          annotations:
+            lists === 1 ? [] : [{ ...SHOWER, start: OLD, end: OLD + 600_000 }],
+        };
+      },
+      "history/history_during_period": (msg: Record<string, unknown>) => ({
+        "sensor.gas":
+          Date.parse(msg.start_time as string) < OLD
+            ? [
+                { s: "1000", lu: (OLD - 600_000) / 1000 },
+                { s: "1018", lu: (OLD + 600_000) / 1000 },
+              ]
+            : [],
+      }),
+    });
+    await el.updateComplete;
+    el.setRange({ from: OLD - 2 * 3_600_000, to: OLD + 2 * 3_600_000 });
+    await until(
+      () => (el["_history"]["sensor.gas"] ?? []).length === 2,
+      "history"
+    );
+    releaseFirst();
+    await new Promise((r) => setTimeout(r, 20));
+    expect(el["_history"]["sensor.gas"]).toHaveLength(2);
+    expect(el.rows()).toEqual(["sensor.gas"]);
   });
 });

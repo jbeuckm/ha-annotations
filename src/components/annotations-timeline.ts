@@ -15,7 +15,14 @@ import {
   isCumulative,
   numericEntities,
 } from "../lib/format";
-import { GUTTER, formatReading, timeOpts, timeTicks, zoned } from "../lib/axis";
+import {
+  GUTTER,
+  duration,
+  formatReading,
+  timeOpts,
+  timeTicks,
+  zoned,
+} from "../lib/axis";
 import {
   HOUR,
   PERIODS,
@@ -63,6 +70,8 @@ export class AnnotationsTimeline extends LitElement {
     _showChanges: { state: true },
     _editorAt: { state: true },
     _addError: { state: true },
+    _rate: { state: true },
+    _hint: { state: true },
   };
 
   declare hass?: HassLike;
@@ -82,8 +91,15 @@ export class AnnotationsTimeline extends LitElement {
   /** The row the editor opens under: the chart it was opened from. */
   declare _editorAt: string | null;
   declare _addError: string;
+  /** Meters shown as usage per hour instead of their running total. */
+  declare _rate: string[];
+  /** The one-line "drag to annotate, hold to read" tip, until dismissed. */
+  declare _hint: boolean;
 
   private _loadedKey = "";
+  /** Each reload's number: an older one finishing late is dropped, so
+   * jumping to an item's range shows that range's history. */
+  private _reloads = 0;
   private _order: string[] = [];
   private _unsubscribe?: () => void;
   private _subscribed = false;
@@ -106,6 +122,8 @@ export class AnnotationsTimeline extends LitElement {
     this._showChanges = false;
     this._editorAt = null;
     this._addError = "";
+    this._rate = [];
+    this._hint = false;
   }
 
   static styles = [
@@ -228,6 +246,50 @@ export class AnnotationsTimeline extends LitElement {
         fill: var(--primary-color);
         font-weight: 600;
       }
+      .hint {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 4px 12px;
+        margin: 0 16px 8px;
+        padding: 6px 10px;
+        border-radius: 6px;
+        font-size: 0.9em;
+        background: var(--secondary-background-color, #f3f3f3);
+      }
+      button.rate[aria-pressed="true"] {
+        color: var(--primary-color);
+      }
+      .legend {
+        flex-basis: 100%;
+        display: flex;
+        flex-wrap: wrap;
+        gap: 4px 14px;
+        font-size: 0.85em;
+      }
+      .legend .key {
+        display: inline-block;
+        width: 14px;
+        height: 10px;
+        margin-right: 4px;
+        vertical-align: middle;
+        box-sizing: border-box;
+      }
+      .key.dashed {
+        border: 1px dashed var(--secondary-text-color, #777);
+      }
+      .key.yours {
+        border: 1px dashed var(--warning-color, #ff9800);
+        background: rgba(255, 152, 0, 0.12);
+      }
+      .key.together {
+        border: 2px solid #1e88e5;
+        background: rgba(30, 136, 229, 0.15);
+      }
+      .key.shaded {
+        background: var(--secondary-text-color, #777);
+        opacity: 0.35;
+      }
     `,
   ];
 
@@ -263,8 +325,11 @@ export class AnnotationsTimeline extends LitElement {
         removed?: string[];
         order?: string[];
         changes?: boolean;
+        rate?: string[];
       } | null;
+      this._hint = window.localStorage.getItem(HINT_KEY) === null;
       if (!saved) return;
+      this._rate = saved.rate ?? [];
       this._added = saved.added ?? [];
       this._removed = saved.removed ?? [];
       this._order = saved.order ?? [];
@@ -284,6 +349,7 @@ export class AnnotationsTimeline extends LitElement {
           removed: this._removed,
           order: this._order.slice(-50),
           changes: this._showChanges,
+          rate: this._rate,
         })
       );
     } catch {
@@ -380,6 +446,7 @@ export class AnnotationsTimeline extends LitElement {
     if (!this.hass) return;
     const hass = this.hass;
     const { from, to } = this.range;
+    const reload = ++this._reloads;
     this._loading = true;
     try {
       const [annotations, labels] = await Promise.all([
@@ -392,14 +459,17 @@ export class AnnotationsTimeline extends LitElement {
         }),
         fetchLabels(hass).catch(() => ({ labels: [], tags: [] })),
       ]);
+      if (reload !== this._reloads) return;
       this._annotations = annotations;
       this._labels = labels.labels;
       const rows = this.rows();
-      this._history = await fetchHistory(hass, rows, from, to).catch(
+      const history = await fetchHistory(hass, rows, from, to).catch(
         () => ({})
       );
+      if (reload !== this._reloads) return;
+      this._history = history;
     } finally {
-      this._loading = false;
+      if (reload === this._reloads) this._loading = false;
     }
     void this._loadChanges();
   }
@@ -675,6 +745,58 @@ export class AnnotationsTimeline extends LitElement {
     >`;
   }
 
+  /** For a meter: show its usage per hour (bars) or its running total. On
+   * a week of a gas meter the total climbs steadily with the furnace and a
+   * shower is a small step in it; per hour it is a bar of its own. */
+  private _rateToggle(id: string) {
+    const hass = this.hass;
+    if (!hass || !isCumulative(hass, id)) return nothing;
+    const on = this._rate.includes(id);
+    const per =
+      this.range.to - this.range.from > 8 * 24 * HOUR ? "day" : "hour";
+    return html`<button
+      class="quiet rate"
+      aria-pressed=${on ? "true" : "false"}
+      title=${on ? "Show the running total" : `Show the usage per ${per}`}
+      @click=${() => {
+        this._rate = on
+          ? this._rate.filter((e) => e !== id)
+          : [...this._rate, id];
+        this._saveRows();
+      }}
+    >
+      Per ${per}
+    </button>`;
+  }
+
+  /** What the marks mean, while unlabeled changes are shown. */
+  private _legend() {
+    return html`<div class="legend muted" role="note">
+      <span
+        ><i class="key dashed"></i>an unlabeled change: tap it to say what it
+        was</span
+      >
+      <span><i class="key yours"></i>looks like one of your labels</span>
+      <span
+        ><i class="key together"></i>changed with another meter (one colour
+        each)</span
+      >
+      <span
+        ><i class="key shaded"></i>many small changes, shaded instead of
+        marked</span
+      >
+    </div>`;
+  }
+
+  private _dismissHint() {
+    this._hint = false;
+    try {
+      window.localStorage.setItem(HINT_KEY, "1");
+    } catch {
+      // Shown again next time.
+    }
+  }
+
   /** The editor, hidden when nothing is being edited. It sits under the
    * chart it was opened from (rows are ordered with CSS, so the one editor
    * moves without being re-created), else above the charts. */
@@ -732,25 +854,29 @@ export class AnnotationsTimeline extends LitElement {
         <span class="range">${label}</span>
         <span class="steps">
           <button
-            aria-label="Earlier"
+            aria-label="Back ${duration(span / 2)}"
+            title="Back ${duration(span / 2)}"
             @click=${() => (this.range = pan(range, -0.5))}
           >
             ‹
           </button>
           <button
-            aria-label="Zoom out"
+            aria-label="Zoom out to ${duration(span * 2)}"
+            title="Zoom out to ${duration(span * 2)}"
             @click=${() => (this.range = zoom(range, 2))}
           >
             −
           </button>
           <button
-            aria-label="Zoom in"
+            aria-label="Zoom in to ${duration(span / 2)}"
+            title="Zoom in to ${duration(span / 2)}"
             @click=${() => (this.range = zoom(range, 0.5))}
           >
             +
           </button>
           <button
-            aria-label="Later"
+            aria-label="Forward ${duration(span / 2)}"
+            title="Forward ${duration(span / 2)}"
             @click=${() => (this.range = pan(range, 0.5))}
           >
             ›
@@ -781,6 +907,17 @@ export class AnnotationsTimeline extends LitElement {
               @edit-annotation=${this._onEdit}
             ></annotation-chart>
           </div>`}
+      ${this._hint && !this.entities
+        ? html`<div class="hint" role="note">
+            <span
+              >Drag across a chart to annotate. Hover, or press and hold on a
+              phone, to read the values.</span
+            >
+            <button class="quiet" @click=${() => this._dismissHint()}>
+              Got it
+            </button>
+          </div>`
+        : nothing}
       <div class="rows">
         ${this._renderEditor(rows)}
         ${rows.length
@@ -789,11 +926,11 @@ export class AnnotationsTimeline extends LitElement {
                 html`<div class="row" style="order: ${2 * index}">
                   <header>
                     <span class="name">${entityName(hass, id)}</span>
-                    ${this._periodNote(id)}
+                    ${this._periodNote(id)} ${this._rateToggle(id)}
                     ${this.entities
                       ? nothing
                       : html`<button
-                          class="quiet"
+                          class="quiet remove"
                           aria-label="Remove ${entityName(
                             hass,
                             id
@@ -823,6 +960,7 @@ export class AnnotationsTimeline extends LitElement {
                     )}
                     .unit=${entityUnit(hass, id)}
                     .cumulative=${isCumulative(hass, id)}
+                    .rate=${this._rate.includes(id)}
                     .time=${time}
                     @annotate=${this._onAnnotate}
                     @edit-annotation=${this._onEdit}
@@ -883,6 +1021,7 @@ export class AnnotationsTimeline extends LitElement {
               />
               Show unlabeled changes
             </label>
+            ${this._showChanges ? this._legend() : nothing}
             <span class="muted"
               >Drag across a chart to annotate a span; tap for a moment; tap a
               dashed change to say what it was. Use the General lane for things
@@ -912,6 +1051,7 @@ export function findEntity(hass: HassLike, text: string): string | null {
 
 const GROUP_COLORS = 6;
 const ROWS_KEY = "annotations.timeline.rows";
+const HINT_KEY = "annotations.timeline.hint";
 
 /** Add each change together to the rows of its entities, in place of the
  * single changes it is made of. Pure; exported for tests. */
