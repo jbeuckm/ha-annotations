@@ -223,6 +223,11 @@ within a few minutes of each other are treated as one change.
 - In the editor, **On** lists every meter on screen with a checkbox, ticked
   for the ones that changed, and shows each one's own amount ("Water ·
   18 gal", "Gas · 12 ft³"). Untick one that doesn't belong.
+- Drag on one meter and the editor checks the other meters on screen: if
+  one changed with it, a line says so, "Gas meter changed too (18 ft³,
+  11:01–11:13 AM) · Add". **Add** ticks it with its own change filled in.
+  It only appears for a real change that started with yours, whether or
+  not starter guesses are on.
 - Each meter of an annotation on several is measured over its own change,
   found near the span the way a change together is, whichever way you
   made it. Snap finds every ticked meter's change (the shower's gas starts
@@ -529,6 +534,9 @@ Tap a change together, pick a guess and save:
   and ticking gas gives the shower's gas its 18 ft³ (not the 12 ft³ that
   fell inside the water's span), the same as tapping the change together.
   A ticked meter that didn't change says "no change".
+- A drag on one meter says when another meter on screen changed with it
+  ("Gas meter changed too (18 ft³, 11:01–11:13 AM) · Add"), so the gas of a
+  shower dragged on the water isn't missed.
 - The selection on the charts follows the editor: after Snap it moves to
   the snapped span, each ticked meter's chart highlights its own part, and
   unticking a meter takes its highlight away.

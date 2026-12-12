@@ -348,6 +348,99 @@ describe("changes together", () => {
     );
   });
 
+  it("hints that another meter on screen changed with a drag", async () => {
+    const W0 = T + MIN;
+    const G0 = W0 + 30_000;
+    const parts: Record<string, unknown> = {
+      "sensor.water": {
+        amount: 20,
+        start_ms: W0,
+        end_ms: W0 + 11 * MIN,
+        together: true,
+      },
+      "sensor.gas": {
+        amount: 18,
+        start_ms: G0,
+        end_ms: G0 + 11 * MIN,
+        lag_ms: 30_000,
+        together: true,
+      },
+      // A meter that didn't change, and one that changed on its own.
+      "sensor.garage": {
+        amount: 0,
+        start_ms: null,
+        end_ms: null,
+        together: false,
+      },
+      "sensor.power": {
+        amount: 50,
+        start_ms: T - 30 * MIN,
+        end_ms: T - 20 * MIN,
+        together: false,
+      },
+    };
+    const { hass, sendMessagePromise } = fakeHass({
+      "annotations/parts": () => ({ parts }),
+      "annotations/create": (msg) => ({ annotation: { id: "n", ...msg } }),
+    });
+    withWater(hass);
+    const editor = document.createElement(
+      "annotation-editor"
+    ) as AnnotationEditor;
+    editor.hass = hass;
+    editor.candidates = [
+      "sensor.water",
+      "sensor.gas",
+      "sensor.garage",
+      "sensor.power",
+    ];
+    editor.draft = {
+      start: T - 15 * MIN,
+      end: T + 35 * MIN,
+      label: "shower",
+      note: "",
+      tags: [],
+      entity_ids: ["sensor.water"],
+      amount: 20,
+    };
+    document.body.appendChild(editor);
+    await until(
+      () => !!editor.shadowRoot?.querySelector(".together-hint"),
+      "the hint"
+    );
+    const hints = editor.shadowRoot!.querySelectorAll(".together-hint");
+    expect(hints).toHaveLength(1);
+    expect(hints[0].textContent!.replace(/\s+/g, " ").trim()).toMatch(
+      /^Gas changed too \(18 ft³, \d\d?:\d\d–\d\d?:\d\d( [AP]M)?\) · Add$/
+    );
+    expect(sendMessagePromise).toHaveBeenCalledWith(
+      expect.objectContaining({
+        type: "annotations/parts",
+        entity_ids: [
+          "sensor.water",
+          "sensor.gas",
+          "sensor.garage",
+          "sensor.power",
+        ],
+      })
+    );
+
+    editor.shadowRoot!.querySelector<HTMLButtonElement>(".add-hinted")!.click();
+    await editor.updateComplete;
+    expect(editor.shadowRoot!.querySelector(".together-hint")).toBeNull();
+    const text = (editor.shadowRoot!.textContent ?? "").replace(/\s+/g, " ");
+    expect(text).toContain("Gas · 18 ft³");
+    await editor.save();
+    const create = sendMessagePromise.mock.calls
+      .map(([m]) => m)
+      .find((m) => m.type === "annotations/create")!;
+    expect(create.entity_ids).toEqual(["sensor.water", "sensor.gas"]);
+    expect(create.parts).toEqual({
+      "sensor.water": { amount: 20, start_ms: W0, end_ms: W0 + 11 * MIN },
+      "sensor.gas": { amount: 18, start_ms: G0, end_ms: G0 + 11 * MIN },
+    });
+  });
+
   it("shows labels learned across meters in the library", async () => {
     const library: Library = {
       known: [],

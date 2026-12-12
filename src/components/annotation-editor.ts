@@ -57,6 +57,7 @@ export class AnnotationEditor extends LitElement {
     _snapped: { state: true },
     _guesses: { state: true },
     _confirming: { state: true },
+    _hints: { state: true },
   };
 
   declare hass?: HassLike;
@@ -76,6 +77,10 @@ export class AnnotationEditor extends LitElement {
   declare _guesses: Suggestion[];
   /** Asking "Delete …?" in the editor, not in a browser dialog. */
   declare _confirming: boolean;
+  /** Other meters on screen that changed with a dragged span. */
+  declare _hints: Array<{ id: string; part: FoundPart }>;
+  /** The anchor meter's own part, found with the hints. */
+  private _hintAnchor: FoundPart | null = null;
   private _guessFor = "";
   private _amount: number | null = null;
   private _parts: AnnotationDraft["parts"] = undefined;
@@ -96,6 +101,7 @@ export class AnnotationEditor extends LitElement {
     this._snapped = "";
     this._guesses = [];
     this._confirming = false;
+    this._hints = [];
   }
 
   static styles = [
@@ -165,6 +171,15 @@ export class AnnotationEditor extends LitElement {
         border-style: solid;
         border-color: var(--primary-color, #03a9f4);
       }
+      .together-hint {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 4px 8px;
+        align-items: baseline;
+      }
+      .together-hint button {
+        padding: 0 6px;
+      }
       .guess .pct {
         opacity: 0.7;
         font-size: 0.85em;
@@ -190,6 +205,9 @@ export class AnnotationEditor extends LitElement {
       this._guessFor = "";
       this._confirming = false;
       this._sentState = "";
+      this._hints = [];
+      this._hintAnchor = null;
+      void this._loadHints(this.draft);
     }
   }
 
@@ -224,6 +242,58 @@ export class AnnotationEditor extends LitElement {
       entity_ids: this._entities,
       parts,
     } satisfies EditorState);
+  }
+
+  /** On a span dragged on one meter: did other meters on screen change
+   * with it? Each one's own change near the span, as a change together
+   * would find it, offered as "Gas meter changed too (18 ft³, …) · Add".
+   * Real changes only, whatever the starter guesses setting. */
+  private async _loadHints(draft: AnnotationDraft): Promise<void> {
+    if (
+      !this.hass ||
+      draft.id ||
+      draft.end === null ||
+      draft.entity_ids.length !== 1 ||
+      draft.parts
+    )
+      return;
+    const [primary] = draft.entity_ids;
+    const others = this.candidates.filter((id) => id !== primary);
+    if (!others.length) return;
+    try {
+      const found = await findParts(
+        this.hass,
+        [primary, ...others],
+        draft.start,
+        draft.end
+      );
+      if (this.draft !== draft) return;
+      this._hintAnchor = found[primary] ?? null;
+      this._hints = others
+        .map((id) => ({ id, part: found[id] }))
+        .filter(
+          ({ part }) =>
+            part?.together &&
+            !!part.amount &&
+            part.start_ms !== null &&
+            part.end_ms !== null
+        );
+    } catch {
+      this._hints = [];
+    }
+  }
+
+  /** Tick a hinted meter and fill in its own part (and the anchor's). */
+  addHinted(id: string): void {
+    const hint = this._hints.find((h) => h.id === id);
+    if (!hint || this._entities.includes(id)) return;
+    const parts = { ...(this._parts ?? {}) };
+    const [primary] = this._entities;
+    if (primary && !parts[primary] && this._hintAnchor?.start_ms != null)
+      parts[primary] = partsOf({ [primary]: this._hintAnchor })[primary];
+    parts[id] = partsOf({ [id]: hint.part })[id];
+    this._parts = parts;
+    this._entities = [...this._entities, id];
   }
 
   /** What this span most looks like, for new annotations only. */
@@ -440,8 +510,7 @@ export class AnnotationEditor extends LitElement {
 
   /** "12 ft³" (or a power sensor's draw) for a meter's own part, "no
    * change" for one that didn't change, or "" if not measured yet. */
-  private _partAmount(id: string): string {
-    const part = this._parts?.[id];
+  private _partAmount(id: string, part = this._parts?.[id]): string {
     if (!this.hass || !part || part.amount === null) return "";
     if (part.amount === 0 && part.start_ms === null) return "no change";
     const unit = entityUnit(this.hass, id);
@@ -621,6 +690,30 @@ export class AnnotationEditor extends LitElement {
                 >General: on no entity, shown across every chart.</span
               >`}
         </fieldset>
+        ${this._hints
+          .filter((h) => !this._entities.includes(h.id))
+          .map(
+            (h) =>
+              html`<div class="wide muted together-hint" role="note">
+                <span
+                  >${entityName(hass, h.id)} changed too
+                  (${this._partAmount(h.id, h.part)},
+                  ${clockSpan(
+                    h.part.start_ms as number,
+                    h.part.end_ms,
+                    timeOpts(hass)
+                  )})</span
+                >
+                ·
+                <button
+                  type="button"
+                  class="quiet add-hinted"
+                  @click=${() => this.addHinted(h.id)}
+                >
+                  Add
+                </button>
+              </div>`
+          )}
         <label class="wide"
           >Note
           <textarea
