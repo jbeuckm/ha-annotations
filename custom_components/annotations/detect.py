@@ -281,15 +281,39 @@ def _power(value: float, unit: str) -> str:
     return f"{value:.0f} {unit}".strip() if abs(value) >= 10 else f"{value:.1f} {unit}"
 
 
-def describe(
-    item: dict[str, Any], name: str, unit: str, zone, now_ms: float | None = None
+def clock_span(
+    start_ms: float, end_ms: float | None, zone, hour12: bool = False
 ) -> str:
-    """'12 ft³ on Gas meter, 10:06–10:18' for notifications and voice."""
+    """'10:06–10:18', or '7:56–8:05 PM' on a 12-hour clock."""
     from datetime import datetime  # noqa: PLC0415
 
-    def clock(ms: float) -> str:
-        return datetime.fromtimestamp(ms / 1000, zone).strftime("%H:%M")
+    def at(ms: float) -> datetime:
+        return datetime.fromtimestamp(ms / 1000, zone)
 
+    def clock(ms: float, suffix: bool = True) -> str:
+        if not hour12:
+            return at(ms).strftime("%H:%M")
+        when = at(ms)
+        text = f"{when.hour % 12 or 12}:{when.minute:02d}"
+        return f"{text} {when.strftime('%p')}" if suffix else text
+
+    if end_ms is None or end_ms <= start_ms:
+        return clock(start_ms)
+    same_half = at(start_ms).strftime("%p") == at(end_ms).strftime("%p")
+    return f"{clock(start_ms, not same_half)}–{clock(end_ms)}"
+
+
+def describe(
+    item: dict[str, Any],
+    name: str,
+    unit: str,
+    zone,
+    now_ms: float | None = None,
+    hour12: bool = False,
+    with_time: bool = True,
+) -> str:
+    """'12 ft³ on Gas meter, 10:06–10:18' for notifications and voice; just
+    the first part without `with_time`."""
     amount = item.get("amount")
     unit_text = f" {unit}" if unit else ""
     if item["kind"] == "usage":
@@ -306,8 +330,8 @@ def describe(
         what = f"{name} changed together"
     else:
         what = f"a spike on {name}"
-    span = clock(item["start"])
-    if item["end"] > item["start"]:
-        span += f"–{clock(item['end'])}"
     # It starts a notification, a to-do item or a sentence read out.
-    return f"{what[:1].upper()}{what[1:]}, {span}"
+    what = f"{what[:1].upper()}{what[1:]}"
+    if not with_time:
+        return what
+    return f"{what}, {clock_span(item['start'], item['end'], zone, hour12)}"

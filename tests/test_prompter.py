@@ -650,3 +650,16 @@ class DescribeCalmerDefaults:
         message = prompter._async_call.await_args.args[2]["message"]
         assert "Maybe" not in message
         assert message.startswith("5 ft³ on")
+
+
+class DescribeTurnedOff:
+    async def it_shows_no_prompts_left_from_when_it_was_on(self, hass, store):
+        store.add_pending(
+            "sensor.gas",
+            [{"start_ms": 0, "end_ms": 10, "kind": "usage", "amount": 6}],
+            0,
+        )
+        assert len(await Prompter(hass, store, dict(ON)).async_open_pending()) == 1
+        off = Prompter(hass, store, {"detect": False})
+        assert await off.async_open_pending() == []
+        assert await off.async_scan() == []

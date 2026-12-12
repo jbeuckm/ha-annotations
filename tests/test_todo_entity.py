@@ -58,7 +58,8 @@ def it_drops_an_answered_prompt_even_while_refreshing():
 
         prompter = SimpleNamespace(
             store=SimpleNamespace(open_pending=lambda: pending),
-            describe=lambda item: item["id"],
+            describe=lambda item, **_kw: item["id"],
+            when=lambda _item: "",
             async_suggest=suggest,
         )
         tasks = []
@@ -66,6 +67,9 @@ def it_drops_an_answered_prompt_even_while_refreshing():
             data={DOMAIN: {KEY_PROMPTER: prompter}},
             async_add_executor_job=executor,
             async_create_task=lambda coro: tasks.append(asyncio.ensure_future(coro)),
+        )
+        prompter.async_open_pending = lambda: hass.async_add_executor_job(
+            prompter.store.open_pending
         )
         entity = WhatWasThatList(SimpleNamespace(entry_id="e1"))
         entity.hass = hass

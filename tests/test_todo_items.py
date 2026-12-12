@@ -36,3 +36,10 @@ class DescribeTodoItems:
         assert decide(ORIGINAL, ORIGINAL, completed=False) is None
         assert decide(ORIGINAL, ORIGINAL + " hmm", completed=False) is None
         assert decide(ORIGINAL, "", completed=False) is None
+
+
+def it_puts_the_time_first_so_a_short_title_still_shows_it():
+    assert (
+        item_summary("12 ft³ on Gas meter", "7:56–8:05 PM")
+        == "What was that? 7:56–8:05 PM · 12 ft³ on Gas meter"
+    )

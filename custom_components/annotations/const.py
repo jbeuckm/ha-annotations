@@ -63,6 +63,10 @@ PENDING_TTL_HOURS = 24
 # A level sensor's change must be this share of its range over a day.
 LEVEL_MIN_SHARE = 0.25
 
+# Homes in these countries read a 12-hour clock in text Annotations writes
+# (notifications, to-do items, voice); the panel uses each user's setting.
+HOUR12_COUNTRIES = {"US", "CA", "AU", "NZ", "PH", "IN", "PK", "EG", "SA", "MX"}
+
 ACTION_PREFIX = "ANNOTATIONS"
 NOTIFY_LABEL_COUNT = 3
 

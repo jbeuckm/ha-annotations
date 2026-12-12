@@ -243,9 +243,11 @@ async def ws_import(hass: HomeAssistant, connection, msg: dict[str, Any]) -> Non
 
 async def _pending_list(hass: HomeAssistant) -> list[dict]:
     prompter = _prompter(hass)
-    items = await hass.async_add_executor_job(prompter.store.open_pending)
+    items = await prompter.async_open_pending()
     for item in items:
         item["description"] = prompter.describe(item)
+        # The panel writes the time itself, in the user's own 12/24 h.
+        item["what"] = prompter.describe(item, with_time=False)
         item["suggestions"] = await prompter.async_suggest(item)
         item["labels"] = await prompter.async_quick_labels(item)
     return items

@@ -120,3 +120,15 @@ class DescribeHelpers:
         assert describe(usage, "Gas", "ft³", zone) == "12 ft³ on Gas, 00:00–00:12"
         drop = {"kind": "drop", "amount": -3.5, "start": 0, "end": 0}
         assert describe(drop, "Office", "°C", zone) == "Office dropped 3.5 °C, 00:00"
+
+
+def it_writes_a_12_hour_clock_when_the_home_uses_one():
+    from datetime import UTC, datetime
+
+    from custom_components.annotations.detect import clock_span
+
+    start = datetime(2026, 12, 8, 19, 56, tzinfo=UTC).timestamp() * 1000
+    assert clock_span(start, start + 9 * 60_000, UTC, hour12=True) == "7:56–8:05 PM"
+    assert clock_span(start, start + 9 * 60_000, UTC) == "19:56–20:05"
+    noon = start - 8 * 3_600_000
+    assert clock_span(noon, start, UTC, hour12=True) == "11:56 AM–7:56 PM"

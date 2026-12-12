@@ -39,6 +39,7 @@ from .const import (
     DOMAIN,
     EVENT_CHANGED,
     GAP_MINUTES,
+    HOUR12_COUNTRIES,
     LEVEL_MIN_SHARE,
     NOTIFY_LABEL_COUNT,
     PANEL_URL_PATH,
@@ -49,6 +50,7 @@ from .const import (
 )
 from .detect import (
     big_enough,
+    clock_span,
     describe,
     detect_changes,
     encode_action,
@@ -408,6 +410,14 @@ class Prompter:
             "unit_of_measurement", ""
         )
 
+    async def async_open_pending(self, limit: int = 50) -> list[dict[str, Any]]:
+        """Open prompts, or none while "What was that?" is turned off: prompts
+        left from when it was on are not shown (they expire after a day), so
+        the panel, the to-do list and voice agree with the switch."""
+        if not self.enabled:
+            return []
+        return await self.hass.async_add_executor_job(self.store.open_pending, limit)
+
     async def async_suggest(self, item: dict[str, Any]) -> list[dict[str, Any]]:
         """What this change most looks like: your own known changes on the
         entity first, then the starter library for its kind of meter. For
@@ -533,12 +543,28 @@ class Prompter:
                 out.append(label)
         return out[:NOTIFY_LABEL_COUNT]
 
-    def describe(self, item: dict[str, Any]) -> str:
+    @property
+    def hour12(self) -> bool:
+        """Home Assistant keeps 12/24 h per user, in the browser; for text it
+        writes itself (notifications, to-do items, voice) it follows the
+        home's country."""
+        country = getattr(getattr(self.hass, "config", None), "country", None)
+        return isinstance(country, str) and country.upper() in HOUR12_COUNTRIES
+
+    def describe(self, item: dict[str, Any], with_time: bool = True) -> str:
+        zone = dt_util.get_default_time_zone()
         if item.get("parts"):
             what = describe_parts(item["parts"], self._states(item["entity_ids"]))
-            return describe(item, what, "", dt_util.get_default_time_zone())
-        name, unit = self.name_and_unit(item["entity_id"])
-        return describe(item, name, unit, dt_util.get_default_time_zone())
+            name, unit = what, ""
+        else:
+            name, unit = self.name_and_unit(item["entity_id"])
+        return describe(item, name, unit, zone, hour12=self.hour12, with_time=with_time)
+
+    def when(self, item: dict[str, Any]) -> str:
+        """'7:56–8:05 PM', in the home's zone and clock."""
+        return clock_span(
+            item["start"], item["end"], dt_util.get_default_time_zone(), self.hour12
+        )
 
     async def _async_prompt(self, item: dict[str, Any]) -> None:
         message = self.describe(item)

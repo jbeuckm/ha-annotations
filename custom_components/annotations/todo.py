@@ -71,11 +71,13 @@ class WhatWasThatList(TodoListEntity):
         prompter = self.hass.data.get(DOMAIN, {}).get(KEY_PROMPTER)
         if prompter is None:
             return
-        items = await self.hass.async_add_executor_job(prompter.store.open_pending)
+        items = await prompter.async_open_pending()
         todo: list[TodoItem] = []
         summaries: dict[str, str] = {}
         for item in items:
-            summary = item_summary(prompter.describe(item))
+            summary = item_summary(
+                prompter.describe(item, with_time=False), prompter.when(item)
+            )
             summaries[item["id"]] = summary
             todo.append(
                 TodoItem(

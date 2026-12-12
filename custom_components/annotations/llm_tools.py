@@ -436,9 +436,7 @@ def _prompter(hass: HomeAssistant):
 
 async def _pending(hass: HomeAssistant, args: dict) -> dict:
     prompter = _prompter(hass)
-    items = await hass.async_add_executor_job(
-        prompter.store.open_pending, args["limit"]
-    )
+    items = await prompter.async_open_pending(args["limit"])
     return {
         "pending": [
             {

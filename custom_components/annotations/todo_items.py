@@ -13,8 +13,10 @@ from typing import Any
 PREFIX = "What was that? "
 
 
-def item_summary(description: str) -> str:
-    return PREFIX + description
+def item_summary(what: str, when: str | None = None) -> str:
+    """'What was that? 7:56–8:05 PM · 12 ft³ on Gas meter': the time first,
+    so a narrow to-do card that cuts the title short still shows when."""
+    return PREFIX + (f"{when} · {what}" if when else what)
 
 
 def item_description(suggestions: list[dict[str, Any]]) -> str:
