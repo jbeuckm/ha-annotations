@@ -44,14 +44,19 @@ DEFAULT_THROTTLE_MINUTES = 30
 DEFAULT_QUIET_START = "22:00:00"
 DEFAULT_QUIET_END = "07:00:00"
 DEFAULT_MIN_STEPS = 3
-# On power sensors, appliances drawing less than this (W) never prompt.
-DEFAULT_MIN_POWER = 300
+# On power sensors, appliances drawing less than this (W) never prompt, and
+# are not marked one by one on the timeline. 500 W clears a whole house's
+# fridge and small cyclers; a plug or circuit sensor can set its own.
+DEFAULT_MIN_POWER = 500
 DEFAULT_SIDEBAR = True
 DEFAULT_SUGGEST_STARTERS = False
 
 SCAN_MINUTES = 10
 SCAN_LOOKBACK_HOURS = 6
-GAP_MINUTES = 10
+# Increases on a cumulative meter more than this far apart are separate
+# changes. Longer than a gas meter's longest packet gap (about 4 min), and
+# shorter than a furnace's pause between heating bursts (8–13 min).
+GAP_MINUTES = 5
 # A change that ended this recently may still be going; wait for it to settle.
 SETTLE_MINUTES = 10
 PENDING_TTL_HOURS = 24

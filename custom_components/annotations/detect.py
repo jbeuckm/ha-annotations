@@ -14,6 +14,7 @@ from typing import Any
 
 from .bumps import counter_bumps, detect_mode, find_bumps
 from .edges import applies, near_runs, on_off_runs, same_span
+from .priors import family
 from .usage import change_runs
 
 
@@ -74,17 +75,25 @@ def detect_changes(
         step = step or meter_step(points)
         minimum = min_steps * step if step else 0
         short = counter_bumps([list(p) for p in points], RUN_GAP_MINUTES)
-        for bump in find_bumps(
-            [list(p) for p in points], mode=mode, gap_minutes=gap_minutes
-        ):
+        bumps = sorted(
+            find_bumps([list(p) for p in points], mode=mode, gap_minutes=gap_minutes),
+            key=lambda b: b["start"],
+        )
+        first_t = next((t for t, v in points if v is not None), None)
+        for i, bump in enumerate(bumps):
             if bump["amount"] + 1e-9 < minimum or bump["amount"] <= 0:
                 continue
+            # How long the meter stood still before it: a shower comes after
+            # a quiet spell, a heating burst a few minutes after the last.
+            before = bumps[i - 1]["end"] if i else first_t
             item = {
                 "start_ms": int(bump["start"]),
                 "end_ms": int(bump["end"]),
                 "kind": "usage",
                 "amount": round(float(bump["amount"]), 3),
             }
+            if before is not None:
+                item["quiet_before_ms"] = int(max(0, bump["start"] - before))
             runs = _runs(short, bump["start"], bump["end"])
             if len(runs) > 1:
                 item["runs"] = runs
@@ -200,6 +209,37 @@ def big_enough(
         for c in changes
         if c.get("kind") != "on_off" or abs(c.get("step", 0)) * factor >= min_watts
     ]
+
+
+# On the timeline, a gas burst gets its own mark only if it is this big (in
+# ft³) and came after the gas had been still this long: a shower, not the
+# furnace cycling. Appliance runs, only from the minimum power for this long.
+NOTABLE_GAS_FT3 = 12
+NOTABLE_QUIET_MS = 20 * 60_000
+NOTABLE_RUN_MS = (2 * 60_000, 3 * 3_600_000)
+
+
+def background(
+    change: dict[str, Any], attributes: dict[str, Any], min_watts: float
+) -> bool:
+    """Whether the timeline folds a change into a quiet summary band instead
+    of marking it on its own: on gas, the furnace's frequent bursts; on a
+    power sensor, appliances under `min_watts` (the fridge) or runs too short
+    or long to be one appliance."""
+    if change.get("kind") == "on_off":
+        unit = str(attributes.get("unit_of_measurement") or "").strip().lower()
+        watts = abs(change.get("step", 0)) * (1000.0 if unit == "kw" else 1.0)
+        length = change["end_ms"] - change["start_ms"]
+        shortest, longest = NOTABLE_RUN_MS
+        small = unit in ("w", "kw") and watts < min_watts
+        return small or not shortest <= length <= longest
+    fam = family(attributes)
+    if fam and fam[0] == "gas" and change.get("kind") == "usage":
+        ft3 = abs(change.get("amount") or 0) * fam[1]
+        quiet = change.get("quiet_before_ms")
+        isolated = quiet is None or quiet >= NOTABLE_QUIET_MS
+        return not (ft3 + 1e-9 >= NOTABLE_GAS_FT3 and isolated)
+    return False
 
 
 def in_quiet_hours(now: time, start: time, end: time) -> bool:

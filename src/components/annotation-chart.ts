@@ -286,6 +286,11 @@ export class AnnotationChart extends LitElement {
       fill: var(--secondary-text-color, #777);
       fill-opacity: 0.18;
     }
+    .background-wash {
+      fill: var(--secondary-text-color, #777);
+      fill-opacity: 0.05;
+      pointer-events: none;
+    }
     .background-tick {
       stroke: var(--secondary-text-color, #777);
       stroke-opacity: 0.6;
@@ -699,12 +704,12 @@ export class AnnotationChart extends LitElement {
     } else if (bands[0]) {
       const a = bands[0];
       what = this._describe(a.label, a.start, a.end, this._annotationAmount(a));
-    } else if (
-      layout.calm.background &&
-      ms >= layout.calm.background.start &&
-      ms <= layout.calm.background.end
-    ) {
-      what = this._backgroundText();
+    } else {
+      const stretch = layout.calm.background?.stretches.find(
+        (s) => ms >= s.start && ms <= s.end
+      );
+      if (stretch)
+        what = `${stretch.count} small ${stretch.count === 1 ? "change" : "changes"} · ${clockSpan(stretch.start, stretch.end, this.time)}`;
     }
     const value = valueAt(this.points, ms);
     let reading = "";
@@ -853,19 +858,29 @@ export class AnnotationChart extends LitElement {
     });
   }
 
+  /** Background changes as quiet bands, one per stretch (a night's
+   * heating), with a tick per change when there are few enough to see. */
   private _renderBackground(layout: Layout) {
     const bg = layout.calm.background;
     if (!bg) return nothing;
-    const { x, w } = this._band(bg.start, bg.end);
     const y = STRIP + PLOT - 5;
+    const pw = this._pw;
     return svg`<g class="background-strip">
-      <rect class="background" x=${x} y=${y} width=${w} height="4" rx="2">
-        <title>${this._backgroundText()}</title>
-      </rect>
-      ${bg.items.map((c) => {
-        const cx = xOf(c.start_ms, this.range, this._pw);
-        return svg`<line class="background-tick" x1=${cx} x2=${cx} y1=${y - 2} y2=${y + 6}></line>`;
+      ${bg.stretches.map((s) => {
+        const { x, w } = this._band(s.start, s.end);
+        return svg`<rect class="background-wash" x=${x} y=${STRIP} width=${w} height=${PLOT}></rect>
+          <rect class="background" x=${x} y=${y} width=${w} height="4" rx="2">
+            <title>${s.count} small ${s.count === 1 ? "change" : "changes"}</title>
+          </rect>`;
       })}
+      ${
+        bg.items.length <= pw / 6
+          ? bg.items.map((c) => {
+              const cx = xOf(c.start_ms, this.range, pw);
+              return svg`<line class="background-tick" x1=${cx} x2=${cx} y1=${y - 2} y2=${y + 6}></line>`;
+            })
+          : nothing
+      }
     </g>`;
   }
 

@@ -172,6 +172,13 @@ export interface UnlabeledChange {
   step?: number;
   base?: number;
   suggestions: Suggestion[];
+  /** Folded into a quiet summary band on the timeline (a furnace's
+   * bursts, an appliance under the minimum power), not marked alone. */
+  background?: boolean;
+  /** How long the meter stood still before it. */
+  quiet_before_ms?: number;
+  /** An appliance cycling: how many on/off cycles make up this block. */
+  cycles?: number;
   /** Set when this is one entity's part of a change together. */
   group?: {
     index: number;

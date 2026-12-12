@@ -17,10 +17,17 @@ from typing import Any
 
 POWER_UNITS = {"w", "kw", "a"}
 HOLD_MS = 60_000  # A new level must hold this long to count as a step.
-MERGE_MS = 90_000  # Same-direction steps this close are one (a slow ramp).
+MERGE_MS = 150_000  # Same-direction steps this close are one (a slow ramp,
+# or a step read half-way through at one reading a minute).
 TOLERANCE = 0.2  # An off must be within 20% of its on.
 SAME_SIZE = 0.1  # Ups this much further off than the best fit still count.
-MAX_RUN_MS = 24 * 3_600_000
+# A rise is paired with a fall at most this much later. Longer "runs" are a
+# load that changed while something else came and went, not one appliance.
+MAX_RUN_MS = 3 * 3_600_000
+# Runs of about the same draw this close together are one appliance cycling
+# on its thermostat (an oven or dryer element): one block, not many kettles.
+CYCLE_GAP_MS = 5 * 60_000
+CYCLE_TOLERANCE = 0.25
 
 
 def applies(attributes: dict[str, Any]) -> bool:
@@ -174,7 +181,39 @@ def on_off_runs(
     for run in runs:
         hours = (run["end_ms"] - run["start_ms"]) / 3_600_000
         run["amount"] = round(run["step"] * hours, 3)
-    return runs
+    return merge_cycling(runs)
+
+
+def merge_cycling(
+    runs: list[dict[str, Any]],
+    gap_ms: float = CYCLE_GAP_MS,
+    tolerance: float = CYCLE_TOLERANCE,
+) -> list[dict[str, Any]]:
+    """Join runs of about the same step, each starting within `gap_ms` of
+    the last one's end, into one block with their total energy and
+    `cycles`. A kettle boiled during an oven's block (inside a run, not
+    after it) stays its own run."""
+    out: list[dict[str, Any]] = []
+    for run in sorted(runs, key=lambda r: r["start_ms"]):
+        block = next(
+            (
+                b
+                for b in reversed(out)
+                if 0 <= run["start_ms"] - b["end_ms"] <= gap_ms
+                and abs(run["step"] - b["step"]) / max(run["step"], b["step"])
+                <= tolerance
+            ),
+            None,
+        )
+        if block is None:
+            out.append(dict(run))
+            continue
+        cycles = block.get("cycles", 1) + 1
+        block["step"] = round((block["step"] * (cycles - 1) + run["step"]) / cycles, 3)
+        block["end_ms"] = run["end_ms"]
+        block["amount"] = round(block.get("amount", 0) + run.get("amount", 0), 3)
+        block["cycles"] = cycles
+    return out
 
 
 def near_runs(start_ms: float, end_ms: float, runs: list[dict], slack_ms=120_000):

@@ -215,4 +215,21 @@ describe("calmChanges", () => {
     const few = [change(0, 2), change(60, 2.2), change(120, 14)];
     expect(calmChanges(few)).toMatchObject({ background: null, hidden: 0 });
   });
+
+  it("folds the changes the integration marks as background into stretches", () => {
+    // A night of furnace bursts every 15 min, an evening's, and a shower.
+    const night = Array.from({ length: 30 }, (_, i) => ({
+      ...change(i * 15, 4),
+      background: true,
+    }));
+    const evening = Array.from({ length: 10 }, (_, i) => ({
+      ...change(900 + i * 15, 4),
+      background: true,
+    }));
+    const shower = { ...change(600, 18), background: false };
+    const calm = calmChanges([...night, shower, ...evening]);
+    expect(calm.shown).toEqual([shower]);
+    expect(calm.background?.count).toBe(40);
+    expect(calm.background?.stretches.map((s) => s.count)).toEqual([30, 10]);
+  });
 });

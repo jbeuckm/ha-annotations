@@ -175,13 +175,44 @@ export interface CalmChanges {
     /** Their typical size. */
     typical: number;
     items: UnlabeledChange[];
+    /** Runs of them (a night's heating), each drawn as one quiet band. */
+    stretches: Array<{ start: number; end: number; count: number }>;
   } | null;
   /** Left out over the cap; "show N more". */
   hidden: number;
 }
 
+/** Background changes less than this apart are one stretch. */
+const STRETCH_GAP_MS = 60 * 60_000;
+
+function stretches(items: UnlabeledChange[]) {
+  const out: Array<{ start: number; end: number; count: number }> = [];
+  for (const c of [...items].sort((a, b) => a.start_ms - b.start_ms)) {
+    const last = out[out.length - 1];
+    if (last && c.start_ms - last.end <= STRETCH_GAP_MS) {
+      last.end = Math.max(last.end, c.end_ms);
+      last.count++;
+    } else out.push({ start: c.start_ms, end: c.end_ms, count: 1 });
+  }
+  return out;
+}
+
+function summarise(items: UnlabeledChange[]): CalmChanges["background"] {
+  if (!items.length) return null;
+  return {
+    count: items.length,
+    start: Math.min(...items.map((c) => c.start_ms)),
+    end: Math.max(...items.map((c) => c.end_ms)),
+    typical: median(items.map(sizeOf)),
+    items,
+    stretches: stretches(items),
+  };
+}
+
 /** Which unlabeled changes a chart draws, so your own annotations stay what
- * you see. Many similar small changes (at least `background` of them, all
+ * you see. Changes the integration marks as background (a furnace's
+ * bursts, appliances under the minimum power) are summarised as quiet
+ * bands. Without those marks, many similar small changes (at least `background` of them, all
  * within 2.5× of their median, which is at most half the biggest change in
  * view, or at least twice `background` of them) are summarised as one
  * strip. Of the rest at most `cap` are drawn, the biggest, counting those
@@ -204,7 +235,9 @@ export function calmChanges(
   const rest = changes.filter((c) => !labelled(c));
   const loose = rest.filter((c) => !c.group && sizeOf(c) > 0);
   let summary: CalmChanges["background"] = null;
-  if (loose.length >= background) {
+  if (changes.some((c) => c.background !== undefined)) {
+    summary = summarise(rest.filter((c) => c.background && !c.group));
+  } else if (loose.length >= background) {
     const m = median(loose.map(sizeOf));
     const similar = loose.filter(
       (c) => sizeOf(c) <= m * 2.5 && sizeOf(c) >= m / 2.5
@@ -215,13 +248,7 @@ export function calmChanges(
       similar.length >= background &&
       (small || similar.length >= 2 * background)
     ) {
-      summary = {
-        count: similar.length,
-        start: Math.min(...similar.map((c) => c.start_ms)),
-        end: Math.max(...similar.map((c) => c.end_ms)),
-        typical: median(similar.map(sizeOf)),
-        items: similar,
-      };
+      summary = summarise(similar);
     }
   }
   const inSummary = new Set(summary?.items ?? []);

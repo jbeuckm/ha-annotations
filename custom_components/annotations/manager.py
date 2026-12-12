@@ -22,7 +22,7 @@ from .const import (
     KEY_STORE,
     LEVEL_MIN_SHARE,
 )
-from .detect import big_enough, covered, detect_changes
+from .detect import background, big_enough, covered, detect_changes
 from .library import build_library, suggest, without_starters
 from .model import InvalidAnnotation
 from .store import AnnotationStore
@@ -36,6 +36,10 @@ def get_store(hass: HomeAssistant) -> AnnotationStore:
     if store is None:
         raise HomeAssistantError("Annotations is not set up")
     return store
+
+
+# Background changes returned with the marked ones, at most.
+MAX_BACKGROUND = 500
 
 
 def starters_on(hass: HomeAssistant) -> bool:
@@ -161,7 +165,7 @@ async def async_propose(
     start: datetime,
     end: datetime,
     around: datetime,
-    gap_minutes: float = 10,
+    gap_minutes: float = GAP_MINUTES,
 ) -> list[dict[str, Any]]:
     """Candidate spans for an apparent change on an entity, best first.
     Reads history with some margin around the window. Saves nothing."""
@@ -291,7 +295,7 @@ async def async_library(hass: HomeAssistant) -> dict[str, Any]:
 
 async def _async_min_power(hass: HomeAssistant) -> dict[str, float]:
     """Each watched sensor's minimum appliance size in W."""
-    prompter = hass.data.get(DOMAIN, {}).get(KEY_PROMPTER)
+    prompter = (getattr(hass, "data", None) or {}).get(DOMAIN, {}).get(KEY_PROMPTER)
     default = prompter.min_power if prompter else DEFAULT_MIN_POWER
     watched = await hass.async_add_executor_job(get_store(hass).watched)
     return {
@@ -337,6 +341,7 @@ async def async_suggest(
         dt_util.get_default_time_zone(),
         forgotten,
         limit,
+        starters=starters_on(hass),
     )
     out = await _async_discount(hass, entity_id, start_ms, end_ms, out, examples)
     return without_starters(out, starters_on(hass))
@@ -408,6 +413,7 @@ async def _async_group_suggestions(
     forgotten = await hass.async_add_executor_job(store.forgotten)
     states = _attributes(hass)
     zone = dt_util.get_default_time_zone()
+    starters = starters_on(hass)
     single = {
         p["entity_id"]: suggest(
             {"start": p["start_ms"], "end": p["end_ms"], "amount": p.get("amount")},
@@ -416,11 +422,13 @@ async def _async_group_suggestions(
             states.get(p["entity_id"], {}),
             zone,
             forgotten,
+            starters=starters,
         )
         for p in group["parts"]
     }
     return without_starters(
-        suggest_group(group, annotations, states, forgotten, single), starters_on(hass)
+        suggest_group(group, annotations, states, forgotten, single, starters=starters),
+        starters,
     )
 
 
@@ -567,20 +575,49 @@ async def async_changes(
     def annotated(item: dict) -> bool:
         return covered(item, spans, found)
 
+    prompter = (getattr(hass, "data", None) or {}).get(DOMAIN, {}).get(KEY_PROMPTER)
+    min_watts = (await _async_min_power(hass)).get(
+        entity_id, prompter.min_power if prompter else DEFAULT_MIN_POWER
+    )
     out = []
     for item in found:
         if item["start_ms"] < start_ms or annotated(item):
             continue
+        item = {**item, "background": background(item, attributes, min_watts)}
+        if item["background"]:
+            # Summarised, not offered one by one: no guesses to work out.
+            out.append({**item, "suggestions": []})
+            continue
         amount = item.get("amount", item.get("change"))
-        change = {"start": item["start_ms"], "end": item["end_ms"], "amount": amount}
-        guesses = suggest(change, entity_id, examples, attributes, zone, forgotten, 3)
+        change = {
+            "start": item["start_ms"],
+            "end": item["end_ms"],
+            "amount": amount,
+            "quiet_before_ms": item.get("quiet_before_ms"),
+        }
+        guesses = suggest(
+            change,
+            entity_id,
+            examples,
+            attributes,
+            zone,
+            forgotten,
+            3,
+            starters=starters_on(hass),
+        )
         guesses = await _async_discount(
             hass, entity_id, item["start_ms"], item["end_ms"], guesses, examples
         )
         guesses = without_starters(guesses, starters_on(hass))
         out.append({**item, "suggestions": guesses[:2]})
-    out.sort(key=lambda c: -abs(c.get("amount", c.get("change")) or 0))
-    return sorted(out[:limit], key=lambda c: c["start_ms"])
+    # The biggest `limit` to mark, and every background one for the
+    # timeline's summary band.
+    marked = sorted(
+        (c for c in out if not c["background"]),
+        key=lambda c: -abs(c.get("amount", c.get("change")) or 0),
+    )[:limit]
+    quiet = [c for c in out if c["background"]][:MAX_BACKGROUND]
+    return sorted(marked + quiet, key=lambda c: c["start_ms"])
 
 
 async def async_annotate_change(

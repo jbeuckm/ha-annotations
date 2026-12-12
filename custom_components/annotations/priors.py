@@ -35,8 +35,10 @@ _GAL_PER_M3 = 264.172
 # the average draw in kW above baseline; for gas ft³; for water gallons.
 STARTERS: dict[str, list[tuple[str, float, float, float, float]]] = {
     "gas": [
-        ("furnace cycle", 3, 15, 5, 25),
-        ("shower (water heater)", 8, 30, 15, 60),
+        # Measured on a real furnace: bursts of 2–10 ft³ over 2–12 min, a
+        # few minutes apart; a shower is one longer burn after a quiet spell.
+        ("furnace cycle", 2, 10, 2, 12),
+        ("shower (water heater)", 12, 30, 8, 25),
         ("gas dryer", 5, 15, 30, 75),
         ("cooking", 1, 4, 10, 60),
     ],
@@ -61,20 +63,38 @@ STARTERS: dict[str, list[tuple[str, float, float, float, float]]] = {
 
 PRIOR_CAP = 0.6  # Starter guesses never outrank a confident guess of your own.
 _MIN_SCORE = 0.15
+# Hot water comes after the gas has been still this long; a burst a few
+# minutes after the last one is the furnace cycling.
+QUIET_BEFORE_SHOWER_MS = 20 * 60_000
+_NEEDS_QUIET = {"shower (water heater)"}
 
 
 # Your own known change ranks above a starter guess unless the starter fits
 # clearly better: by more than this much confidence.
 OWN_MARGIN = 0.25
+# ...but only once it is really learned: from at least this many of your
+# annotations, and matching with at least this confidence. Before that it
+# competes on its confidence alone (one "Sauna" is not every 300 W step).
+OWN_MIN_EXAMPLES = 3
+OWN_MIN_CONFIDENCE = 0.6
+
+
+def confident_own(s: dict[str, Any]) -> bool:
+    """One of your own labels, learned well enough to lead the guesses."""
+    return (
+        s.get("source") == "yours"
+        and s.get("count", len(s.get("examples") or [])) >= OWN_MIN_EXAMPLES
+        and s["confidence"] >= OWN_MIN_CONFIDENCE
+    )
 
 
 def rank(suggestions: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """Best first, on how well each matches. Your own labels win ties and
-    near-ties (within OWN_MARGIN), but a poor match of your own does not
-    hide a starter guess that fits well."""
+    """Best first, on how well each matches. Your own well-learned labels
+    win ties and near-ties (within OWN_MARGIN), but a poor match of your own
+    does not hide a starter guess that fits well."""
 
     def score(s: dict[str, Any]) -> float:
-        bonus = OWN_MARGIN if s.get("source") == "yours" else 0.0
+        bonus = OWN_MARGIN if confident_own(s) else 0.0
         return s["confidence"] + bonus
 
     return sorted(suggestions, key=lambda s: (-score(s), s.get("source") != "yours"))
@@ -149,7 +169,11 @@ def starter_guesses(
     name = fam[0]
     value, minutes = part_value(amount, change["start"], change.get("end"), attributes)
     out = []
+    quiet = change.get("quiet_before_ms")
     for label, low, high, lo_m, hi_m in STARTERS[name]:
+        too_soon = quiet is not None and quiet < QUIET_BEFORE_SHOWER_MS
+        if label in _NEEDS_QUIET and too_soon:
+            continue
         d = math.hypot(_away(value, low, high), _away(minutes, lo_m, hi_m))
         score = PRIOR_CAP * math.exp(-(d**2) / 2)
         if score >= _MIN_SCORE:

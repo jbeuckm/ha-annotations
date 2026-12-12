@@ -218,9 +218,11 @@ def suggest(
     zone,
     forgotten: set[str],
     limit: int = 3,
+    starters: bool = True,
 ) -> list[dict[str, Any]]:
     """What `change` ({start, end, amount}) most looks like on `entity_id`:
-    [{label, confidence, source: "yours" | "typical", why, examples}]."""
+    [{label, confidence, source: "yours" | "typical", why, examples}].
+    With `starters` off, only your own labels."""
     usable = [
         for_entity(e, entity_id)
         for e in examples
@@ -244,7 +246,7 @@ def suggest(
             why += f" (usually {signature['typical']})"
         out.append({**item, "source": "yours", "why": why, "count": count})
     have = {s["label"].lower() for s in out} | set(by_label)
-    for guess in starter_guesses(change, attributes):
+    for guess in starter_guesses(change, attributes) if starters else []:
         if guess["label"].lower() in have:
             continue
         if forget_key(entity_id, guess["label"]) in forgotten:

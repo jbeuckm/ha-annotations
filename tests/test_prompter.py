@@ -343,6 +343,9 @@ class DescribeTogether:
             }
         )
         [item] = await house.async_scan()
+        # One dishwasher of yours: with starter guesses on it could be
+        # crowded out by typical ones, so they are off here.
+        house.options["suggest_starters"] = False
         guesses = await house.async_suggest(item)
         dishwasher = next(g for g in guesses if g["label"] == "dishwasher")
         assert "power 1.2 kW" in dishwasher["why"]

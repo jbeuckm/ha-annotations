@@ -85,21 +85,31 @@ class DescribeSuggest:
         assert out[0]["why"].startswith("like your shower ×6 (usually ")
         assert "mornings" in out[0]["why"]
 
-    def it_ranks_one_own_example_above_starters_at_another_time_of_day(self):
-        # One 7:12 am shower of 12 ft³; a 12 ft³ change at 12:32 pm.
+    def it_does_not_let_one_own_example_outrank_a_starter_that_fits(self):
+        # One 7:12 am shower of 12 ft³; a 12 ft³ change at 12:32 pm. One
+        # example is not enough to lead the guesses on the own-label margin.
         shower = [example(1, "shower", at(10, 7, 12), 10, 12)]
         change = {"start": at(10, 12, 32), "end": at(10, 12, 42), "amount": 12}
         out = suggest(change, "sensor.gas", shower, GAS, UTC, set())
-        assert out[0]["label"] == "shower"
-        assert out[0]["source"] == "yours"
-        assert [s["source"] for s in out[1:]] == ["typical", "typical"]
+        assert out[0]["source"] == "typical"
+        mine = next(s for s in out if s["label"] == "shower")
+        assert (mine["source"], mine["count"]) == ("yours", 1)
+
+    def it_puts_a_well_learned_own_label_first(self):
+        # Six 7 am showers of about 12 ft³; another at 7 am.
+        change = {"start": at(9, 7, 5), "end": at(9, 7, 18), "amount": 12}
+        out = suggest(change, "sensor.gas", SHOWERS, GAS, UTC, set())
+        assert (out[0]["label"], out[0]["source"]) == ("shower", "yours")
+        assert out[0]["confidence"] >= 0.6
 
     def it_leaves_out_own_labels_that_are_nothing_alike(self):
         shower = [example(1, "shower", at(10, 7, 12), 10, 12)]
         serviced = [example(2, "furnace serviced", at(10, 13), 60, 0)]
         change = {"start": at(10, 12, 32), "end": at(10, 12, 42), "amount": 12}
         out = suggest(change, "sensor.gas", shower + serviced, GAS, UTC, set())
-        assert [s["label"] for s in out][:2] == ["shower", "furnace cycle"]
+        labels = [s["label"] for s in out]
+        assert "shower" in labels
+        assert "furnace serviced" not in labels
 
     def it_falls_back_to_starters_with_no_examples(self):
         change = {"start": at(9, 7, 10), "end": at(9, 7, 25), "amount": 18}
@@ -207,8 +217,8 @@ def it_shows_power_changes_by_their_draw():
 def it_still_knows_a_shower_at_lunchtime():
     change = {"start": at(9, 12, 30), "end": at(9, 12, 42), "amount": 13}
     out = suggest(change, "sensor.gas", SHOWERS, GAS, UTC, set())
-    assert out[0]["label"] == "shower"
-    assert out[0]["confidence"] >= 0.5
+    shower = next(s for s in out if s["label"] == "shower")
+    assert shower["confidence"] >= 0.5
 
 
 def it_shows_one_amount_when_the_range_rounds_to_it():

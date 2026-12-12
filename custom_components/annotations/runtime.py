@@ -434,6 +434,7 @@ class Prompter:
             attributes,
             dt_util.get_default_time_zone(),
             forgotten,
+            starters=self.suggest_starters,
         )
         return without_starters(
             await self._async_discount(item, out), self.suggest_starters
@@ -495,13 +496,21 @@ class Prompter:
                 states.get(part["entity_id"], {}),
                 zone,
                 forgotten,
+                starters=self.suggest_starters,
             )
         group = {
             "start_ms": item["start"],
             "end_ms": item["end"],
             "parts": item["parts"],
         }
-        return suggest_group(group, annotations, states, forgotten, single)
+        return suggest_group(
+            group,
+            annotations,
+            states,
+            forgotten,
+            single,
+            starters=self.suggest_starters,
+        )
 
     def _states(self, entity_ids: list[str]) -> dict[str, dict[str, Any]]:
         out = {}

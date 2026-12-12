@@ -458,6 +458,7 @@ def suggest_group(
     forgotten: set[str],
     single: dict[str, list[dict[str, Any]]] | None = None,
     limit: int = 3,
+    starters: bool = True,
 ) -> list[dict[str, Any]]:
     """What a group of changes most looks like, best first:
     [{label, confidence, source, why, examples, entity_ids, extra}].
@@ -496,6 +497,7 @@ def suggest_group(
                 "source": "yours",
                 "why": f"{seen}, like your {noun} ({known['typical']})",
                 "examples": known["examples"][:3],
+                "count": known["count"],
                 "entity_ids": known["entity_ids"],
                 "extra": extra,
             }
@@ -522,13 +524,14 @@ def suggest_group(
                     "source": "yours" if mine else "typical",
                     "why": f"{seen}, looks like {items[0]['label']} on {where}",
                     "examples": [x for s in items for x in s.get("examples", [])][:3],
+                    "count": max(s.get("count", 0) for s in items),
                     "entity_ids": [s["entity_id"] for s in items],
                     "extra": len(group["parts"]) - len(items),
                 }
             )
 
     entity_ids = [p["entity_id"] for p in group["parts"]]
-    for label, combo in STARTER_GROUPS.items():
+    for label, combo in STARTER_GROUPS.items() if starters else []:
         if group_forget_key(entity_ids, label) in forgotten:
             continue
         score, extra = _score_starter(group, combo, states)

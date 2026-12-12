@@ -40,7 +40,9 @@ def timeline(monkeypatch):
         return fn(*args)
 
     store = SimpleNamespace(
-        list=lambda **_kw: list(annotations), forgotten=lambda: set()
+        list=lambda **_kw: list(annotations),
+        forgotten=lambda: set(),
+        watched=lambda: [],
     )
     hass = SimpleNamespace(
         states=SimpleNamespace(get=lambda _e: SimpleNamespace(attributes=POWER)),
