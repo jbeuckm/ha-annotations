@@ -177,11 +177,98 @@ def on_off_runs(
     energy (step × hours, in value·hours like the bump finder)."""
     if not applies(attributes):
         return []
-    runs, _ = pair_edges(find_edges(points, min_step))
-    for run in runs:
+    pts = [(t, v) for t, v in points if v is not None]
+    values = [v for _t, v in pts]
+    big = BLOCK_SHARE * (max(values) - min(values)) if values else 0
+    paired, unpaired = pair_edges(find_edges(points, min_step))
+    runs, lone_ups = [], [e for e in unpaired if e["delta"] > 0]
+    for run in paired:
+        # Small loads stack and come and go under each other, so only a
+        # high load is checked.
+        if run["step"] >= big and _went_off(pts, run):
+            # The reading fell back to where it was before the rise: that
+            # load went off long before this fall. Not one appliance.
+            lone_ups.append(
+                {"t": run["start_ms"], "before": run["base"], "delta": run["step"]}
+            )
+            continue
         hours = (run["end_ms"] - run["start_ms"]) / 3_600_000
         run["amount"] = round(run["step"] * hours, 3)
+        runs.append(run)
+    # A rise with no matching fall (a sauna that drifts up while it heats,
+    # a cooktop that drops one burner and then the rest) is still one change
+    # from the rise until the reading falls back.
+    for up in lone_ups:
+        if up["delta"] < big:
+            continue
+        block = _block(pts, up)
+        if block is not None and not any(
+            same_span(block["start_ms"], block["end_ms"], r["start_ms"], r["end_ms"])
+            for r in runs
+        ):
+            runs.append(block)
     return merge_cycling(runs)
+
+
+# A run has ended once the reading falls below its base plus this share of
+# its step.
+FALL_SHARE = 0.35
+# Only a rise this big a share of the readings' range starts a block: a high
+# load, not one of the small ones that come and go underneath.
+BLOCK_SHARE = 0.2
+# A block drawing more than this many times its rise had something else
+# come on top of it; its fall must be at least this share of the rise.
+BLOCK_MAX_DRAW = 1.6
+BLOCK_MIN_FALL = 0.5
+
+
+def _went_off(pts: list[tuple[float, float]], run: dict[str, Any]) -> bool:
+    """Whether the reading fell back near the run's base, and stayed there for
+    two readings, somewhere between its rise and its fall."""
+    line = run["base"] + FALL_SHARE * run["step"]
+    below = 0
+    for t, v in pts:
+        if t <= run["start_ms"]:
+            continue
+        if t >= run["end_ms"]:
+            break
+        below = below + 1 if v < line else 0
+        if below >= 2:
+            return True
+    return False
+
+
+def _block(pts: list[tuple[float, float]], up: dict[str, Any]) -> dict[str, Any] | None:
+    """The change that starts at a rise and lasts until the reading falls back
+    near where it was before: {start_ms, end_ms, step, amount, base}, with
+    `step` the average draw above that base. None while it is still on, or
+    if it is shorter than a step must hold or longer than one appliance."""
+    base, size, start = up["before"], up["delta"], up["t"]
+    line = base + FALL_SHARE * size
+    energy, end, last = 0.0, None, None
+    inside = [(t, v) for t, v in pts if t >= start]
+    for (t, v), (t_next, _v) in zip(inside, inside[1:], strict=False):
+        if v < line:
+            end = t
+            break
+        energy += (v - base) * (t_next - t) / 3_600_000
+        last = v
+    if end is None or last is None or not HOLD_MS <= end - start <= MAX_RUN_MS:
+        return None
+    fall = last - next(v for t, v in inside if t == end)
+    hours = (end - start) / 3_600_000
+    if energy / hours > BLOCK_MAX_DRAW * size or fall < BLOCK_MIN_FALL * size:
+        return None
+    return {
+        "start_ms": int(start),
+        "end_ms": int(end),
+        "step": round(energy / hours, 3),
+        "base": round(base, 3),
+        "kind": "on_off",
+        "amount": round(energy, 3),
+        # Held high from rise to fall: not a thermostat's cycle to merge.
+        "block": True,
+    }
 
 
 def merge_cycling(
@@ -199,7 +286,9 @@ def merge_cycling(
             (
                 b
                 for b in reversed(out)
-                if 0 <= run["start_ms"] - b["end_ms"] <= gap_ms
+                if not run.get("block")
+                and not b.get("block")
+                and 0 <= run["start_ms"] - b["end_ms"] <= gap_ms
                 and abs(run["step"] - b["step"]) / max(run["step"], b["step"])
                 <= tolerance
             ),
