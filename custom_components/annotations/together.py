@@ -20,6 +20,7 @@ from collections import defaultdict
 from statistics import median
 from typing import Any
 
+from .model import first_spelling, label_key
 from .priors import PRIOR_CAP, _away, describe_starter, family, part_value, rank
 
 LAG_MS = 4 * 60_000  # Starts this close belong together.
@@ -399,14 +400,12 @@ def known_groups(
     {label, entity_ids, count, parts: [{entity_id, amount, minutes, lag}],
     typical, examples, forgotten}."""
     by_label: dict[tuple[str, frozenset], list[dict]] = defaultdict(list)
-    names: dict[tuple[str, frozenset], str] = {}
     for annotation in annotations:
         parts = parts_of(annotation)
         if len(parts) < 2:
             continue
-        key = (annotation["label"].lower(), frozenset(parts))
+        key = (label_key(annotation["label"]), frozenset(parts))
         by_label[key].append(annotation)
-        names[key] = annotation["label"]
     out = []
     for key, entries in by_label.items():
         entity_ids = sorted(key[1])
@@ -457,7 +456,8 @@ def known_groups(
             if p["lag"] >= 0.5:
                 text += f" (from +{_fmt(p['lag'])} min)"
             typical.append(text)
-        label = names[key]
+        # One known change whatever the case, shown as first written.
+        label = first_spelling(entries)
         out.append(
             {
                 "label": label,
@@ -472,12 +472,12 @@ def known_groups(
                 "forgotten": group_forget_key(entity_ids, label) in forgotten,
             }
         )
-    out.sort(key=lambda g: (-g["count"], g["label"].lower()))
+    out.sort(key=lambda g: (-g["count"], label_key(g["label"])))
     return out
 
 
 def group_forget_key(entity_ids: list[str], label: str) -> str:
-    return "+".join(sorted(entity_ids)) + "|" + " ".join(label.split()).lower()
+    return "+".join(sorted(entity_ids)) + "|" + label_key(label)
 
 
 def _part_distance(value: float | None, minutes: float, amount: float, mins: float):
@@ -561,7 +561,7 @@ def suggest_group(
     found: dict[str, dict[str, Any]] = {}
 
     def offer(item: dict[str, Any]) -> None:
-        key = item["label"].lower()
+        key = label_key(item["label"])
         current = found.get(key)
         rank = (item["source"] == "yours", item["confidence"])
         if current is None or rank > (
@@ -600,7 +600,9 @@ def suggest_group(
         votes: dict[str, list[dict]] = defaultdict(list)
         for part in group["parts"]:
             for s in single.get(part["entity_id"], []):
-                votes[s["label"].lower()].append({**s, "entity_id": part["entity_id"]})
+                votes[label_key(s["label"])].append(
+                    {**s, "entity_id": part["entity_id"]}
+                )
         for items in votes.values():
             score = sum(s["confidence"] for s in items) / len(group["parts"])
             mine = any(s.get("source") == "yours" for s in items)
@@ -683,7 +685,7 @@ def discount_missing(
     for s in suggestions:
         missing = []
         for g in groups:
-            if g["label"].lower() != s["label"].lower():
+            if label_key(g["label"]) != label_key(s["label"]):
                 continue
             for part in g["parts"]:
                 other = part["entity_id"]

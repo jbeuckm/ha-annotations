@@ -108,6 +108,7 @@ async def async_create(
     from history first, so it is stored in one write. Services, the LLM,
     prompts and Data Points store only the amount they bring."""
     store = get_store(hass)
+    data = await _async_spelled(hass, data)
     if measure:
         data = await _async_with_amounts(hass, data, None)
     try:
@@ -118,6 +119,27 @@ async def async_create(
     await _async_logbook(hass, created)
     await _async_close_answered(hass, created)
     return created
+
+
+async def _async_spelled(
+    hass: HomeAssistant, data: dict[str, Any], annotation_id: str | None = None
+) -> dict[str, Any]:
+    """`data` with its label as first written, when the label is already in
+    use in another case: "shower" is saved as your "Shower". Labels already
+    stored are left as they are, also when an annotation is saved again
+    with its own label."""
+    label = data.get("label")
+    if not isinstance(label, str) or not label.strip():
+        return data
+    store = get_store(hass)
+    if annotation_id is not None:
+        current = await hass.async_add_executor_job(store.get, annotation_id)
+        if current is not None and current["label"] == " ".join(label.split()):
+            return data
+    spelled = await hass.async_add_executor_job(store.spelling, label, annotation_id)
+    if spelled is None or spelled == " ".join(label.split()):
+        return data
+    return {**data, "label": spelled}
 
 
 async def _async_close_answered(hass: HomeAssistant, annotation: dict) -> None:
@@ -156,6 +178,7 @@ async def async_update(
     `measure` (the user saving it), entities left without an amount are
     measured as on create."""
     store = get_store(hass)
+    changes = await _async_spelled(hass, changes, annotation_id)
     if measure:
         current = await hass.async_add_executor_job(store.get, annotation_id)
         if current is not None:

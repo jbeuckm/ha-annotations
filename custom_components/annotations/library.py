@@ -14,6 +14,7 @@ from datetime import datetime
 from statistics import median
 from typing import Any
 
+from .model import first_spelling, label_key
 from .priors import confident_own, family, rank, starter_guesses, starters_for
 from .suggest import rank_labels
 from .together import for_entity, known_groups, no_change, starter_groups_for
@@ -28,7 +29,7 @@ _PARTS = (
 
 
 def forget_key(entity_id: str, label: str) -> str:
-    return f"{entity_id}|{' '.join(label.split()).lower()}"
+    return f"{entity_id}|{label_key(label)}"
 
 
 def _quartiles(values: list[float]) -> dict[str, float] | None:
@@ -151,24 +152,19 @@ def build_library(
     change says whether it prompts ("ask") or is only suggested
     ("suggest"); `min_power` is each power sensor's minimum in W."""
     groups: dict[tuple[str, str], list[dict]] = defaultdict(list)
-    names: dict[tuple[str, str], str] = {}
     for annotation in annotations:
         for entity_id in annotation["entity_ids"]:
             if no_change(annotation, entity_id):
                 continue  # ticked, but this meter didn't change
-            key = (entity_id, annotation["label"].lower())
+            key = (entity_id, label_key(annotation["label"]))
             groups[key].append(for_entity(annotation, entity_id))
-            # The most recent spelling wins.
-            if key not in names or annotation["start"] >= max(
-                a["start"] for a in groups[key]
-            ):
-                names[key] = annotation["label"]
     known = []
     for (entity_id, key), entries in groups.items():
         attrs = states.get(entity_id, {})
         item = {
             "entity_id": entity_id,
-            "label": names[(entity_id, key)],
+            # One known change whatever the case, shown as first written.
+            "label": first_spelling(entries),
             "forgotten": forget_key(entity_id, key) in forgotten,
             **summarize(entries, zone, _unit(attrs), _power_unit(attrs)),
         }
@@ -176,7 +172,7 @@ def build_library(
         item["prompt_default"] = default
         item["prompt"] = (modes or {}).get(forget_key(entity_id, key), default)
         known.append(item)
-    known.sort(key=lambda k: (k["entity_id"], -k["count"], k["label"].lower()))
+    known.sort(key=lambda k: (k["entity_id"], -k["count"], label_key(k["label"])))
     families = {
         fam[0] for attrs in states.values() if (fam := family(attrs)) is not None
     }
@@ -239,7 +235,7 @@ def suggest(
     unit = _unit(attributes)
     by_label: dict[str, list[dict]] = defaultdict(list)
     for e in usable:
-        by_label[e["label"].lower()].append(e)
+        by_label[label_key(e["label"])].append(e)
     out: list[dict[str, Any]] = []
     power = bool(_power_unit(attributes))
     for item in rank_labels(
@@ -250,17 +246,25 @@ def suggest(
     ):
         if item["confidence"] < MIN_CONFIDENCE:
             continue  # nothing like it; a starter guess says more
-        entries = by_label[item["label"].lower()]
+        entries = by_label[label_key(item["label"])]
         signature = summarize(entries, zone, unit, _power_unit(attributes))
         count = len(entries)
         noun = item["label"] if count == 1 else f"{item['label']} ×{count}"
         why = f"like your {noun}"
         if signature["typical"]:
             why += f" (usually {signature['typical']})"
-        out.append({**item, "source": "yours", "why": why, "count": count})
-    have = {s["label"].lower() for s in out} | set(by_label)
+        out.append(
+            {
+                **item,
+                "label": first_spelling(entries),
+                "source": "yours",
+                "why": why,
+                "count": count,
+            }
+        )
+    have = {label_key(s["label"]) for s in out} | set(by_label)
     for guess in starter_guesses(change, attributes) if starters else []:
-        if guess["label"].lower() in have:
+        if label_key(guess["label"]) in have:
             continue
         if forget_key(entity_id, guess["label"]) in forgotten:
             continue

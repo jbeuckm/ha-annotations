@@ -16,7 +16,7 @@ from typing import Any
 from .const import MAX_LABEL
 from .detect import answers, covered
 from .edges import already_known
-from .model import InvalidAnnotation, clean_text, validate
+from .model import InvalidAnnotation, clean_text, label_key, validate
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS annotations (
@@ -356,14 +356,26 @@ class AnnotationStore:
             return self._rows(conn, rows)
 
     def labels(self, limit: int = 30) -> list[str]:
-        """Distinct labels, most recently used first (case-insensitive)."""
+        """Distinct labels, most recently used first, case-insensitive and
+        each as first written."""
         with closing(self._connect()) as conn:
             rows = conn.execute(
-                "SELECT label, MAX(updated_ms) AS used FROM annotations "
-                "GROUP BY lower(label) ORDER BY used DESC LIMIT ?",
-                (limit,),
+                "SELECT label, created_ms, updated_ms FROM annotations"
             ).fetchall()
-        return [row["label"] for row in rows]
+        return _distinct_labels(rows, limit)
+
+    def spelling(self, label: str, exclude_id: str | None = None) -> str | None:
+        """How a label was first written, if it is in use in any case: a
+        new "shower" is saved as the "Shower" you wrote first."""
+        key = label_key(label)
+        with closing(self._connect()) as conn:
+            rows = conn.execute(
+                "SELECT id, label FROM annotations ORDER BY created_ms, rowid"
+            ).fetchall()
+        for row in rows:
+            if row["id"] != exclude_id and label_key(row["label"]) == key:
+                return row["label"]
+        return None
 
     def tags(self, limit: int = 50) -> list[str]:
         with closing(self._connect()) as conn:
@@ -504,13 +516,12 @@ class AnnotationStore:
         """This entity's labels, most recently used first."""
         with closing(self._connect()) as conn:
             rows = conn.execute(
-                "SELECT a.label, MAX(a.updated_ms) AS used FROM annotations a "
+                "SELECT a.label, a.created_ms, a.updated_ms FROM annotations a "
                 "JOIN annotation_entities e ON e.annotation_id = a.id "
-                "WHERE e.entity_id = ? GROUP BY lower(a.label) "
-                "ORDER BY used DESC LIMIT ?",
-                (entity_id, limit),
+                "WHERE e.entity_id = ?",
+                (entity_id,),
             ).fetchall()
-        return [row["label"] for row in rows]
+        return _distinct_labels(rows, limit)
 
     # ── "what was that?" prompts ──────────────────────────────────────────
 
@@ -792,3 +803,17 @@ class AnnotationStore:
         keys = self.forgotten()
         keys = keys | {key} if forgotten else keys - {key}
         self._set_forgotten(keys)
+
+
+def _distinct_labels(rows: list[sqlite3.Row], limit: int) -> list[str]:
+    """Labels from (label, created_ms, updated_ms) rows: one per label
+    whatever its case, as first written, most recently used first."""
+    first: dict[str, tuple[int, str]] = {}
+    used: dict[str, int] = {}
+    for row in rows:
+        key = label_key(row["label"])
+        if key not in first or row["created_ms"] < first[key][0]:
+            first[key] = (row["created_ms"], row["label"])
+        used[key] = max(used.get(key, 0), row["updated_ms"])
+    order = sorted(used, key=lambda k: -used[k])
+    return [first[k][1] for k in order[:limit]]

@@ -35,6 +35,21 @@ def clean_text(value: Any) -> str:
     return " ".join(str(value or "").split())
 
 
+def label_key(label: Any) -> str:
+    """A label as it is grouped and matched: case and spacing don't count,
+    so "Shower" and "shower" are one known change."""
+    return " ".join(str(label or "").split()).lower()
+
+
+def first_spelling(annotations: list[dict[str, Any]]) -> str:
+    """The label as it was first written, from annotations that share it
+    (whatever their case): how it is shown, and how a new one is saved."""
+    first = min(
+        annotations, key=lambda a: (a.get("created") or a.get("start") or 0, a["start"])
+    )
+    return first["label"]
+
+
 def clean_tags(tags: Any) -> list[str]:
     if tags is None:
         return []

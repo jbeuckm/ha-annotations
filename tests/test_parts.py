@@ -240,3 +240,76 @@ def it_reports_no_change_for_a_still_meter(house):
         "end_ms": None,
         "together": False,
     }
+
+
+# ── one label whatever its case ─────────────────────────────────────────────
+
+
+def it_saves_a_label_in_its_first_spelling(house):
+    first = house.store.create(
+        {"label": "Shower", "entity_ids": [W], "start_ms": DRAG[0], "end_ms": DRAG[1]}
+    )
+    later = asyncio.run(
+        manager.async_create(
+            house.hass,
+            {
+                "label": "shower",
+                "entity_ids": [W, G],
+                "start_ms": DRAG[0] + 1,
+                "end_ms": DRAG[1],
+            },
+            measure=True,
+        )
+    )
+    assert later["label"] == "Shower"
+    # A new label is kept as typed; one already stored is never rewritten.
+    other = asyncio.run(
+        manager.async_create(
+            house.hass,
+            {"label": "BATH", "entity_ids": [W], "start_ms": DRAG[0]},
+        )
+    )
+    assert other["label"] == "BATH"
+    old = house.store.create(
+        {"label": "SHOWER", "entity_ids": [W], "start_ms": DRAG[0] + 2}
+    )
+    again = asyncio.run(
+        manager.async_update(house.hass, old["id"], {"label": "SHOWER", "note": "x"})
+    )
+    assert again["label"] == "SHOWER"
+    assert house.store.get(first["id"])["label"] == "Shower"
+    assert house.store.labels() == ["Shower", "BATH"]
+    assert house.store.labels_for(W) == ["Shower", "BATH"]
+
+
+def it_groups_the_library_by_label_whatever_its_case(house):
+    def save(label, created, start):
+        return {
+            "id": label + str(created),
+            "label": label,
+            "entity_ids": [W, G],
+            "start": start,
+            "end": start + 12 * sw.M,
+            "created": created,
+            "parts": {
+                W: {"amount": 20, "start": start, "end": start + 11 * sw.M},
+                G: {"amount": 18, "start": start + sw.M, "end": start + 12 * sw.M},
+            },
+        }
+
+    # Written "Shower" first, later "shower" and "SHOWER" (stored as typed
+    # before this fix): one known change, shown as first written.
+    annotations = [
+        save("shower", 3, SHOWER),
+        save("Shower", 1, SHOWER - sw.DAY),
+        save("SHOWER", 2, SHOWER - 2 * sw.DAY),
+    ]
+    library = build_library(
+        annotations, {e: a for e, (_p, a) in SERIES.items()}, UTC, set()
+    )
+    assert [(k["entity_id"], k["label"], k["count"]) for k in library["known"]] == [
+        (G, "Shower", 3),
+        (W, "Shower", 3),
+    ]
+    [together] = library["together"]
+    assert (together["label"], together["count"]) == ("Shower", 3)

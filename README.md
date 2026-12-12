@@ -138,10 +138,13 @@ charts, and Annotations doesn't patch them.
 
 ## Library of known changes
 
-Every label you use on an entity becomes a known change. The panel's
-**Library** tab lists them per entity: how many times you've annotated
-each, what they typically look like ("12–14 ft³, 11–13 min, mornings") and
-when you last saw one.
+Every label you use on an entity becomes a known change. Case doesn't
+count: "Shower" and "shower" are one known change, per entity and under
+**Changes together**, shown as you first wrote it, and a new annotation
+labelled "shower" is saved as your "Shower". Labels already saved are
+left as they are. The panel's **Library** tab lists them per entity: how
+many times you've annotated each, what they typically look like ("12–14
+ft³, 11–13 min, mornings") and when you last saw one.
 
 - **Rename** a known change, or **merge** it into another label. This
   relabels its annotations on that entity.
@@ -539,6 +542,10 @@ Tap a change together, pick a guess and save:
   shower dragged on the water isn't missed.
 - The List shows every meter's amount ("Water meter 20 gal · Gas meter
   18 ft³"), not only the first's.
+- One label whatever its case: a save uses the spelling you wrote first
+  ("shower" becomes your "Shower"), and the Library groups labels
+  case-insensitively everywhere, per entity and under Changes together,
+  showing the first spelling. Saved labels aren't rewritten.
 - The selection on the charts follows the editor: after Snap it moves to
   the snapped span, each ticked meter's chart highlights its own part, and
   unticking a meter takes its highlight away.
