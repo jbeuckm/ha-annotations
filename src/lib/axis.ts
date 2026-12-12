@@ -416,7 +416,24 @@ export function clockSpan(
   const a = zoned(start, opts.timeZone);
   const b = zoned(end, opts.timeZone);
   const sameDay = a.y === b.y && a.mo === b.mo && a.d === b.d;
-  return `${clockTime(start, opts)}–${sameDay ? clockTime(end, opts) : dayTime(end, opts)}`;
+  if (!sameDay) return `${clockTime(start, opts)}–${dayTime(end, opts)}`;
+  // "7:56–8:05 PM": on a 12-hour clock, AM or PM once when both share it.
+  const f = formatter(opts, hourFormat);
+  const period = (ms: number) =>
+    f.formatToParts(ms).find((p) => p.type === "dayPeriod")?.value;
+  const from =
+    period(start) && period(start) === period(end)
+      ? f
+          .formatToParts(start)
+          .filter(
+            (p) =>
+              p.type === "hour" || p.type === "minute" || p.type === "literal"
+          )
+          .map((p) => p.value)
+          .join("")
+          .trim()
+      : clockTime(start, opts);
+  return `${from}–${clockTime(end, opts)}`;
 }
 
 /** "13 min", "2 h 5 min", "3 d 4 h". */
@@ -443,4 +460,39 @@ export function formatReading(
     maximumFractionDigits: Math.abs(value) >= 100 ? 1 : 2,
   }).format(value);
   return unit ? `${text} ${unit}` : text;
+}
+
+/** "Tue" in HA's language and zone. */
+export function weekday(ms: number, opts: TimeOpts = {}): string {
+  return formatter(opts, { weekday: "short" }).format(ms);
+}
+
+/** Over a period of more than a day a time alone is ambiguous, so it gets
+ * its day: "Tue 7:56–8:05 PM"; within a day, "7:56–8:05 PM". */
+export function whenText(
+  start: number,
+  end: number | null,
+  opts: TimeOpts,
+  withDay: boolean
+): string {
+  const span = clockSpan(start, end, opts);
+  return withDay ? `${weekday(start, opts)} ${span}` : span;
+}
+
+/** Whether a period is long enough that times need their day. */
+export function multiDay(range: { from: number; to: number }): boolean {
+  return range.to - range.from > 26 * HOUR;
+}
+
+/** "Wed, Dec 9" (with the year if it isn't this year), in HA's language
+ * and zone. */
+export function dateText(ms: number, opts: TimeOpts = {}): string {
+  const thisYear =
+    zoned(ms, opts.timeZone).y === zoned(Date.now(), opts.timeZone).y;
+  return formatter(opts, {
+    weekday: "short",
+    month: "short",
+    day: "numeric",
+    ...(thisYear ? {} : { year: "numeric" }),
+  }).format(ms);
 }

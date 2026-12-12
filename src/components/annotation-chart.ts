@@ -1,9 +1,11 @@
 import { LitElement, css, html, nothing, svg, type PropertyValues } from "lit";
 import {
+  bucketStarts,
   colorFor,
   linePath,
   msOf,
   selection,
+  usageBuckets,
   xOf,
   type Range,
 } from "../lib/timeline";
@@ -14,8 +16,12 @@ import {
   dayTime,
   duration,
   formatReading,
+  midnights,
+  multiDay,
   timeTicks,
   valueAxis,
+  weekday,
+  whenText,
   type TimeAxis,
   type TimeOpts,
   type ValueAxis,
@@ -46,6 +52,14 @@ const HIT = 16;
 const HOLD_MS = 450;
 /** At most this many unlabeled changes are drawn, the biggest. */
 const CAP = 8;
+/** A press that moves less than this is a tap, not a drag. */
+const TAP_PX = 4;
+
+interface Bucket {
+  start: number;
+  end: number;
+  amount: number;
+}
 
 interface Layout {
   axis: TimeAxis;
@@ -58,6 +72,8 @@ interface Layout {
     full: string;
     guess: string | null;
   }>;
+  /** The "per hour" view of a meter: its usage in each hour (or day). */
+  buckets: Bucket[] | null;
 }
 
 interface Cursor {
@@ -84,6 +100,7 @@ export class AnnotationChart extends LitElement {
     names: { attribute: false },
     unit: {},
     cumulative: { type: Boolean },
+    rate: { type: Boolean },
     time: { attribute: false },
     _drag: { state: true },
     _width: { state: true },
@@ -109,6 +126,9 @@ export class AnnotationChart extends LitElement {
   declare unit: string;
   /** A meter that only counts up: its axis shows the rise in the period. */
   declare cumulative: boolean;
+  /** For a meter: draw its usage per hour (per day over long periods) as
+   * bars instead of its running total, so one shower stands out on a week. */
+  declare rate: boolean;
   /** HA's language, time zone and 12/24 h. */
   declare time: TimeOpts;
   declare _drag: { x0: number; x1: number } | null;
@@ -120,6 +140,9 @@ export class AnnotationChart extends LitElement {
   private _observer?: ResizeObserver;
   private _layout?: Layout;
   private _hold?: { timer: ReturnType<typeof setTimeout>; x: number };
+  /** What a press started on: a band or change opens on a tap, and a drag
+   * from it still makes a new annotation. */
+  private _press?: { annotation?: Annotation; change?: UnlabeledChange };
 
   constructor() {
     super();
@@ -133,6 +156,7 @@ export class AnnotationChart extends LitElement {
     this.changes = [];
     this.unit = "";
     this.cumulative = false;
+    this.rate = false;
     this.time = {};
     this._drag = null;
     this._width = 600;
@@ -284,11 +308,16 @@ export class AnnotationChart extends LitElement {
     }
     .background {
       fill: var(--secondary-text-color, #777);
-      fill-opacity: 0.18;
+      fill-opacity: 0.4;
     }
     .background-wash {
       fill: var(--secondary-text-color, #777);
-      fill-opacity: 0.05;
+      fill-opacity: 0.12;
+      pointer-events: none;
+    }
+    .bar {
+      fill: var(--primary-text-color, #333);
+      fill-opacity: 0.55;
       pointer-events: none;
     }
     .background-tick {
@@ -332,7 +361,8 @@ export class AnnotationChart extends LitElement {
       position: absolute;
       top: ${STRIP}px;
       z-index: 1;
-      max-width: min(320px, 80%);
+      box-sizing: border-box;
+      max-width: min(320px, 100%);
       padding: 4px 8px;
       border-radius: 6px;
       font-size: 12px;
@@ -342,9 +372,7 @@ export class AnnotationChart extends LitElement {
       border: 1px solid var(--divider-color, #ddd);
       box-shadow: 0 1px 4px rgba(0, 0, 0, 0.15);
       pointer-events: none;
-      white-space: nowrap;
-      overflow: hidden;
-      text-overflow: ellipsis;
+      overflow-wrap: anywhere;
     }
     .readout .what {
       font-weight: 500;
@@ -407,6 +435,7 @@ export class AnnotationChart extends LitElement {
       "changes",
       "unit",
       "cumulative",
+      "rate",
       "time",
       "names",
       "_width",
@@ -417,13 +446,30 @@ export class AnnotationChart extends LitElement {
       this._layout = this._makeLayout();
   }
 
+  /** Times need their day on a period longer than a day. */
+  private get _days(): boolean {
+    return multiDay(this.range);
+  }
+
   private _makeLayout(): Layout {
     const pw = this._pw;
     const axis = timeTicks(this.range, pw, this.time, Date.now());
-    const values = valueAxis(this.points, this.range, STRIP + 4, PLOT - 8, {
-      cumulative: this.cumulative,
-      language: this.time.language,
-    });
+    const buckets = this._buckets();
+    const values = buckets
+      ? valueAxis(
+          [
+            [this.range.from, 0],
+            ...buckets.map((b): [number, number] => [b.start, b.amount]),
+          ],
+          this.range,
+          STRIP + 4,
+          PLOT - 8,
+          { language: this.time.language }
+        )
+      : valueAxis(this.points, this.range, STRIP + 4, PLOT - 8, {
+          cumulative: this.cumulative,
+          language: this.time.language,
+        });
     const calm = calmChanges(this.changes, { cap: CAP, all: this._all });
     const bandItems = this.annotations.map((a) => {
       const variants = labelVariants(a.label, this._annotationAmount(a), null);
@@ -432,7 +478,9 @@ export class AnnotationChart extends LitElement {
     const changeItems = calm.shown.map((c) => {
       const guess = chartGuess(c.suggestions);
       const amount = amountText(c, this.unit);
-      const time = clockTime(c.start_ms, this.time);
+      const time = this._days
+        ? `${weekday(c.start_ms, this.time)} ${clockTime(c.start_ms, this.time)}`
+        : clockTime(c.start_ms, this.time);
       const others = c.group
         ? c.group.parts
             .filter((p) => p.entity_id !== this.entityId)
@@ -468,16 +516,32 @@ export class AnnotationChart extends LitElement {
         full: item.variants[0] ?? "",
       };
     });
-    return { axis, values, calm, bands, changes };
+    return { axis, values, calm, bands, changes, buckets };
   }
 
-  /** An annotation's amount on this entity, as text. */
+  /** The meter's usage per hour (or day), in the "per hour" view. */
+  private _buckets(): Bucket[] | null {
+    if (!this.rate || !this.cumulative || !this.points.length) return null;
+    const { starts, size } = bucketStarts(this.range, (r) =>
+      midnights(r, this.time.timeZone)
+    );
+    return usageBuckets(this.points, this.range, starts, size);
+  }
+
+  /** An annotation's amount on this entity, as text. One saved without an
+   * amount shows what history measures for it, marked "≈": it is not
+   * stored until the annotation is saved. */
   private _annotationAmount(a: Annotation): string | null {
     const own = a.parts?.[this.entityId];
-    const amount =
+    let amount =
       own?.amount ?? (a.entity_ids.length <= 1 ? (a.amount ?? null) : null);
+    let prefix = "";
+    if (amount == null && a.estimated?.[this.entityId] != null) {
+      amount = a.estimated[this.entityId];
+      prefix = "≈";
+    }
     if (amount == null) return null;
-    return amountText(
+    const text = amountText(
       {
         kind: "usage",
         amount,
@@ -486,6 +550,7 @@ export class AnnotationChart extends LitElement {
       },
       this.unit
     );
+    return text && prefix + text;
   }
 
   /** x within the plot, from a pointer event. */
@@ -508,9 +573,19 @@ export class AnnotationChart extends LitElement {
   private _down(ev: PointerEvent) {
     if (ev.button !== 0) return;
     if (this._cursor?.via === "hold") this._cursor = null;
-    const band = (ev.target as Element).closest?.(
-      "[data-annotation], [data-change]"
-    );
+    const target = ev.target as Element;
+    const band = target.closest?.("[data-annotation]");
+    const mark = target.closest?.("[data-change]");
+    this._press = {
+      annotation: band
+        ? [...this.annotations].find(
+            (a) => a.id === band.getAttribute("data-annotation")
+          )
+        : undefined,
+      change: mark
+        ? this._layout?.changes[Number(mark.getAttribute("data-i"))]?.c
+        : undefined,
+    };
     const x = this._x(ev);
     if (ev.pointerType === "touch") {
       // Press and hold for the readout; move first to select instead.
@@ -524,7 +599,8 @@ export class AnnotationChart extends LitElement {
         }, HOLD_MS),
       };
     }
-    if (band) return;
+    // Even from a band or a change: a drag makes a new annotation over it,
+    // and a tap without moving opens what was tapped (see _up).
     (ev.currentTarget as Element).setPointerCapture?.(ev.pointerId);
     this._drag = { x0: x, x1: x };
   }
@@ -546,14 +622,21 @@ export class AnnotationChart extends LitElement {
 
   private _up(ev: PointerEvent) {
     this._cancelHold();
+    const press = this._press;
+    this._press = undefined;
     if (this._cursor?.via === "hold") {
-      // The readout stays until the next touch.
+      // The readout stays until the next touch, and lifting the finger
+      // opens nothing, even over a band.
       this._drag = null;
       return;
     }
     if (!this._drag) return;
     const drag = { ...this._drag, x1: this._x(ev) };
     this._drag = null;
+    if (Math.abs(drag.x1 - drag.x0) < TAP_PX) {
+      if (press?.annotation) return this._edit(press.annotation, ev);
+      if (press?.change) return this._annotateChange(press.change, ev);
+    }
     const { start, end } = selection(drag.x0, drag.x1, this.range, this._pw);
     // A tap inside a dashed change (not only on its top strip) is about
     // that change, not a new moment.
@@ -673,7 +756,7 @@ export class AnnotationChart extends LitElement {
     end: number | null,
     amount: string | null
   ): string {
-    const span = clockSpan(start, end, this.time);
+    const span = whenText(start, end, this.time, this._days);
     const long = end !== null && end > start ? duration(end - start) : null;
     const parts = label
       ? [label, span, long, amount]
@@ -709,15 +792,25 @@ export class AnnotationChart extends LitElement {
         (s) => ms >= s.start && ms <= s.end
       );
       if (stretch)
-        what = `${stretch.count} small ${stretch.count === 1 ? "change" : "changes"} · ${clockSpan(stretch.start, stretch.end, this.time)}`;
+        what = `${stretch.count} small ${stretch.count === 1 ? "change" : "changes"} · ${whenText(stretch.start, stretch.end, this.time, this._days)}`;
     }
     const value = valueAt(this.points, ms);
     let reading = "";
-    if (value !== undefined) {
+    const bucket = layout.buckets?.find((b) => ms >= b.start && ms < b.end);
+    if (bucket) {
+      reading = `${formatAmount(bucket.amount, this.unit)} used ${clockSpan(
+        bucket.start,
+        bucket.end - bucket.start > 2 * 3_600_000 ? null : bucket.end,
+        this.time
+      )}`;
+    } else if (value !== undefined) {
       reading = formatReading(value, this.unit, this.time.language);
       if (this.cumulative && layout.values) {
         const rise = Math.max(0, value - layout.values.base);
-        reading += ` (+${formatAmount(rise, this.unit)} since the start)`;
+        const since = this._days
+          ? `${weekday(this.range.from, this.time)} ${clockTime(this.range.from, this.time)}`
+          : clockTime(this.range.from, this.time);
+        reading += ` (+${formatAmount(rise, this.unit)} since ${since})`;
       }
     }
     return {
@@ -733,7 +826,7 @@ export class AnnotationChart extends LitElement {
       { kind: "usage", amount: bg.typical, start_ms: 0, end_ms: null },
       this.unit
     );
-    return `${bg.count} similar small changes${each ? `, about ${each} each` : ""}`;
+    return `${bg.count} small ${bg.count === 1 ? "one is" : "ones are"} shaded grey${each ? `, about ${each} each` : ""}`;
   }
 
   /** General annotations behind everything: a faint full-height band for a
@@ -792,13 +885,35 @@ export class AnnotationChart extends LitElement {
       }`;
   }
 
+  /** The meter's usage per hour (or day) as bars from the bottom. */
+  private _renderBars(buckets: Bucket[], values: ValueAxis) {
+    const pw = this._pw;
+    const zero = values.y(0);
+    return buckets
+      .filter((b) => b.amount > 0)
+      .map((b) => {
+        const x0 = Math.max(0, xOf(b.start, this.range, pw));
+        const x1 = Math.min(pw, xOf(b.end, this.range, pw));
+        const top = values.y(b.amount);
+        return svg`<rect class="bar" x=${x0 + 0.5} y=${top}
+          width=${Math.max(1, x1 - x0 - 1)} height=${Math.max(1, zero - top)}></rect>`;
+      });
+  }
+
   /** Value labels in the gutter, left of the plot. */
   private _renderValues(values: ValueAxis | null) {
     if (!values) return nothing;
+    const per = this._layout?.buckets
+      ? this._layout.buckets[0] &&
+        this._layout.buckets[0].end - this._layout.buckets[0].start >
+          2 * 3_600_000
+        ? "/day"
+        : "/h"
+      : "";
     return svg`
       ${
         this.unit
-          ? svg`<text class="unit" x=${GUTTER - 6} y=${STRIP - 6} text-anchor="end">${this.unit}</text>`
+          ? svg`<text class="unit" x=${GUTTER - 6} y=${STRIP - 6} text-anchor="end">${this.unit}${per}</text>`
           : nothing
       }
       ${values.ticks.map(
@@ -809,7 +924,7 @@ export class AnnotationChart extends LitElement {
 
   private _renderChanges(layout: Layout) {
     const scale = layout.values?.y ?? null;
-    return layout.changes.map(({ c, label, full, guess }) => {
+    return layout.changes.map(({ c, label, full, guess }, i) => {
       const { x, w } = this._band(c.start_ms, c.end_ms);
       const hit = this._hitBox(c);
       const group = c.group;
@@ -838,9 +953,9 @@ export class AnnotationChart extends LitElement {
         c.end_ms,
         amountText(c, this.unit)
       );
-      return svg`<g data-change=${c.start_ms} data-group=${group ? group.index : ""}
+      return svg`<g data-change=${c.start_ms} data-i=${i} data-group=${group ? group.index : ""}
         tabindex="0" role="button" aria-label=${`What was this? ${described}`}
-        @click=${(ev: Event) => this._annotateChange(c, ev)}
+        @click=${(ev: MouseEvent) => notPointer(ev) && this._annotateChange(c, ev)}
         @keydown=${(ev: KeyboardEvent) =>
           activate(ev, () => this._annotateChange(c, ev))}>
         <rect class="change ${slab ? "" : "outline"} ${tone}" x=${x} y=${top} width=${Math.max(6, w)} height=${height}></rect>
@@ -889,15 +1004,21 @@ export class AnnotationChart extends LitElement {
     if (!cursor || !this._layout) return { line: nothing, box: nothing };
     const pw = this._pw;
     const x = xOf(cursor.ms, this.range, pw);
-    const value = valueAt(this.points, cursor.ms);
+    const value = this._layout.buckets
+      ? this._layout.buckets.find(
+          (b) => cursor.ms >= b.start && cursor.ms < b.end
+        )?.amount
+      : valueAt(this.points, cursor.ms);
     const y =
       value !== undefined && this._layout.values
         ? this._layout.values.y(value)
         : null;
     const { what, when } = this._readout(cursor.ms);
+    // Beside the cursor, on whichever side has room; updated() then keeps
+    // it inside the chart once its width is known (a phone is narrow).
     const style =
       x > pw / 2
-        ? `right: ${this._width - (GUTTER + x) + 8}px`
+        ? `right: ${Math.max(0, this._width - (GUTTER + x) + 8)}px`
         : `left: ${GUTTER + x + 8}px`;
     const spoken = cursor.via === "key";
     return {
@@ -915,20 +1036,33 @@ export class AnnotationChart extends LitElement {
     };
   }
 
+  /** One line under the chart: how many changes are marked, how many small
+   * ones are shaded instead, and a button for the marks left out:
+   * "The 8 biggest changes are marked; 475 small ones are shaded grey,
+   * about 300 W each. Mark 85 more". */
+  protected updated(): void {
+    const box = this.renderRoot.querySelector<HTMLElement>(".readout");
+    if (box) clampInside(box, this._width);
+  }
+
   private _renderSummary(layout: Layout) {
-    const { background, hidden } = layout.calm;
+    const { background, hidden, shown } = layout.calm;
     if (!background && !hidden && !this._all) return nothing;
+    const n = shown.length;
+    const marked = hidden
+      ? `The ${n} biggest changes are marked`
+      : `${n} ${n === 1 ? "change is" : "changes are"} marked`;
     return html`<div class="summary">
-      ${background
-        ? html`<span class="background-text">${this._backgroundText()}</span>`
-        : nothing}
+      <span class="background-text"
+        >${marked}${background ? `; ${this._backgroundText()}` : ""}.</span
+      >
       ${hidden
         ? html`<button class="more" @click=${() => (this._all = true)}>
-            Show ${hidden} more
+            Mark ${hidden} more
           </button>`
         : this._all
           ? html`<button class="more" @click=${() => (this._all = false)}>
-              Show fewer
+              Mark fewer
             </button>`
           : nothing}
     </div>`;
@@ -939,9 +1073,10 @@ export class AnnotationChart extends LitElement {
     const width = this._width;
     const pw = this._pw;
     const layout = this._layout ?? this._makeLayout();
-    const path = layout.values
-      ? linePath(this.points, this.range, pw, HEIGHT, 0, layout.values.y)
-      : "";
+    const path =
+      layout.values && !layout.buckets
+        ? linePath(this.points, this.range, pw, HEIGHT, 0, layout.values.y)
+        : "";
     const drag = this._drag;
     const readout = this._renderReadout();
     const name = this.names?.[this.entityId] ?? this.entityId;
@@ -974,7 +1109,7 @@ export class AnnotationChart extends LitElement {
             return svg`<rect class="band" data-annotation=${a.id} x=${x} y=${STRIP} width=${w} height=${PLOT}
             fill=${colorFor(a)} fill-opacity="0.22" stroke=${colorFor(a)} stroke-opacity="0.6"
             tabindex="0" role="button" aria-label=${`Edit ${a.label}, ${formatSpan(a.start, a.end, time.language, time.timeZone)}`}
-            @click=${(ev: Event) => this._edit(a, ev)}
+            @click=${(ev: MouseEvent) => notPointer(ev) && this._edit(a, ev)}
             @keydown=${(ev: KeyboardEvent) => activate(ev, () => this._edit(a, ev))}
             ><title>${this._describe(a.label, a.start, a.end, this._annotationAmount(a))}</title></rect>`;
           })}
@@ -995,9 +1130,11 @@ export class AnnotationChart extends LitElement {
                 return svg`<rect class="selection" x=${x} y=${STRIP} width=${w} height=${PLOT}></rect>`;
               })()
             : nothing}
-          ${path
-            ? svg`<path class="line" d=${path}></path>`
-            : svg`<text class="empty" x="8" y=${STRIP + PLOT / 2}>No numeric history in this period</text>`}
+          ${layout.buckets && layout.values
+            ? this._renderBars(layout.buckets, layout.values)
+            : path
+              ? svg`<path class="line" d=${path}></path>`
+              : svg`<text class="empty" x="8" y=${STRIP + PLOT / 2}>No numeric history in this period</text>`}
           ${readout.line}
           ${drag
             ? svg`<rect class="selection" x=${Math.min(drag.x0, drag.x1)} y=${STRIP}
@@ -1036,7 +1173,7 @@ export class AnnotationChart extends LitElement {
             <rect class="band" data-annotation=${a.id} x=${x} y="4" width=${w} height=${height - 8} rx="3"
               fill=${colorFor(a)} fill-opacity="0.35" stroke=${colorFor(a)} stroke-opacity="0.8"
               tabindex="0" role="button" aria-label=${`Edit ${a.label}, ${formatSpan(a.start, a.end, time.language, time.timeZone)}`}
-              @click=${(ev: Event) => this._edit(a, ev)}
+              @click=${(ev: MouseEvent) => notPointer(ev) && this._edit(a, ev)}
               @keydown=${(ev: KeyboardEvent) => activate(ev, () => this._edit(a, ev))}
               ><title>${a.label}</title></rect>
             ${
@@ -1061,6 +1198,27 @@ export class AnnotationChart extends LitElement {
           : nothing}
       </g>
     </svg>`;
+  }
+}
+
+/** A click that no pointer press made (a screen reader's, or a test's):
+ * presses are handled on pointerup, so a drag from a band can start a new
+ * annotation and a press-and-hold opens nothing. */
+function notPointer(ev: MouseEvent): boolean {
+  return !ev.detail;
+}
+
+/** Keeps an absolutely placed box within `width` px of its container. */
+export function clampInside(box: HTMLElement, width: number): void {
+  const w = box.offsetWidth;
+  if (!w || !width) return;
+  const left = box.style.left
+    ? parseFloat(box.style.left)
+    : width - parseFloat(box.style.right || "0") - w;
+  const clamped = Math.max(0, Math.min(width - w, left));
+  if (clamped !== left || box.style.right) {
+    box.style.left = `${clamped}px`;
+    box.style.right = "auto";
   }
 }
 

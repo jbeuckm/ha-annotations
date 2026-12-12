@@ -273,9 +273,7 @@ describe("annotation-chart axes and readout", () => {
     expect(readout.querySelector(".what")!.textContent).toBe(
       "14 ft³ · 07:22–07:35 · 13 min"
     );
-    expect(readout.textContent).toContain(
-      "12,403 ft³ (+0 ft³ since the start)"
-    );
+    expect(readout.textContent).toContain("12,403 ft³ (+0 ft³ since 00:00)");
     svg.dispatchEvent(new PointerEvent("pointerleave"));
     await chart.updateComplete;
     expect(chart.shadowRoot!.querySelector(".readout")).toBeNull();
@@ -317,7 +315,10 @@ describe("annotation-chart axes and readout", () => {
     const root = chart.shadowRoot!;
     expect(root.querySelectorAll("[data-change]").length).toBe(8);
     const more = root.querySelector<HTMLButtonElement>("button.more")!;
-    expect(more.textContent!.trim()).toBe("Show 3 more");
+    expect(more.textContent!.trim()).toBe("Mark 3 more");
+    expect(root.querySelector(".summary")!.textContent).toContain(
+      "The 8 biggest changes are marked."
+    );
     more.click();
     await chart.updateComplete;
     expect(root.querySelectorAll("[data-change]").length).toBe(11);

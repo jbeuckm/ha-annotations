@@ -39,6 +39,9 @@ export interface Annotation {
     string,
     { amount: number | null; start: number | null; end: number | null }
   >;
+  /** For a span saved without an amount: what history measures on each
+   * entity, the way Snap measures it. Shown as "≈18 ft³"; not stored. */
+  estimated?: Record<string, number>;
   created?: number;
   updated?: number;
 }
@@ -200,6 +203,9 @@ export interface PendingChange {
   entity_ids?: string[];
   parts?: GroupPart[];
   description: string;
+  /** The description without its time, for the panel to add the time in
+   * the user's own format. */
+  what?: string;
   suggestions: Suggestion[];
   labels: string[];
 }

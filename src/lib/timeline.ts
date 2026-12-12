@@ -152,3 +152,48 @@ export function linePath(
   }
   return `${path}H${width}`;
 }
+
+/** A cumulative meter's usage per bucket, each from one of `starts` to the
+ * next (the last lasting `size`): increases only, so a meter reset is not
+ * counted as usage. */
+export function usageBuckets(
+  points: HistoryPoint[],
+  range: Range,
+  starts: number[],
+  size: number
+): Array<{ start: number; end: number; amount: number }> {
+  const out = starts.map((start, i) => ({
+    start,
+    end: starts[i + 1] ?? start + size,
+    amount: 0,
+  }));
+  const shown = shownPoints(points, range);
+  for (let i = 1; i < shown.length; i++) {
+    const [t, v] = shown[i];
+    const rise = v - shown[i - 1][1];
+    if (rise <= 0) continue;
+    const bucket = out.find((b) => t >= b.start && t < b.end);
+    if (bucket) bucket.amount += rise;
+  }
+  for (const b of out) b.amount = Math.round(b.amount * 1000) / 1000;
+  return out;
+}
+
+/** Hours (or, past about a week, days) for a "per hour" usage view. */
+export function bucketStarts(
+  range: Range,
+  days: (range: Range) => number[]
+): { starts: number[]; size: number } {
+  if (range.to - range.from > 8 * 24 * HOUR) {
+    const midnights = days(range);
+    const before = (midnights[0] ?? range.from) - 24 * HOUR;
+    return {
+      starts: [before, ...midnights].filter((t) => t + 24 * HOUR > range.from),
+      size: 24 * HOUR,
+    };
+  }
+  const starts: number[] = [];
+  for (let t = Math.floor(range.from / HOUR) * HOUR; t < range.to; t += HOUR)
+    starts.push(t);
+  return { starts, size: HOUR };
+}
