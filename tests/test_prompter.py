@@ -120,7 +120,9 @@ class DescribeScan:
 
     async def it_notifies_with_the_best_guesses_first(self, hass, store):
         _annotate(store, "laundry", hours_ago=30, amount=60)
-        _annotate(store, "shower", hours_ago=24, amount=14)
+        # Learned from three showers: a guess of your own needs at least 3.
+        for days in (1, 2, 3):
+            _annotate(store, "shower", hours_ago=24 * days, amount=14)
         prompter = _prompter(hass, store, notify_targets=["notify.mobile_app_phone"])
         [item] = await prompter.async_scan()
         call = hass.services.async_call.call_args_list[0]
@@ -303,8 +305,10 @@ class DescribeTogether:
         assert item["entity_ids"] == ["sensor.water", "sensor.gas"]
         house._async_prompt.assert_awaited_once()
         assert "Water 20 gal + gas 14 ft³ changed together" in house.describe(item)
-        [guess, *_] = await house.async_suggest(item)
-        assert guess["label"] == "shower"
+        guesses = await house.async_suggest(item)
+        # One shower of yours is not learned yet: only typical guesses.
+        assert guesses
+        assert all(g["source"] == "typical" for g in guesses)
         assert await house.async_scan() == []  # not asked again
 
     async def it_saves_the_answer_on_every_meter_with_its_own_amount(
@@ -329,26 +333,26 @@ class DescribeTogether:
                 "sensor.power": power,
             }.get(e)
         )
-        start = _ms(NOW - timedelta(hours=26))
-        store.create(
-            {
-                "label": "dishwasher",
-                "start_ms": start,
-                "end_ms": start + 88 * MIN,
-                "entity_ids": ["sensor.water", "sensor.power"],
-                "parts": {
-                    "sensor.water": {"amount": 4.5, "start_ms": start},
-                    "sensor.power": {"amount": 1700, "start_ms": start + 3 * MIN},
-                },
-            }
-        )
+        for hours in (26, 50, 74):
+            start = _ms(NOW - timedelta(hours=hours))
+            store.create(
+                {
+                    "label": "dishwasher",
+                    "start_ms": start,
+                    "end_ms": start + 88 * MIN,
+                    "entity_ids": ["sensor.water", "sensor.power"],
+                    "parts": {
+                        "sensor.water": {"amount": 4.5, "start_ms": start},
+                        "sensor.power": {"amount": 1700, "start_ms": start + 3 * MIN},
+                    },
+                }
+            )
         [item] = await house.async_scan()
-        # One dishwasher of yours: with starter guesses on it could be
-        # crowded out by typical ones, so they are off here.
         house.options["suggest_starters"] = False
         guesses = await house.async_suggest(item)
-        dishwasher = next(g for g in guesses if g["label"] == "dishwasher")
-        assert "power 1.2 kW" in dishwasher["why"]
+        # Your dishwasher always drew power too; it didn't this time, so it
+        # falls below the 0.6 a guess of yours needs to be offered.
+        assert all(g["label"] != "dishwasher" for g in guesses)
 
 
 POWER = SimpleNamespace(
@@ -477,11 +481,8 @@ class DescribeOwnLabelsVsStarters:
             "kind": "usage",
         }
         guesses = await prompter.async_suggest(item)
-        shower = next(g for g in guesses if g["label"] == "shower")
-        assert shower["confidence"] < 0.35
-        assert "but water didn't change" in shower["why"]
-        assert shower["missing"] == ["water"]
-        assert guesses[0]["label"] != "shower"
+        # Your showers always used water too: gas alone is not offered.
+        assert all(g["label"] != "shower" for g in guesses)
 
 
 def _busy_day_points():
@@ -607,7 +608,7 @@ class DescribeCalmerDefaults:
 
     async def it_offers_only_your_own_labels_without_starters(self, hass, store):
         for day in range(1, 5):
-            start = _ms(NOW - timedelta(days=day, hours=9))
+            start = _ms(NOW - timedelta(days=day, minutes=30))
             store.create(
                 {
                     "label": "shower",
@@ -622,8 +623,8 @@ class DescribeCalmerDefaults:
             "entity_id": "sensor.gas",
             "entity_ids": ["sensor.gas"],
             "start": _ms(NOW - timedelta(minutes=30)),
-            "end": _ms(NOW - timedelta(minutes=20)),
-            "amount": 5,
+            "end": _ms(NOW - timedelta(minutes=18)),
+            "amount": 13,
             "kind": "usage",
         }
         guesses = await prompter.async_suggest(item)

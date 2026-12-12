@@ -14,7 +14,7 @@ from datetime import datetime
 from statistics import median
 from typing import Any
 
-from .priors import family, rank, starter_guesses, starters_for
+from .priors import confident_own, family, rank, starter_guesses, starters_for
 from .suggest import rank_labels
 from .together import for_entity, known_groups, starter_groups_for
 
@@ -222,7 +222,11 @@ def suggest(
 ) -> list[dict[str, Any]]:
     """What `change` ({start, end, amount}) most looks like on `entity_id`:
     [{label, confidence, source: "yours" | "typical", why, examples}].
-    With `starters` off, only your own labels."""
+    With `starters` off, only your own labels. A change of nothing (a flat
+    span) looks like nothing: no guesses at all."""
+    amount = change.get("amount")
+    if amount is not None and abs(amount) < 1e-9:
+        return []
     usable = [
         for_entity(e, entity_id)
         for e in examples
@@ -234,7 +238,13 @@ def suggest(
     for e in usable:
         by_label[e["label"].lower()].append(e)
     out: list[dict[str, Any]] = []
-    for item in rank_labels(change, usable, zone, limit=limit):
+    power = bool(_power_unit(attributes))
+    for item in rank_labels(
+        _by_draw(change) if power else change,
+        [_by_draw(e) for e in usable] if power else usable,
+        zone,
+        limit=limit,
+    ):
         if item["confidence"] < MIN_CONFIDENCE:
             continue  # nothing like it; a starter guess says more
         entries = by_label[item["label"].lower()]
@@ -255,10 +265,25 @@ def suggest(
     return rank(out)[:limit]
 
 
+def _by_draw(change: dict[str, Any]) -> dict[str, Any]:
+    """On a power sensor, compare how hard something draws (W), not its
+    energy: a long 0.5 kW run can hold as many Wh as a short 6 kW sauna."""
+    amount, start, end = change.get("amount"), change["start"], change.get("end")
+    if amount is None or end is None or end <= start:
+        return {**change, "amount": None}
+    return {**change, "amount": amount / ((end - start) / 3_600_000)}
+
+
 def without_starters(
     suggestions: list[dict[str, Any]], starters: bool
 ) -> list[dict[str, Any]]:
-    """Only guesses from your own labels, unless starter guesses are on."""
-    if starters:
-        return suggestions
-    return [s for s in suggestions if s.get("source") != "typical"]
+    """The guesses to show anywhere (timeline, editor, "What was that?",
+    notifications, voice): one of your own labels only once it is learned
+    (at least 3 examples, matching with at least 0.6 confidence), and
+    starter guesses only when they are turned on."""
+    return [
+        s
+        for s in suggestions
+        if (s.get("source") == "typical" and starters)
+        or (s.get("source") == "yours" and confident_own(s))
+    ]

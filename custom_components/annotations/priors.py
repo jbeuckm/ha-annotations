@@ -174,7 +174,8 @@ def starter_guesses(
         too_soon = quiet is not None and quiet < QUIET_BEFORE_SHOWER_MS
         if label in _NEEDS_QUIET and too_soon:
             continue
-        d = math.hypot(_away(value, low, high), _away(minutes, lo_m, hi_m))
+        # Size counts double: a 0.5 kW draw is no dryer, however long.
+        d = math.hypot(2 * _away(value, low, high), _away(minutes, lo_m, hi_m))
         score = PRIOR_CAP * math.exp(-(d**2) / 2)
         if score >= _MIN_SCORE:
             out.append(

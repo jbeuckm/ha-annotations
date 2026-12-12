@@ -15,12 +15,20 @@ from typing import Any
 _DAY_MINUTES = 1440
 
 
+# Size decides most: a 0.6 kW draw is not a 6 kW sauna however long it ran,
+# and 2 ft³ is not an 18 ft³ shower. Each doubling apart costs this much.
+SIZE_WEIGHT = 2.0
+# An example saved without a size can't be compared on it: it counts as
+# this far off, so it never matches a sized change well.
+UNKNOWN_SIZE = 1.2
+
+
 def _features(start_ms: float, end_ms: float | None, amount: float | None, zone):
     end = end_ms if end_ms is not None else start_ms
     local = datetime.fromtimestamp(start_ms / 1000, zone)
     minute = local.hour * 60 + local.minute
     return (
-        math.log1p(abs(amount)) if amount is not None else None,
+        math.log2(abs(amount)) if amount else None,
         math.log1p(max(0.0, (end - start_ms) / 60_000)),
         minute,
     )
@@ -29,7 +37,9 @@ def _features(start_ms: float, end_ms: float | None, amount: float | None, zone)
 def _distance(a, b) -> float:
     total = 0.0
     if a[0] is not None and b[0] is not None:
-        total += 2.0 * (a[0] - b[0]) ** 2
+        total += (SIZE_WEIGHT * (a[0] - b[0])) ** 2
+    elif a[0] is not None or b[0] is not None:
+        total += UNKNOWN_SIZE**2
     total += (a[1] - b[1]) ** 2
     # Time of day wraps, and counts less than size and length: a shower at
     # lunchtime is still a shower.

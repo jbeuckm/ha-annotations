@@ -7,7 +7,12 @@ from datetime import UTC, datetime
 
 import pytest
 
-from custom_components.annotations.library import build_library, forget_key, suggest
+from custom_components.annotations.library import (
+    build_library,
+    forget_key,
+    suggest,
+    without_starters,
+)
 from custom_components.annotations.priors import family, starter_guesses
 from custom_components.annotations.store import AnnotationStore
 from custom_components.annotations.usage import measure
@@ -255,3 +260,53 @@ class DescribePromptModes:
     def it_has_a_starter_guess_for_a_fridge_cycle(self):
         change = {"start": at(9, 3), "end": at(9, 3, 20), "amount": 40}
         assert starter_guesses(change, POWER)[0]["label"] == "fridge cycle"
+
+
+class DescribeSizeMatters:
+    """The tester's cases: suggestions must weigh how big a change is."""
+
+    def shown(self, change, examples, attrs, starters=False):
+        return without_starters(
+            suggest(change, "sensor.p", examples, attrs, UTC, set(), 3, starters),
+            starters,
+        )
+
+    def it_never_offers_a_6_kw_sauna_for_a_small_draw(self):
+        sauna = [
+            example(i, "Sauna", at(i + 1, 19), 45, 6000 * 0.75, "sensor.p")
+            for i in range(3)
+        ]
+        for watts in (300, 600, 900):
+            change = {"start": at(9, 19), "end": at(9, 19, 45), "amount": watts * 0.75}
+            assert self.shown(change, sauna, POWER) == []
+        # ...and still offers it for a real one.
+        big = {"start": at(9, 19), "end": at(9, 19, 45), "amount": 6500 * 0.75}
+        assert [s["label"] for s in self.shown(big, sauna, POWER)] == ["Sauna"]
+
+    def it_offers_nothing_for_a_change_of_nothing(self):
+        flat = {"start": at(9, 7, 5), "end": at(9, 7, 17), "amount": 0}
+        assert suggest(flat, "sensor.gas", SHOWERS, GAS, UTC, set()) == []
+        assert self.shown(flat, SHOWERS, GAS, starters=True) == []
+
+    def it_offers_no_label_learned_from_fewer_than_3_examples(self):
+        one = [example(0, "Shower", at(1, 17, 21), 12, 18)]
+        burst = {"start": at(9, 17, 21), "end": at(9, 17, 39), "amount": 24}
+        assert (
+            without_starters(suggest(burst, "sensor.gas", one, GAS, UTC, set()), False)
+            == []
+        )
+
+    def it_does_not_match_a_sized_change_to_an_example_without_a_size(self):
+        unsized = [example(i, "Shower", at(i + 1, 7, 5), 12, None) for i in range(3)]
+        change = {"start": at(9, 7, 5), "end": at(9, 7, 17), "amount": 2}
+        assert (
+            without_starters(
+                suggest(change, "sensor.gas", unsized, GAS, UTC, set()), False
+            )
+            == []
+        )
+
+    def it_offers_no_starter_dryer_for_a_half_kilowatt(self):
+        change = {"start": at(9, 14), "end": at(9, 14, 50), "amount": 500 * 50 / 60}
+        labels = [s["label"] for s in starter_guesses(change, POWER)]
+        assert "electric dryer" not in labels
