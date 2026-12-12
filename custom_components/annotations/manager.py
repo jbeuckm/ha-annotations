@@ -24,9 +24,15 @@ from .const import (
 )
 from .detect import background, big_enough, covered, detect_changes
 from .library import build_library, suggest, without_starters
-from .model import InvalidAnnotation
+from .model import InvalidAnnotation, clean_entity_ids
 from .store import AnnotationStore
-from .together import discount_missing, group_changes, partners, suggest_group
+from .together import (
+    discount_missing,
+    for_entity,
+    group_changes,
+    partners,
+    suggest_group,
+)
 from .usage import measure, propose_spans, states_to_points
 from .when import parse_when
 
@@ -87,16 +93,20 @@ def _event_entity(hass: HomeAssistant) -> str | None:
     )
 
 
-async def async_create(hass: HomeAssistant, data: dict[str, Any]) -> dict[str, Any]:
+async def async_create(
+    hass: HomeAssistant, data: dict[str, Any], measure: bool = False
+) -> dict[str, Any]:
+    """Save a new annotation. With `measure` (the user saving it in the
+    panel or the calendar), a span's entities without an amount are measured
+    from history first, so it is stored in one write. Services, the LLM,
+    prompts and Data Points store only the amount they bring."""
     store = get_store(hass)
+    if measure:
+        data = await _async_with_amounts(hass, data, None)
     try:
         created = await hass.async_add_executor_job(store.create, data)
     except InvalidAnnotation as err:
         raise ServiceValidationError(str(err)) from err
-    if created["end"] is not None and set(created["entity_ids"]) - set(
-        created.get("parts") or {}
-    ):
-        created = await _async_fill_amount(hass, created)
     _changed(hass, "create", created["id"], created)
     await _async_logbook(hass, created)
     await _async_close_answered(hass, created)
@@ -130,9 +140,19 @@ async def async_import(hass: HomeAssistant, items: list[dict]) -> dict[str, int]
 
 
 async def async_update(
-    hass: HomeAssistant, annotation_id: str, changes: dict[str, Any]
+    hass: HomeAssistant,
+    annotation_id: str,
+    changes: dict[str, Any],
+    measure: bool = False,
 ) -> dict[str, Any]:
+    """Change an annotation; every write moves its `updated` time. With
+    `measure` (the user saving it), entities left without an amount are
+    measured as on create."""
     store = get_store(hass)
+    if measure:
+        current = await hass.async_add_executor_job(store.get, annotation_id)
+        if current is not None:
+            changes = await _async_with_amounts(hass, changes, current)
     try:
         updated = await hass.async_add_executor_job(
             store.update, annotation_id, changes
@@ -154,9 +174,12 @@ async def async_delete(hass: HomeAssistant, annotation_id: str) -> None:
     _changed(hass, "delete", annotation_id, gone)
 
 
-async def async_list(hass: HomeAssistant, **filters: Any) -> list[dict[str, Any]]:
+async def async_list(
+    hass: HomeAssistant, estimate: bool = False, **filters: Any
+) -> list[dict[str, Any]]:
     store = get_store(hass)
-    return await hass.async_add_executor_job(partial(store.list, **filters))
+    found = await hass.async_add_executor_job(partial(store.list, **filters))
+    return await async_with_estimates(hass, found) if estimate else found
 
 
 async def async_propose(
@@ -227,47 +250,114 @@ async def async_measure(
     return measure(points, dict(state.attributes), start_ms, end_ms)
 
 
-async def _async_fill_amount(
-    hass: HomeAssistant, annotation: dict[str, Any]
+async def _async_with_amounts(
+    hass: HomeAssistant, data: dict[str, Any], current: dict[str, Any] | None
 ) -> dict[str, Any]:
-    """Measure a span's amount on each of its entities, so the library can
-    learn from it. Best effort: without history a part stays unmeasured."""
-    store = get_store(hass)
-    parts = dict(annotation.get("parts") or {})
-    for entity_id in annotation["entity_ids"]:
-        if entity_id in parts:
-            continue
+    """`data` with an amount for each entity of the span that has none, from
+    history, as Snap measures it. Only for a save the user makes; nothing
+    here writes. Best effort: an entity without history stays unmeasured."""
+    if "parts" in data and data["parts"]:
+        return data
+    cur = current or {}
+
+    def field(key: str, stored: str) -> Any:
+        return data[key] if key in data else cur.get(stored)
+
+    start, end = field("start_ms", "start"), field("end_ms", "end")
+    try:
+        entity_ids = clean_entity_ids(field("entity_ids", "entity_ids"))
+    except InvalidAnnotation:
+        return data  # store.create / update reports it
+    if start is None or end is None or end <= start or not entity_ids:
+        return data
+    moved = current is not None and (
+        start != cur.get("start")
+        or end != cur.get("end")
+        or set(entity_ids) != set(cur.get("entity_ids") or [])
+    )
+    parts: dict[str, dict[str, Any]] = {}
+    if current is not None and not moved:
+        parts = {
+            e: {"amount": p["amount"], "start_ms": p["start"], "end_ms": p["end"]}
+            for e, p in (cur.get("parts") or {}).items()
+            if e in entity_ids
+        }
+        if cur.get("amount") is not None and entity_ids[0] not in parts:
+            parts[entity_ids[0]] = {
+                "amount": cur["amount"],
+                "start_ms": None,
+                "end_ms": None,
+            }
+    if data.get("amount") is not None:
+        parts[entity_ids[0]] = {
+            "amount": float(data["amount"]),
+            "start_ms": None,
+            "end_ms": None,
+        }
+    missing = [e for e in entity_ids if parts.get(e, {}).get("amount") is None]
+    if not missing:
+        return data
+    for entity_id in missing:
         try:
-            amount = await async_measure(
-                hass, entity_id, annotation["start"], annotation["end"]
-            )
+            amount = await async_measure(hass, entity_id, start, end)
         except (HomeAssistantError, LookupError, ValueError, TypeError, AttributeError):
             continue
-        # Nothing used (a span with no change, e.g. "furnace serviced") is not
-        # a size to learn from; it is recorded as measured, with no amount.
-        if amount == 0:
-            amount = None
-        await hass.async_add_executor_job(
-            store.set_amount, annotation["id"], amount, entity_id
-        )
-        parts[entity_id] = {"amount": amount, "start": None, "end": None}
-    first = parts.get(annotation["entity_ids"][0]) if annotation["entity_ids"] else None
-    amount = annotation["amount"]
-    if amount is None and first is not None:
-        amount = first["amount"]
-    return {**annotation, "amount": amount, "parts": parts}
+        if amount is not None:
+            parts[entity_id] = {"amount": amount, "start_ms": None, "end_ms": None}
+    if not parts:
+        return data
+    out = {**data, "parts": parts}
+    if entity_ids[0] in parts:
+        out["amount"] = parts[entity_ids[0]]["amount"]
+    return out
 
 
-async def async_fill_amounts(hass: HomeAssistant, limit: int = 100) -> int:
-    """Measure older annotations made without an amount (imports, the
-    calendar, services). Returns how many were measured."""
-    store = get_store(hass)
-    missing = await hass.async_add_executor_job(store.missing_amounts, limit)
-    done = 0
-    for annotation in missing:
-        filled = await _async_fill_amount(hass, annotation)
-        done += any(p["amount"] is not None for p in filled["parts"].values())
-    return done
+# Measured amounts for annotations saved without one, kept in memory only:
+# (annotation id, updated, entity id) → amount. Never written to the store.
+KEY_ESTIMATES = "estimates"
+MAX_ESTIMATES_PER_CALL = 60
+
+
+async def async_with_estimates(
+    hass: HomeAssistant, annotations: list[dict[str, Any]]
+) -> list[dict[str, Any]]:
+    """Each span with an entity that has no amount gets `estimated`:
+    {entity_id: amount} measured from history the way Snap measures it. The
+    panel shows it as "≈18 ft³" and the library learns from it, but it is
+    not saved: the annotation is unchanged until the user saves it."""
+    data = getattr(hass, "data", None)
+    if data is None:
+        return annotations
+    cache: dict[tuple, float | None] = data.setdefault(DOMAIN, {}).setdefault(
+        KEY_ESTIMATES, {}
+    )
+    budget = MAX_ESTIMATES_PER_CALL
+    out = []
+    for annotation in annotations:
+        if annotation.get("end") is None or not annotation.get("entity_ids"):
+            out.append(annotation)
+            continue
+        estimated: dict[str, float] = {}
+        for entity_id in annotation["entity_ids"]:
+            if for_entity(annotation, entity_id).get("amount") is not None:
+                continue
+            key = (annotation["id"], annotation.get("updated"), entity_id)
+            if key not in cache:
+                if budget <= 0:
+                    continue
+                budget -= 1
+                amount = None
+                with contextlib.suppress(
+                    HomeAssistantError, LookupError, ValueError, TypeError
+                ):
+                    amount = await async_measure(
+                        hass, entity_id, annotation["start"], annotation["end"]
+                    )
+                cache[key] = amount
+            if cache[key] is not None:
+                estimated[entity_id] = cache[key]
+        out.append({**annotation, "estimated": estimated} if estimated else annotation)
+    return out
 
 
 def _attributes(hass: HomeAssistant) -> dict[str, dict[str, Any]]:
@@ -281,6 +371,7 @@ def _attributes(hass: HomeAssistant) -> dict[str, dict[str, Any]]:
 async def async_library(hass: HomeAssistant) -> dict[str, Any]:
     store = get_store(hass)
     annotations = await hass.async_add_executor_job(partial(store.list, limit=5000))
+    annotations = await async_with_estimates(hass, annotations)
     forgotten = await hass.async_add_executor_job(store.forgotten)
     modes = await hass.async_add_executor_job(store.prompt_modes)
     return build_library(

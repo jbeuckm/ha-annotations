@@ -77,16 +77,6 @@ CREATE TABLE IF NOT EXISTS datapoints_map (
 );
 """
 
-# v0.2 kept one amount per annotation, for its first entity.
-_MIGRATE_PARTS = """
-INSERT OR IGNORE INTO annotation_parts (annotation_id, entity_id, amount)
-SELECT a.id, (SELECT e.entity_id FROM annotation_entities e
-              WHERE e.annotation_id = a.id ORDER BY e.rowid LIMIT 1), a.amount
-FROM annotations a
-WHERE a.amount IS NOT NULL
-  AND EXISTS (SELECT 1 FROM annotation_entities e WHERE e.annotation_id = a.id)
-"""
-
 
 def _now_ms() -> int:
     return int(time.time() * 1000)
@@ -105,12 +95,6 @@ class AnnotationStore:
             columns = {r[1] for r in conn.execute("PRAGMA table_info(pending)")}
             if "parts" not in columns:
                 conn.execute("ALTER TABLE pending ADD COLUMN parts TEXT")
-            if (
-                conn.execute("SELECT 1 FROM meta WHERE key = 'schema_parts'").fetchone()
-                is None
-            ):
-                conn.execute(_MIGRATE_PARTS)
-                conn.execute("INSERT INTO meta VALUES ('schema_parts', '1')")
 
     def _connect(self) -> sqlite3.Connection:
         conn = sqlite3.connect(self._path)
@@ -808,49 +792,3 @@ class AnnotationStore:
         keys = self.forgotten()
         keys = keys | {key} if forgotten else keys - {key}
         self._set_forgotten(keys)
-
-    def missing_amounts(self, limit: int = 200) -> list[dict[str, Any]]:
-        """Spans with an entity that has no measured part yet, newest first."""
-        with closing(self._connect()) as conn:
-            rows = conn.execute(
-                "SELECT * FROM annotations WHERE end_ms IS NOT NULL "
-                "AND EXISTS (SELECT 1 FROM annotation_entities e "
-                "WHERE e.annotation_id = annotations.id AND NOT EXISTS ("
-                "SELECT 1 FROM annotation_parts p WHERE p.annotation_id = e.annotation_id "
-                "AND p.entity_id = e.entity_id)) "
-                "ORDER BY start_ms DESC LIMIT ?",
-                (limit,),
-            ).fetchall()
-            return self._rows(conn, rows)
-
-    def set_amount(
-        self,
-        annotation_id: str,
-        amount: float | None,
-        entity_id: str | None = None,
-        start_ms: int | None = None,
-        end_ms: int | None = None,
-    ) -> None:
-        """Record a measured part without counting it as an edit. Without an
-        entity, the first one. A None amount records "measured, nothing"."""
-        with closing(self._connect()) as conn, conn:
-            first = conn.execute(
-                "SELECT entity_id FROM annotation_entities WHERE annotation_id = ? "
-                "ORDER BY rowid LIMIT 1",
-                (annotation_id,),
-            ).fetchone()
-            entity_id = entity_id or (first["entity_id"] if first else None)
-            if entity_id is None:
-                return
-            conn.execute(
-                "INSERT INTO annotation_parts VALUES (?, ?, ?, ?, ?) "
-                "ON CONFLICT(annotation_id, entity_id) DO UPDATE SET "
-                "amount = excluded.amount, start_ms = excluded.start_ms, "
-                "end_ms = excluded.end_ms",
-                (annotation_id, entity_id, amount, start_ms, end_ms),
-            )
-            if first and first["entity_id"] == entity_id:
-                conn.execute(
-                    "UPDATE annotations SET amount = ? WHERE id = ?",
-                    (amount, annotation_id),
-                )

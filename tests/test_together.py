@@ -368,9 +368,8 @@ class DescribeStore:
             "start": at(9, 7, 1),
             "end": None,
         }
-        assert store.missing_amounts() == []
 
-    def it_measures_meters_added_later(self, tmp_path):
+    def it_keeps_meters_added_later_unmeasured_until_saved(self, tmp_path):
         store = AnnotationStore(str(tmp_path / "a.db"))
         created = store.create(
             {
@@ -381,10 +380,15 @@ class DescribeStore:
                 "amount": 18,
             }
         )
-        assert [a["id"] for a in store.missing_amounts()] == [created["id"]]
-        store.set_amount(created["id"], 12, "sensor.gas")
-        assert store.missing_amounts() == []
-        assert store.get(created["id"])["amount"] == 18
+        assert created["parts"] == {
+            "sensor.water": {"amount": 18, "start": None, "end": None}
+        }
+        saved = store.update(
+            created["id"],
+            {"parts": {"sensor.water": {"amount": 18}, "sensor.gas": {"amount": 12}}},
+        )
+        assert saved["amount"] == 18
+        assert saved["parts"]["sensor.gas"]["amount"] == 12
 
     def it_asks_once_about_a_group(self, tmp_path):
         store = AnnotationStore(str(tmp_path / "a.db"))

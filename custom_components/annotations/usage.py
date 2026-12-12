@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from .bumps import detect_mode, find_bumps
+from .bumps import counter_bumps, detect_mode, find_bumps
 from .edges import match_span, near_runs, on_off_runs
 
 _UNUSABLE = {"unknown", "unavailable", "none", ""}
@@ -157,6 +157,29 @@ def propose_spans(
 
 _POWER_UNITS = {"w", "kw"}
 
+# Readings carry sub-second times, but a span saved from Snap, the calendar
+# or Data Points is often cut to whole seconds. A reading this close to an
+# edge belongs inside the span, so the first and last increases of a burst
+# are counted however its times were rounded.
+EDGE_MS = 1500
+
+
+def counter_usage(
+    points: list[tuple[float, float]], start_ms: float, end_ms: float
+) -> float | None:
+    """What a cumulative meter used over [start, end]: from the reading
+    before the span to the last reading at its end, counted the way Snap
+    counts a burst (increases only; a reset or glitch is not usage). So a
+    span Snap found measures the same here, and a 2 ft³-step meter that
+    reports every few minutes gives the whole burst."""
+    before = [(t, v) for t, v in points if t < start_ms - EDGE_MS]
+    inside = [(t, v) for t, v in points if start_ms - EDGE_MS <= t <= end_ms + EDGE_MS]
+    if not inside:
+        return 0.0 if before else None
+    series = before[-1:] + inside
+    bumps = counter_bumps(series, gap_minutes=float("inf"))
+    return round(sum(b["amount"] for b in bumps), 3)
+
 
 def measure(
     points: list[tuple[float, float | None]],
@@ -182,6 +205,8 @@ def measure(
             found = v
         return found
 
+    if detect_mode(attributes) == "counter":
+        return counter_usage(pts, start_ms, end_ms)
     before = value_at(start_ms)
     after = value_at(end_ms)
     if before is None:
@@ -191,13 +216,6 @@ def measure(
         before = inside[0]
     if after is None:
         return None
-    if detect_mode(attributes) == "counter":
-        # A reading at the very start is usage inside the span: a change
-        # found after a quiet spell starts at its first new reading.
-        prior = [v for t, v in pts if t < start_ms]
-        if prior:
-            before = prior[-1]
-        return round(max(0.0, after - before), 3)
     unit = str(attributes.get("unit_of_measurement") or "").strip().lower()
     if unit in _POWER_UNITS:
         # Drawn around one appliance's on and off: its own energy, not

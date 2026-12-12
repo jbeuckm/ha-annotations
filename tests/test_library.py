@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import time
 from datetime import UTC, datetime
 
 import pytest
@@ -196,16 +197,17 @@ class DescribeStoreLibrary:
         store.set_forgotten("sensor.a", "furnace cycle", False)
         assert store.forgotten() == set()
 
-    def it_lists_and_fills_missing_amounts(self, store):
+    def it_has_no_way_to_write_an_amount_behind_the_users_back(self, store):
+        # Amounts are only written by create and update, which move `updated`.
+        assert not hasattr(store, "set_amount")
+        assert not hasattr(store, "missing_amounts")
         a = store.create(
             {"start_ms": 1, "end_ms": 2, "label": "x", "entity_ids": ["sensor.a"]}
         )
-        store.create({"start_ms": 1, "label": "moment", "entity_ids": ["sensor.a"]})
-        store.create({"start_ms": 1, "end_ms": 2, "label": "none", "entity_ids": []})
-        assert [m["id"] for m in store.missing_amounts()] == [a["id"]]
-        store.set_amount(a["id"], 4.5)
-        assert store.missing_amounts() == []
-        assert store.get(a["id"])["amount"] == 4.5
+        time.sleep(0.002)
+        b = store.update(a["id"], {"amount": 4.5})
+        assert b["amount"] == 4.5
+        assert b["updated"] > a["updated"]
 
 
 def it_shows_power_changes_by_their_draw():

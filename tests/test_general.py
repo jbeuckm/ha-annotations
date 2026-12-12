@@ -74,7 +74,8 @@ class DescribeStoring:
 
     def it_has_nothing_to_measure(self, store):
         holiday(store)
-        assert store.missing_amounts() == []
+        assert [a["amount"] for a in store.list()] == [None]
+        assert store.list()[0]["parts"] == {}
 
     def it_closes_no_prompt(self, store):
         store.add_pending(

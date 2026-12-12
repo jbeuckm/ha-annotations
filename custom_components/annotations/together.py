@@ -233,6 +233,10 @@ def for_entity(annotation: dict[str, Any], entity_id: str) -> dict[str, Any]:
     """The annotation as seen on one of its entities: that entity's amount
     (and span, if measured), not the first entity's."""
     part = (annotation.get("parts") or {}).get(entity_id)
+    estimated = (annotation.get("estimated") or {}).get(entity_id)
+    if estimated is not None and (part is None or part.get("amount") is None):
+        # Measured from history for one saved without an amount; not stored.
+        return {**annotation, "amount": estimated}
     if part is None:
         if annotation.get("entity_ids", [entity_id])[:1] == [entity_id]:
             return annotation

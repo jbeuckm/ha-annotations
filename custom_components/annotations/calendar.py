@@ -93,7 +93,7 @@ class AnnotationsCalendar(CalendarEntity):
     async def async_create_event(self, **kwargs: Any) -> None:
         fields = self._fields(kwargs)
         fields.setdefault("entity_ids", [])
-        await async_create(self.hass, fields)
+        await async_create(self.hass, fields, measure=True)
 
     async def async_update_event(
         self,
@@ -102,7 +102,7 @@ class AnnotationsCalendar(CalendarEntity):
         recurrence_id: str | None = None,
         recurrence_range: str | None = None,
     ) -> None:
-        await async_update(self.hass, uid, self._fields(event))
+        await async_update(self.hass, uid, self._fields(event), measure=True)
 
     async def async_delete_event(
         self,

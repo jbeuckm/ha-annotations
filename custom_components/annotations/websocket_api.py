@@ -29,7 +29,6 @@ from .manager import (
     async_changes_together,
     async_create,
     async_delete,
-    async_fill_amounts,
     async_import,
     async_library,
     async_list,
@@ -138,7 +137,9 @@ async def ws_list(hass: HomeAssistant, connection, msg: dict[str, Any]) -> None:
         )
         if key in msg
     }
-    await _run(connection, msg, async_list(hass, **filters), "annotations")
+    await _run(
+        connection, msg, async_list(hass, estimate=True, **filters), "annotations"
+    )
 
 
 @websocket_api.websocket_command(
@@ -152,7 +153,7 @@ async def ws_list(hass: HomeAssistant, connection, msg: dict[str, Any]) -> None:
 @websocket_api.async_response
 async def ws_create(hass: HomeAssistant, connection, msg: dict[str, Any]) -> None:
     data = {k: v for k, v in msg.items() if k not in ("id", "type")}
-    await _run(connection, msg, async_create(hass, data), "annotation")
+    await _run(connection, msg, async_create(hass, data, measure=True), "annotation")
 
 
 @websocket_api.websocket_command(
@@ -169,7 +170,7 @@ async def ws_update(hass: HomeAssistant, connection, msg: dict[str, Any]) -> Non
     await _run(
         connection,
         msg,
-        async_update(hass, msg["annotation_id"], changes),
+        async_update(hass, msg["annotation_id"], changes, measure=True),
         "annotation",
     )
 
@@ -336,8 +337,6 @@ async def ws_set_watched(hass: HomeAssistant, connection, msg: dict[str, Any]) -
 
 
 async def _library(hass: HomeAssistant) -> dict[str, Any]:
-    # Learn from annotations made without an amount (imports, calendar).
-    await async_fill_amounts(hass)
     return await async_library(hass)
 
 
