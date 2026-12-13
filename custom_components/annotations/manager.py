@@ -26,6 +26,7 @@ from .const import (
     LEVEL_MIN_SHARE,
 )
 from .detect import background, big_enough, covered, detect_changes
+from .guesses import offerable
 from .library import build_library, suggest, without_starters
 from .model import InvalidAnnotation, clean_entity_ids, display_name
 from .store import AnnotationStore
@@ -925,8 +926,12 @@ async def async_suggest(
     end_ms: float | None,
     amount: float | None = None,
     limit: int = 3,
+    offer: bool = False,
 ) -> list[dict[str, Any]]:
-    """What a change on an entity most looks like. Measures it if needed."""
+    """What a change on an entity most looks like. Measures it if needed.
+    With `offer`, the guesses the panel offers ("Looks like: Shower?"):
+    your own labels from 3 examples, less strict on how alike, without
+    any you said "No" to for this change (see guesses.offerable)."""
     state = hass.states.get(entity_id)
     attributes = dict(state.attributes) if state else {}
     if amount is None and end_ms is not None:
@@ -949,6 +954,9 @@ async def async_suggest(
         starters=starters_on(hass),
     )
     out = await _async_discount(hass, entity_id, start_ms, end_ms, out, examples)
+    if offer:
+        rejected = await hass.async_add_executor_job(store.rejected_guesses)
+        return offerable(out, rejected, [entity_id], start_ms, starters_on(hass))
     return without_starters(out, starters_on(hass))
 
 
@@ -1131,6 +1139,15 @@ async def async_rename_label(
     return len(ids)
 
 
+async def async_reject_guess(
+    hass: HomeAssistant, entity_ids: list[str], start_ms: float, label: str
+) -> None:
+    """ "No" to a guess for a change: never offered for it again."""
+    await hass.async_add_executor_job(
+        get_store(hass).reject_guess, entity_ids, start_ms, label
+    )
+
+
 async def async_set_forgotten(
     hass: HomeAssistant, entity_id: str, label: str, forgotten: bool
 ) -> None:
@@ -1147,9 +1164,11 @@ async def async_changes(
     end_ms: float,
     min_steps: float,
     limit: int = 20,
+    offer: bool = False,
 ) -> list[dict[str, Any]]:
     """Changes on an entity in a window that have no annotation yet, each
-    with what it most looks like. Saves nothing."""
+    with what it most looks like (with `offer`, the guesses offered: see
+    async_suggest). Saves nothing."""
     state = hass.states.get(entity_id)
     if state is None:
         raise ServiceValidationError(f"Unknown entity: {entity_id}")
@@ -1174,6 +1193,9 @@ async def async_changes(
         partial(store.list, entity_ids=[entity_id], limit=500)
     )
     forgotten = await hass.async_add_executor_job(store.forgotten)
+    rejected = (
+        await hass.async_add_executor_job(store.rejected_guesses) if offer else []
+    )
     zone = dt_util.get_default_time_zone()
 
     spans = [(e["start"], e["end"]) for e in examples]
@@ -1214,7 +1236,13 @@ async def async_changes(
         guesses = await _async_discount(
             hass, entity_id, item["start_ms"], item["end_ms"], guesses, examples
         )
-        guesses = without_starters(guesses, starters_on(hass))
+        guesses = (
+            offerable(
+                guesses, rejected, [entity_id], item["start_ms"], starters_on(hass)
+            )
+            if offer
+            else without_starters(guesses, starters_on(hass))
+        )
         out.append({**item, "suggestions": guesses[:2]})
     # The biggest `limit` to mark, and every background one for the
     # timeline's summary band.

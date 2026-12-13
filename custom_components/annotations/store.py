@@ -887,6 +887,23 @@ class AnnotationStore:
     def _set_forgotten(self, keys: set[str]) -> None:
         self.set_meta("forgotten", json.dumps(sorted(keys)))
 
+    def rejected_guesses(self) -> list[str]:
+        """ "No" said to a guess for a change: `entity_id|start_ms|label`
+        items, oldest first. Never offered again for that change."""
+        raw = self.get_meta("rejected_guesses")
+        return list(json.loads(raw)) if raw else []
+
+    def reject_guess(self, entity_ids: list[str], start_ms: float, label: str) -> None:
+        """Remember "No" to `label` for the change at `start_ms`."""
+        from .guesses import MAX_REJECTED, reject_key
+
+        items = self.rejected_guesses()
+        for entity_id in entity_ids:
+            key = reject_key(entity_id, start_ms, label)
+            if key not in items:
+                items.append(key)
+        self.set_meta("rejected_guesses", json.dumps(items[-MAX_REJECTED:]))
+
     def set_forgotten(self, entity_id: str, label: str, forgotten: bool) -> None:
         key = f"{entity_id}|{' '.join(label.split()).lower()}"
         keys = self.forgotten()

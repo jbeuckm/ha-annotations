@@ -222,6 +222,7 @@
         "description": "Where Annotations shows, and the optional \"What was that?\" prompts on entities you have annotated before. Nothing is saved until you answer.",
         "data": {
           "sidebar": "Show Annotations in the sidebar",
+          "guesses": "Guess what unlabeled changes were (\"Looks like: Shower?\")",
           "suggest_starters": "Suggest common appliances (starter guesses)",
           "detect": "Ask \"What was that?\" about new changes",
           "notify_targets": "Ask on these phones",
@@ -237,6 +238,7 @@
           "mark_label": "Label for \"Mark now\""
         },
         "data_description": {
+          "guesses": "On (the default): a change you tap, drag across or list offers your own labels it looks like, learned from at least 3 labelled examples on that meter. Yes fills in the editor; you still save. Nothing is saved or sent by itself.",
           "suggest_starters": "Off: only your own labels are suggested, once you have labelled a change like it. On: also guesses such as \"maybe furnace cycle?\" from a starter library, in the editor and in prompts.",
           "detect": "Off (the default): no prompts, not even in the panel.",
           "notify_targets": "mobile_app notify services. Leave empty for no notifications.",

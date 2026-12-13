@@ -14,6 +14,7 @@ from datetime import datetime
 from statistics import median
 from typing import Any
 
+from .guesses import reason as guess_reason
 from .model import first_spelling, label_key, learnable
 from .priors import confident_own, family, rank, starter_guesses, starters_for
 from .suggest import rank_labels
@@ -267,12 +268,19 @@ def suggest(
         why = f"like your {noun}"
         if signature["typical"]:
             why += f" (usually {signature['typical']})"
+        label = first_spelling(entries)
         out.append(
             {
                 **item,
-                "label": first_spelling(entries),
+                "label": label,
                 "source": "yours",
                 "why": why,
+                "reason": guess_reason(
+                    label,
+                    count,
+                    _typical(signature, unit, attributes),
+                    signature["when"],
+                ),
                 "count": count,
             }
         )
@@ -284,6 +292,18 @@ def suggest(
             continue
         out.append({**guess, "examples": []})
     return rank(out)[:limit]
+
+
+def _typical(signature: dict[str, Any], unit: str, attributes: dict[str, Any]) -> str:
+    """A known change's typical size in one figure: "15 ft³", "5.5 kW"."""
+    draw, amount = signature.get("draw"), signature.get("amount")
+    if draw:
+        median = draw["median"]
+        return _draw_range({"low": median, "high": median}, _power_unit(attributes))
+    if amount:
+        median = amount["median"]
+        return _range({"low": median, "high": median}, unit)
+    return ""
 
 
 def _by_draw(change: dict[str, Any]) -> dict[str, Any]:

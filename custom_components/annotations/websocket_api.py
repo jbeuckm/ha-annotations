@@ -14,8 +14,10 @@ from homeassistant.exceptions import HomeAssistantError
 from .compare import AGAINST, async_compare
 from .const import (
     CONF_DETECT,
+    CONF_GUESSES,
     CONF_SUGGEST_STARTERS,
     DEFAULT_DETECT,
+    DEFAULT_GUESSES,
     DEFAULT_MIN_STEPS,
     DEFAULT_SUGGEST_STARTERS,
     DOMAIN,
@@ -26,6 +28,7 @@ from .const import (
 )
 from .costs import async_price_items, async_totals
 from .dp_sync import async_export
+from .guesses import offerable
 from .manager import (
     async_changes,
     async_changes_together,
@@ -37,6 +40,7 @@ from .manager import (
     async_one,
     async_parts_over_span,
     async_propose,
+    async_reject_guess,
     async_rename_label,
     async_set_forgotten,
     async_set_prompt_mode,
@@ -65,6 +69,7 @@ def async_register(hass: HomeAssistant) -> None:
         ws_set_watched,
         ws_library,
         ws_suggest,
+        ws_reject_guess,
         ws_changes,
         ws_changes_together,
         ws_suggest_together,
@@ -383,18 +388,74 @@ async def ws_library(hass: HomeAssistant, connection, msg: dict[str, Any]) -> No
 )
 @websocket_api.async_response
 async def ws_suggest(hass: HomeAssistant, connection, msg: dict[str, Any]) -> None:
-    """What a change most looks like. Saves nothing."""
+    """What a change most looks like, as the panel offers it ("Looks like:
+    Shower?"): nothing while guesses are turned off. Saves nothing."""
+    await _run(connection, msg, _suggest(hass, msg), "suggestions")
+
+
+async def _suggest(hass: HomeAssistant, msg: dict) -> list[dict]:
+    if not guesses_on(hass):
+        return []
+    return await async_suggest(
+        hass,
+        msg["entity_id"],
+        msg["start_ms"],
+        msg.get("end_ms"),
+        msg.get("amount"),
+        offer=True,
+    )
+
+
+def guesses_on(hass: HomeAssistant) -> bool:
+    """Whether the panel offers guesses (on unless turned off)."""
+    entries = hass.config_entries.async_entries(DOMAIN)
+    if not entries:
+        return DEFAULT_GUESSES
+    return bool(entries[0].options.get(CONF_GUESSES, DEFAULT_GUESSES))
+
+
+async def _offer_groups(hass: HomeAssistant, groups: list[dict]) -> list[dict]:
+    """Changes together with their guesses as offered: none while guesses
+    are off, and none said "No" to for that change."""
+    if not guesses_on(hass):
+        return [{**g, "suggestions": []} for g in groups]
+    rejected = await hass.async_add_executor_job(get_store(hass).rejected_guesses)
+    if not rejected:
+        return groups
+    starters = bool(
+        _entry(hass).options.get(CONF_SUGGEST_STARTERS, DEFAULT_SUGGEST_STARTERS)
+    )
+    return [
+        {
+            **g,
+            "suggestions": offerable(
+                g.get("suggestions") or [],
+                rejected,
+                [p["entity_id"] for p in g.get("parts", [])],
+                g["start_ms"],
+                starters,
+            ),
+        }
+        for g in groups
+    ]
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{DOMAIN}/reject_guess",
+        vol.Required("entity_ids"): vol.All([str], vol.Length(min=1, max=20)),
+        vol.Required("start_ms"): int,
+        vol.Required("label"): vol.All(str, vol.Length(min=1, max=MAX_LABEL)),
+    }
+)
+@websocket_api.async_response
+async def ws_reject_guess(hass: HomeAssistant, connection, msg: dict[str, Any]) -> None:
+    """ "No" to a guess: never offered for that change again."""
     await _run(
         connection,
         msg,
-        async_suggest(
-            hass,
-            msg["entity_id"],
-            msg["start_ms"],
-            msg.get("end_ms"),
-            msg.get("amount"),
-        ),
-        "suggestions",
+        async_reject_guess(hass, msg["entity_ids"], msg["start_ms"], msg["label"]),
+        None,
     )
 
 
@@ -410,9 +471,17 @@ async def _min_steps(hass: HomeAssistant, entity_id: str) -> float:
 
 async def _changes(hass: HomeAssistant, msg: dict) -> list[dict]:
     steps = await _min_steps(hass, msg["entity_id"])
-    return await async_changes(
-        hass, msg["entity_id"], msg["start_ms"], msg["end_ms"], steps, msg["limit"]
+    on = guesses_on(hass)
+    found = await async_changes(
+        hass,
+        msg["entity_id"],
+        msg["start_ms"],
+        msg["end_ms"],
+        steps,
+        msg["limit"],
+        offer=on,
     )
+    return found if on else [{**c, "suggestions": []} for c in found]
 
 
 @websocket_api.websocket_command(
@@ -434,8 +503,11 @@ async def ws_changes(hass: HomeAssistant, connection, msg: dict[str, Any]) -> No
 
 async def _changes_together(hass: HomeAssistant, msg: dict) -> list[dict]:
     steps = {e: await _min_steps(hass, e) for e in msg["entity_ids"]}
-    return await async_changes_together(
-        hass, msg["entity_ids"], msg["start_ms"], msg["end_ms"], steps
+    return await _offer_groups(
+        hass,
+        await async_changes_together(
+            hass, msg["entity_ids"], msg["start_ms"], msg["end_ms"], steps
+        ),
     )
 
 
@@ -492,9 +564,28 @@ async def ws_suggest_together(
     await _run(
         connection,
         msg,
-        async_suggest_span(hass, msg["entity_ids"], msg["start_ms"], msg["end_ms"]),
+        _suggest_span(hass, msg),
         "suggestions",
     )
+
+
+async def _suggest_span(hass: HomeAssistant, msg: dict) -> list[dict]:
+    if not guesses_on(hass):
+        return []
+    found = await async_suggest_span(
+        hass, msg["entity_ids"], msg["start_ms"], msg["end_ms"]
+    )
+    [group] = await _offer_groups(
+        hass,
+        [
+            {
+                "start_ms": msg["start_ms"],
+                "parts": [{"entity_id": e} for e in msg["entity_ids"]],
+                "suggestions": found,
+            }
+        ],
+    )
+    return group["suggestions"]
 
 
 @websocket_api.websocket_command(
@@ -571,6 +662,7 @@ def _options(hass: HomeAssistant) -> dict[str, bool]:
             options.get(CONF_SUGGEST_STARTERS, DEFAULT_SUGGEST_STARTERS)
         ),
         "detect": bool(options.get(CONF_DETECT, DEFAULT_DETECT)),
+        "guesses": bool(options.get(CONF_GUESSES, DEFAULT_GUESSES)),
     }
 
 
@@ -589,6 +681,7 @@ def ws_options(hass: HomeAssistant, connection, msg: dict[str, Any]) -> None:
         vol.Required("type"): f"{DOMAIN}/set_options",
         vol.Optional("suggest_starters"): bool,
         vol.Optional("detect"): bool,
+        vol.Optional("guesses"): bool,
     }
 )
 @websocket_api.require_admin
@@ -598,7 +691,9 @@ def ws_set_options(hass: HomeAssistant, connection, msg: dict[str, Any]) -> None
     try:
         entry = _entry(hass)
         changes = {
-            key: msg[key] for key in ("suggest_starters", "detect") if key in msg
+            key: msg[key]
+            for key in ("suggest_starters", "detect", "guesses")
+            if key in msg
         }
         hass.config_entries.async_update_entry(
             entry, options={**entry.options, **changes}

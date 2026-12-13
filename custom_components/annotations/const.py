@@ -38,6 +38,9 @@ CONF_SIDEBAR = "sidebar"
 # Guesses from the starter library ("maybe furnace cycle?"), off until asked
 # for: only your own labels are suggested by default.
 CONF_SUGGEST_STARTERS = "suggest_starters"
+# "Looks like: Shower?" on a change you tap, drag across or list, from your
+# own labels: on unless turned off. It never saves or notifies.
+CONF_GUESSES = "guesses"
 # An "Annotate" button in every more-info dialog, by hooking into Home
 # Assistant's dialog (no supported API): off unless turned on.
 CONF_MORE_INFO = "more_info_button"
@@ -58,6 +61,7 @@ DEFAULT_MIN_STEPS = 3
 DEFAULT_MIN_POWER = 500
 DEFAULT_SIDEBAR = True
 DEFAULT_SUGGEST_STARTERS = False
+DEFAULT_GUESSES = True
 DEFAULT_MORE_INFO = False
 DEFAULT_MARK_LABEL = "Something happened"
 

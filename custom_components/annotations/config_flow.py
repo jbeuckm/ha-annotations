@@ -20,6 +20,7 @@ from homeassistant.helpers import selector
 from .const import (
     CONF_ANNOUNCE_ENTITY,
     CONF_DETECT,
+    CONF_GUESSES,
     CONF_MARK_ENTITIES,
     CONF_MARK_LABEL,
     CONF_MIN_POWER,
@@ -33,6 +34,7 @@ from .const import (
     CONF_SUGGEST_STARTERS,
     CONF_THROTTLE_MINUTES,
     DEFAULT_DETECT,
+    DEFAULT_GUESSES,
     DEFAULT_MARK_LABEL,
     DEFAULT_MIN_POWER,
     DEFAULT_MIN_STEPS,
@@ -109,6 +111,10 @@ class AnnotationsOptionsFlow(OptionsFlow):
                     CONF_MARK_LABEL,
                     default=current.get(CONF_MARK_LABEL, DEFAULT_MARK_LABEL),
                 ): selector.TextSelector(),
+                vol.Required(
+                    CONF_GUESSES,
+                    default=current.get(CONF_GUESSES, DEFAULT_GUESSES),
+                ): selector.BooleanSelector(),
                 vol.Required(
                     CONF_SUGGEST_STARTERS,
                     default=current.get(
