@@ -3,6 +3,7 @@ import {
   buildItems,
   chartable,
   deleteView,
+  energyConsumers,
   energyEntities,
   facets,
   filterItems,
@@ -238,5 +239,40 @@ describe("recent entities and saved views", () => {
     deleteView("Basement", s);
     expect(loadViews(s).map((v) => v.name)).toEqual(["utilities"]);
     expect(lastView(s)).toBeNull();
+  });
+});
+
+describe("energyConsumers", () => {
+  it("takes grid import, gas, water and devices, not export, solar or external statistics", () => {
+    const prefs = {
+      energy_sources: [
+        { type: "gas", stat_energy_from: "sensor.gas_meter_reading" },
+        {
+          type: "grid",
+          stat_energy_from: "sensor.grid_import_energy",
+          stat_energy_to: "sensor.grid_export_energy",
+        },
+        {
+          type: "solar",
+          stat_energy_from: "sensor.envoy_lifetime_energy_production",
+        },
+        { type: "grid", stat_energy_from: "xcel:electric_import" },
+        {
+          type: "grid",
+          flow_from: [{ stat_energy_from: "sensor.old_import" }],
+          flow_to: [{ stat_energy_to: "sensor.old_export" }],
+        },
+        { type: "water", stat_energy_from: "sensor.water" },
+      ],
+      device_consumption: [{ stat_consumption: "sensor.dryer_energy" }],
+    };
+    expect(energyConsumers(prefs)).toEqual([
+      "sensor.gas_meter_reading",
+      "sensor.grid_import_energy",
+      "sensor.old_import",
+      "sensor.water",
+      "sensor.dryer_energy",
+    ]);
+    expect(energyConsumers(null)).toEqual([]);
   });
 });

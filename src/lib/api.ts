@@ -1,4 +1,9 @@
-import { energyEntities, keyRegistries, type Registries } from "./picker";
+import {
+  energyConsumers,
+  energyEntities,
+  keyRegistries,
+  type Registries,
+} from "./picker";
 import type {
   Annotation,
   Cost,
@@ -451,6 +456,18 @@ export async function fetchEnergyEntities(
   } catch {
     // No Energy dashboard set up.
     return new Set();
+  }
+}
+
+/** The Energy dashboard's consumption meters (see energyConsumers). */
+export async function fetchEnergyConsumers(hass: HassLike): Promise<string[]> {
+  try {
+    return energyConsumers(
+      await hass.connection.sendMessagePromise({ type: "energy/get_prefs" })
+    );
+  } catch {
+    // No Energy dashboard set up.
+    return [];
   }
 }
 

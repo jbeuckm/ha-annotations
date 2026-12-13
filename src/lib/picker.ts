@@ -312,6 +312,34 @@ export function energyEntities(prefs: unknown): Set<string> {
   return out;
 }
 
+/** What the household uses, from energy/get_prefs: the grid's import, gas
+ * and water meters and the individual devices, in the dashboard's order.
+ * Not export or solar production, which no one annotates "that was the
+ * shower" on, and not external statistics. */
+export function energyConsumers(prefs: unknown): string[] {
+  const out: string[] = [];
+  const add = (id: unknown) => {
+    if (typeof id === "string" && ENTITY_ID.test(id) && !out.includes(id))
+      out.push(id);
+  };
+  const p = (prefs ?? {}) as {
+    energy_sources?: Array<{
+      type?: string;
+      stat_energy_from?: unknown;
+      flow_from?: Array<{ stat_energy_from?: unknown }>;
+    }>;
+    device_consumption?: Array<{ stat_consumption?: unknown }>;
+  };
+  for (const source of p.energy_sources ?? []) {
+    if (!["grid", "gas", "water"].includes(source.type ?? "")) continue;
+    add(source.stat_energy_from);
+    // Older grid sources list their import meters under flow_from.
+    for (const flow of source.flow_from ?? []) add(flow.stat_energy_from);
+  }
+  for (const device of p.device_consumption ?? []) add(device.stat_consumption);
+  return out;
+}
+
 /** Registries from websocket lists (config/*_registry/list), keyed. */
 export function keyRegistries(lists: {
   areas?: Array<{ area_id: string; name: string }>;

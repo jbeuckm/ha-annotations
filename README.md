@@ -189,7 +189,8 @@ charts, and Annotations doesn't patch them.
   view gets its own chart; **+ Add entity** plots another one, and ✕ hides
   one. A chart stays while you zoom, page or switch tabs, for the visit.
   On a first visit, with no chart yet, **Show my Energy meters** plots the
-  Energy dashboard's meters in one click, or **Choose entities…** opens
+  Energy dashboard's consumption meters (grid import, gas, water, devices;
+  not export or solar production) in one click, or **Choose entities…** opens
   the picker.
   - **Drag across a chart** (mouse or touch) to annotate a span, or tap to
     annotate a moment. A drag may start on an existing band: it makes a
@@ -776,7 +777,8 @@ Tap a change together, pick a guess and save:
 From a first-time user's review ([docs/review-0.4-ux.md](docs/review-0.4-ux.md)):
 
 - **First visit.** With no chart, the timeline says what it's for and
-  offers **Show my Energy meters** (one click) or **Choose entities…**,
+  offers **Show my Energy meters** (one click: what the house uses, from
+  the Energy dashboard) or **Choose entities…**,
   instead of tips about charts that aren't there.
 - **Tapping an annotation** anywhere in its band opens it, also where its
   line is drawn on top; on a phone such a tap made a new moment.

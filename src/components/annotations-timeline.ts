@@ -3,7 +3,7 @@ import {
   CHANGED_EVENT,
   fetchChanges,
   fetchChangesTogether,
-  fetchEnergyEntities,
+  fetchEnergyConsumers,
   fetchHistory,
   fetchLabels,
   listAnnotations,
@@ -558,7 +558,7 @@ export class AnnotationsTimeline extends LitElement {
     const hass = this.hass;
     if (!hass || this._energyLoaded) return;
     this._energyLoaded = true;
-    fetchEnergyEntities(hass)
+    fetchEnergyConsumers(hass)
       .then((ids) => (this._energy = firstRunEntities(hass, ids)))
       .catch(() => undefined);
   }
@@ -2097,9 +2097,9 @@ export function findEntity(hass: HassLike, text: string): string | null {
   return partial.length === 1 ? partial[0] : null;
 }
 
-/** The Energy dashboard's entities worth a chart on a first visit: those
- * with a number to plot, not money (a cost meter), meters first, at most
- * four. Exported for tests. */
+/** The Energy dashboard's consumption meters worth a chart on a first
+ * visit: those with a number to plot, not money (a cost meter), meters
+ * first, at most four. Exported for tests. */
 export function firstRunEntities(
   hass: HassLike,
   energy: Iterable<string>
