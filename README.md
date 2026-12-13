@@ -18,15 +18,17 @@ it only saves what you answer.
 Annotations works in Home Assistant's own screens, and you can run it
 without its sidebar panel.
 
-| Home Assistant screen                                                 | View                                                                                       | Create / edit                                                     |
-| --------------------------------------------------------------------- | ------------------------------------------------------------------------------------------ | ----------------------------------------------------------------- |
-| **Calendar** (`calendar.annotations`): Calendar panel, calendar cards | every annotation, at the time it happened                                                  | create, edit, delete                                              |
-| **To-do** (`todo.what_was_that`): To-do panel, to-do cards            | open "What was that?" prompts with best guesses                                            | rename an item to what it was to save it; check it off to dismiss |
-| **Activity** (logbook)                                                | an entry when an annotation is made, on its first entity (a general one has its own entry) | —                                                                 |
-| **History**, Logbook, automations (`event.annotation`)                | created / updated / deleted, with label, entities and times                                | trigger automations on them                                       |
-| **Assist** (voice or chat)                                            | "what did I annotate today?"                                                               | "the gas just now was my shower", "what was that?"                |
-| **Notifications** (mobile app)                                        | "What was that?" with the best guess                                                       | quick-label buttons, or type an answer on iOS                     |
-| **Actions** for scripts, automations, dashboard buttons, NFC tags     | —                                                                                          | `annotations.annotate_change`, `create`, `update`, `delete`       |
+| Home Assistant screen                                                 | View                                                                                       | Create / edit                                                                           |
+| --------------------------------------------------------------------- | ------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------- |
+| **Calendar** (`calendar.annotations`): Calendar panel, calendar cards | every annotation, at the time it happened                                                  | create, edit, delete                                                                    |
+| **To-do** (`todo.what_was_that`): To-do panel, to-do cards            | open "What was that?" prompts with best guesses                                            | rename an item to what it was to save it; check it off to dismiss                       |
+| **Activity** (logbook)                                                | an entry when an annotation is made, on its first entity (a general one has its own entry) | —                                                                                       |
+| **History**, Logbook, automations (`event.annotation`)                | created / updated / deleted, with label, entities and times                                | trigger automations on them                                                             |
+| **Assist** (voice or chat)                                            | "what did I annotate today?"                                                               | "the gas just now was my shower", "what was that?"                                      |
+| **Notifications** (mobile app)                                        | "What was that?" with the best guess                                                       | quick-label buttons, or type an answer on iOS                                           |
+| **Actions** for scripts, automations, dashboard buttons, NFC tags     | —                                                                                          | `annotations.add`, `annotate_change`, `create`, `update`, `delete`                      |
+| **Dashboards**: tile cards, any card                                  | —                                                                                          | the **Annotate** tile feature and button card, a quick-note text, a **Mark now** button |
+| **More-info dialogs** (optional, off by default)                      | —                                                                                          | an **Annotate** button in every entity's dialog                                         |
 
 Calendar is the only one of these that shows annotations at the time they
 happened. Logbook and History show them when they were made, because Home
@@ -55,6 +57,94 @@ tap_action:
 ```
 
 If there's no change to label, it saves nothing and says so.
+
+`annotations.add` notes that something happened: now, at a time you give,
+or over a span. It's for automations, scripts and NFC tags, where there's
+no change to point at:
+
+```yaml
+# A moment now, on no entity.
+action: annotations.add
+data:
+  label: Guests arrived
+---
+# Twenty minutes ago, on the water meter.
+action: annotations.add
+data:
+  label: Watered the garden
+  entity_id: sensor.water_meter
+  when: 20 minutes ago
+---
+# The last 15 minutes, measured on gas and water.
+action: annotations.add
+data:
+  label: Bath
+  entity_id: [sensor.gas_meter, sensor.water_meter]
+  duration: "00:15:00"
+  tags: [hot water]
+```
+
+It takes `label`, `entity_id` (optional), `start`, `end`, `when` ("20
+minutes ago", "at 3", "this morning"), `duration` (a span ending at `end`,
+or now, or starting at `start`), `note` and `tags`, and returns the
+annotation. A span on a meter is measured, as in the panel.
+
+### Annotating from anywhere in Home Assistant
+
+- **Annotate tile feature.** In a tile card's editor, **Add feature** →
+  **Annotate**. Its button opens a small dialog: what happened, and when
+  (now, the entity's last change with its amount, "16 gal · 7:35–7:42
+  PM", or a time range), a note and tags. Recent labels are one tap.
+  **Open in Annotations** goes to the panel with the editor filled in.
+
+  ```yaml
+  type: tile
+  entity: sensor.water_meter
+  features:
+    - type: custom:annotations-annotate-feature
+      label: Garden hose # optional: filled in
+  ```
+
+- **Annotate button card**, for any dashboard, with or without an entity:
+
+  ```yaml
+  type: custom:annotations-annotate-card
+  entity: sensor.living_room_temperature # optional
+  name: Note the temperature
+  ```
+
+- **Quick note**: `text.annotations_quick_note`. Typing into it (an
+  entities card, a phone widget, `text.set_value` in an automation) saves a
+  general moment now; the first line is the label and the rest the note.
+- **Mark now**: `button.annotations_mark_now` saves a moment now on the
+  entities chosen in the options (or a general one), labelled "Something
+  happened" or your own label, to fill in later. Handy on a wall tablet.
+- **Links.** `/annotations?entity=sensor.gas_meter&start=-1h&end=now&new=1`
+  opens the panel focused on that entity, zoomed to the span, with the
+  editor filled in. `start` and `end` take ISO times, epoch seconds or
+  milliseconds, `now`, or `-30m`, `-2h`, `-1d`; `label` and `note` fill
+  those in; without `new=1` it only shows the span. As a dashboard button:
+
+  ```yaml
+  type: button
+  name: Annotate the last hour of gas
+  icon: mdi:tag-plus
+  tap_action:
+    action: navigate
+    navigation_path: /annotations?entity=sensor.gas_meter&start=-1h&end=now&new=1
+  ```
+
+- **More-info button** (optional, off by default). **Settings → Devices &
+  services → Annotations → Configure → Annotate button in more-info
+  dialogs** adds an **Annotate** button to the header of every entity's
+  more-info dialog. Home Assistant has no supported way to add one, so it
+  hooks into Home Assistant's own dialog and may stop working after a Home
+  Assistant update (the button just disappears; nothing else breaks).
+  Tested with 2026.12.
+
+Home Assistant's Logbook and History have no extension point for adding
+an entry or a button, so there's no "Annotate" there; the more-info
+button covers the same entities.
 
 ### General annotations
 
@@ -124,8 +214,61 @@ charts, and Annotations doesn't patch them.
     **Settings**.
   - To use only Home Assistant's own screens, turn off **Show Annotations
     in the sidebar** in the options.
+- **Zoom.** Ctrl/⌘ + scroll (or a trackpad pinch) zooms around the
+  pointer; on a phone, pinch with two fingers. **−** and **+** zoom around
+  the middle, and **Reset zoom** goes back to the period. **Zoom to
+  selection** in the editor, or **Zoom to this** in a held readout,
+  zooms to a band or change with room either side. Pan by dragging the
+  time axis, with ‹ ›, Shift + scroll, or two fingers on a phone;
+  Shift + drag on the time axis zooms to that span. Keys on a focused
+  chart: + − zoom, [ ] pan, Z zooms to the readout. Zoomed in far
+  enough, each reading is a dot, and the value axis fits what's in view.
+  The period is kept in the address (`#from=…&to=…`), so Back and Forward
+  step through where you've been.
+- **Focus** on a row shows that entity alone, about 60% of the screen
+  tall, with the General lane above and the other charts as thin strips
+  of their changes below; **‹ All charts** goes back. **Full screen**
+  fills the screen (Escape leaves).
+- **Taller charts.** Each row's size menu has S, M, L and XL, or drag the
+  bar under a chart (or focus it and use ↑ ↓). The height is remembered
+  per entity in this browser, and taller charts get more value labels.
+- **Adding entities.** **+ Add entity** opens a picker: search name,
+  entity id, area and device; filter by area, type (only the kinds you
+  have), device and label; tick several, or **Add all temperature in
+  Basement**. Presets add the Energy dashboard's sensors (read from its
+  settings, never changed), everything with annotations, all meters, or
+  the watched entities. Annotated entities come first, then the Energy
+  dashboard's, then recently viewed. Unavailable entities and those that
+  can't be charted are hidden (**Show unavailable** shows the former).
+  Keyboard: type to search, ↑ ↓ to move, Space to tick, Enter to add.
+  Tapping an entity in an annotation (List, editor, readout) adds its
+  chart.
+- **Views.** **View → Save these charts as a view…** names the current
+  set of charts; pick it again from the menu. The last view is
+  remembered. Views are kept in this browser (local storage), not on the
+  server.
+- **Handles.** A new selection, a snapped span or an annotation open in
+  the editor has a handle on each edge. Drag one to move that edge; it
+  snaps to the nearest reading, Alt (Option) places it freely, Shift
+  snaps to the nearest change edge. A tip gives the time as you drag, and
+  Escape puts it back. Drag the band itself to move both edges. A focused
+  handle moves a reading at a time with ← →, ten with Shift. On several
+  meters it's one shared span: a handle on any chart moves it on all, and
+  each meter's amount is measured over its own change near it, updating as
+  you drag. The editor's Start and End follow, and the handles follow
+  them.
+- **Moments and ranges.** A tap (or a press that barely moves) notes a
+  moment: a thin dashed line with a diamond, never a box, here and in the
+  General lane, the card and the calendar (an instant event). Its readout
+  gives one time, with no amount or length. In the editor a moment has
+  an **At** time and **Make it a range**; a range has **Make it a
+  moment**. Shift + drag a moment's handle to pull it out into a range.
+  Very short ranges stay a band at least 4 px wide with their length in
+  the label.
 - **Dashboard card.** `custom:annotations-card` shows the same timeline for
-  chosen entities, with drag-to-annotate:
+  chosen entities, with drag-to-annotate and **+ Add annotation**. Charts
+  can be zoomed and resized as in the panel; `chart_height` sets their
+  height (S, M, L, XL or px):
 
   ```yaml
   type: custom:annotations-card
@@ -134,6 +277,7 @@ charts, and Annotations doesn't patch them.
     - sensor.gas_meter
     - sensor.grid_power
   hours_to_show: 24
+  chart_height: M
   ```
 
 ## Library of known changes
@@ -481,6 +625,18 @@ General annotations and Data Points:
 | ![](docs/screenshots/60-general-lane-holiday.png) The General lane: "On holiday" shows faintly across every chart.      | ![](docs/screenshots/61-editor-no-entities.png) Editing a general annotation: no entities ticked.                        |
 | ![](docs/screenshots/62-datapoints-sync-status.png) Settings: "In sync with Data Points", with Sync now and the export. | ![](docs/screenshots/63-datapoints-note-in-annotations.png) "Window cleaner came", recorded in Data Points, in the List. |
 
+Zoom, focus, taller charts and annotating from anywhere (0.3.2), on 16
+days of demo data:
+
+|                                                                                                                            |                                                                                                                      |
+| -------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
+| ![](docs/screenshots/70-zoomed-shower.png) Ctrl + scroll over the evening shower: each reading is a dot.                   | ![](docs/screenshots/71-focus-gas.png) **Focus** on the gas meter during the cold snap: the furnace cycling, tall.   |
+| ![](docs/screenshots/72-taller-power.png) House power at size L: the sauna's stones cycling.                               | ![](docs/screenshots/73-dragging-end-handle.png) Dragging the end handle of the dishwasher; the tip gives the times. |
+| ![](docs/screenshots/74-moment-and-range.png) "Window open", a moment, next to "Heating back on", a range.                 | ![](docs/screenshots/75-entity-picker.png) **+ Add entity**: searching "temp".                                       |
+| ![](docs/screenshots/76-deep-link-editor.png) A link with `entity`, `start`, `end` and `new=1` opens the editor filled in. | ![](docs/screenshots/77-tile-feature-dashboard.png) The **Annotate** tile feature and button cards on a dashboard.   |
+| ![](docs/screenshots/78-tile-feature-dialog.png) Its dialog: "Its last change" gives the amount and times.                 | ![](docs/screenshots/79-phone-more-info-annotate.png) On a phone: the optional **Annotate** button in more-info.     |
+| ![](docs/screenshots/80-phone-zoomed.png) On a phone, zoomed in to a shower with a pinch.                                  | ![](docs/screenshots/81-phone-handles.png) On a phone, dragging an edge handle.                                      |
+
 Drag to annotate:
 
 ![Drag across a change, snap, label and save](docs/screenshots/05-drag-to-annotate.gif)
@@ -490,6 +646,30 @@ Tap a change together, pick a guess and save:
 ![Tap a change together, pick "shower" and save](docs/screenshots/38-tap-change-together.gif)
 
 ## Changes
+
+### 0.3.2
+
+- **Zoom and pan** on the panel's timeline and the card: Ctrl/⌘ + scroll
+  or pinch at the pointer, − +, Zoom to selection, dragging the time
+  axis, Shift + scroll. The period is in the address, so Back works.
+  Zoomed in, readings are dots. History is fetched with room either side,
+  so zooming in needs no new fetch.
+- **Focus** one entity tall with the others as context strips, and **full
+  screen**.
+- **Taller charts**: S–XL or drag the bar under a chart, remembered per
+  entity; more value labels when taller; the card's `chart_height`.
+- **Annotate from anywhere**: an Annotate tile card feature, an Annotate
+  button card, `text.annotations_quick_note`, `button.annotations_mark_now`,
+  links that open the editor filled in, the `annotations.add` action, and
+  an optional Annotate button in more-info dialogs (off by default).
+- **Entity picker** with search, filters by area, type, device and
+  label, presets (Energy dashboard, annotated, meters, watched), several at
+  once, and saved views.
+- **Handles** on both edges of the selection, with snapping, keyboard
+  nudges and Escape; one shared span across meters, each measured over
+  its own change.
+- **Moments** look like moments: a line with a diamond, not a narrow box.
+  A short or shaky click makes one; Shift + drag turns one into a range.
 
 ### 0.3.1
 
