@@ -1,7 +1,7 @@
 import { LitElement, css, html, nothing } from "lit";
 import { CHANGED_EVENT, fetchTotals } from "../lib/api";
 import { clockTime, dateText, dayTimeShort, timeOpts } from "../lib/axis";
-import { entityName, formatCost, noCostText } from "../lib/format";
+import { colorScheme, entityName, formatCost, noCostText } from "../lib/format";
 import {
   amountsText,
   changeText,
@@ -13,6 +13,7 @@ import {
 } from "../lib/totals";
 import type { HassLike, Totals, TotalsPeriod, TotalsRow } from "../lib/types";
 import { noCost, noCostStyles } from "./no-cost";
+import { meterColor, type MeterKind } from "../lib/meters";
 import { buttonStyles } from "./shared-styles";
 
 const DAY = 86_400_000;
@@ -314,15 +315,7 @@ export class AnnotationsTotals extends LitElement {
         align-self: center;
         background: var(--secondary-text-color, #888);
       }
-      .kind.electricity .dot {
-        background: var(--energy-grid-consumption-color, #488fc2);
-      }
-      .kind.gas .dot {
-        background: var(--energy-gas-color, #8e021b);
-      }
-      .kind.water .dot {
-        background: var(--energy-water-color, #00bcd4);
-      }
+
       .kind-name {
         font-weight: 500;
         min-width: 6.5em;
@@ -848,7 +841,14 @@ export class AnnotationsTotals extends LitElement {
         ${found.lines.map(
           (l) =>
             html`<li class="kind ${l.kind ?? "other"}">
-              <span class="dot" aria-hidden="true"></span>
+              <span
+                class="dot"
+                aria-hidden="true"
+                style="background: ${meterColor(
+                  (l.kind as MeterKind | null) ?? null,
+                  colorScheme(hass) === "dark"
+                )}"
+              ></span>
               <span class="kind-name">${l.name}</span>
               <span class="kind-now">${l.now}</span>
               ${l.before
