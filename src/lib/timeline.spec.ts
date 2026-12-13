@@ -154,12 +154,13 @@ describe("bars", () => {
       [26 * M, 110],
       [3 * HOUR, 111],
     ];
-    // Dragged 8 to 25 min: the shower's readings either side, 7 to 26.
+    // Dragged 8 to 25 min: from the reading before it to its last change,
+    // 7 to 24, the same amount.
     expect(snapToReadings(8 * M, 25 * M, points)).toEqual({
       start: 7 * M,
-      end: 26 * M,
+      end: 24 * M,
     });
-    // Nothing near the end: it is left where it is.
+    // No change inside: the end is left where it is.
     expect(snapToReadings(30 * M, 40 * M, points)).toEqual({
       start: 26 * M,
       end: 40 * M,

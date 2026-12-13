@@ -296,10 +296,12 @@ export function bucketStarts(
 }
 
 /** A span dragged across a meter's bars, its edges moved to readings: the
- * start to the last reading at or before it, the end to the first at or
- * after it, so its amount is exactly what the meter counted (an hour's bar
- * is about 20 px on a phone; its edges are no guide). An edge with no
- * reading within the span's own length is left where it is. */
+ * start to the last reading at or before it, the end to the last reading
+ * inside the span (its last change), so the span is what the meter
+ * counted, not where an hour's bar (about 20 px on a phone) begins or
+ * ends; its amount is unchanged. Readings are often only written when the
+ * meter changes, so the first reading after the end can be hours later.
+ * A start with no reading within the span's own length is left as is. */
 export function snapToReadings(
   start: number,
   end: number,
@@ -310,10 +312,8 @@ export function snapToReadings(
   let b = end;
   for (const [t] of points) {
     if (t <= start && start - t <= length) a = t;
-    if (t >= end) {
-      if (t - end <= length) b = t;
-      break;
-    }
+    else if (t > start && t <= end) b = t;
+    else if (t > end) break;
   }
   return b > a ? { start: a, end: b } : { start, end };
 }
