@@ -1,6 +1,7 @@
 {
   "domain": "annotations",
   "name": "Annotations",
+  "after_dependencies": ["energy"],
   "codeowners": ["@jbeuckm"],
   "config_flow": true,
   "dependencies": [
