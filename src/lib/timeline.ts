@@ -80,19 +80,87 @@ export function plottedEntities(
   return out.filter((id) => !removed.includes(id));
 }
 
-/** A label's colour: its own, else a stable pick from the palette. */
-const PALETTE = [
-  "#3b82f6",
-  "#f59e0b",
-  "#10b981",
-  "#ef4444",
-  "#8b5cf6",
-  "#ec4899",
-  "#14b8a6",
-  "#84cc16",
+/**
+ * The label palette. No red or green: they mean "up" and "down" in Totals,
+ * and they are the pair colour-blind eyes confuse most. These hues stay apart
+ * under protanopia, deuteranopia and tritanopia by hue or by lightness. The
+ * order keeps the old palette's blue, amber, violet and pink where they were,
+ * so most labels keep their colour.
+ */
+export const PALETTE = [
+  "#3b82f6", // blue
+  "#f59e0b", // amber
+  "#06b6d4", // cyan (was green)
+  "#a16207", // ochre (was red)
+  "#8b5cf6", // violet
+  "#ec4899", // pink
+  "#64748b", // slate (was teal)
+  "#1e3a8a", // navy (was lime)
 ];
+
+function rgbOf(hex: string): [number, number, number] | null {
+  const m = /^#([0-9a-f]{6})$/i.exec(hex.trim());
+  if (!m) return null;
+  const n = parseInt(m[1], 16);
+  return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+}
+
+/** Hue (0–360), saturation and lightness (0–1) of an RGB colour. */
+function hsl([r, g, b]: [number, number, number]): [number, number, number] {
+  const [rr, gg, bb] = [r / 255, g / 255, b / 255];
+  const max = Math.max(rr, gg, bb);
+  const min = Math.min(rr, gg, bb);
+  const l = (max + min) / 2;
+  const d = max - min;
+  if (d === 0) return [0, 0, l];
+  const s = d / (1 - Math.abs(2 * l - 1));
+  let h: number;
+  if (max === rr) h = ((gg - bb) / d) % 6;
+  else if (max === gg) h = (bb - rr) / d + 2;
+  else h = (rr - gg) / d + 4;
+  return [(h * 60 + 360) % 360, s, l];
+}
+
+/** Whether a colour reads as red or green (saturated enough to tell). */
+export function isRedOrGreen(hex: string): boolean {
+  const rgb = rgbOf(hex);
+  if (!rgb) return false;
+  const [h, s, l] = hsl(rgb);
+  if (s < 0.25 || l < 0.12 || l > 0.9) return false;
+  return h < 15 || h >= 345 || (h >= 70 && h < 165);
+}
+
+/** The palette colour nearest to `hex` (a weighted RGB distance). */
+export function nearestPaletteColor(hex: string): string {
+  const rgb = rgbOf(hex);
+  if (!rgb) return PALETTE[0];
+  let best = PALETTE[0];
+  let bestD = Infinity;
+  for (const c of PALETTE) {
+    const [r, g, b] = rgbOf(c)!;
+    const rm = (rgb[0] + r) / 2;
+    const d =
+      (2 + rm / 256) * (rgb[0] - r) ** 2 +
+      4 * (rgb[1] - g) ** 2 +
+      (2 + (255 - rm) / 256) * (rgb[2] - b) ** 2;
+    if (d < bestD) {
+      bestD = d;
+      best = c;
+    }
+  }
+  return best;
+}
+
+/**
+ * A label's colour: its own, else a stable pick from the palette. A stored
+ * red or green is shown as the nearest palette colour instead; the stored
+ * value is never changed.
+ */
 export function colorFor(annotation: Pick<Annotation, "label" | "color">) {
-  if (annotation.color) return annotation.color;
+  if (annotation.color)
+    return isRedOrGreen(annotation.color)
+      ? nearestPaletteColor(annotation.color)
+      : annotation.color;
   let hash = 0;
   for (const ch of annotation.label.toLowerCase())
     hash = (hash * 31 + ch.charCodeAt(0)) | 0;

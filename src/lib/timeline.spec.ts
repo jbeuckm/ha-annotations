@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
 import {
   colorFor,
+  isRedOrGreen,
+  nearestPaletteColor,
+  PALETTE,
   entitiesWithAnnotations,
   linePath,
   pan,
@@ -90,5 +93,28 @@ describe("colorFor", () => {
       colorFor({ label: "shower", color: null })
     );
     expect(colorFor({ label: "x", color: "#123456" })).toBe("#123456");
+  });
+
+  it("has no red or green in the palette", () => {
+    expect(PALETTE.filter(isRedOrGreen)).toEqual([]);
+    for (const c of ["#ef4444", "#10b981", "#84cc16"])
+      expect(PALETTE).not.toContain(c);
+    expect(new Set(PALETTE).size).toBe(PALETTE.length);
+  });
+
+  it("shows a stored red or green as the nearest palette colour", () => {
+    const red = { label: "x", color: "#ef4444" };
+    const green = { label: "x", color: "#10b981" };
+    expect(colorFor(red)).toBe(nearestPaletteColor("#ef4444"));
+    expect(PALETTE).toContain(colorFor(red));
+    expect(colorFor(green)).toBe("#06b6d4");
+    // Display only: the annotation itself is untouched.
+    expect(red.color).toBe("#ef4444");
+    expect(green.color).toBe("#10b981");
+  });
+
+  it("keeps other stored colours as they are", () => {
+    for (const c of ["#03a9f4", "#ff9800", "#795548", "#9e9e9e", "#14b8a6"])
+      expect(colorFor({ label: "x", color: c })).toBe(c);
   });
 });
