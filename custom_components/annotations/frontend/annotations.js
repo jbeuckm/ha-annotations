@@ -5204,7 +5204,7 @@ var Ca = [
 	"custom"
 ];
 function wa(e, t) {
-	return t > 0 ? `+${e}` : t < 0 ? `−${e}` : `±${e}`;
+	return /^[^1-9]*$/.test(e) ? `±${e}` : t > 0 ? `+${e}` : t < 0 ? `−${e}` : `±${e}`;
 }
 function Ta(e, t) {
 	let n = Math.abs(e);
@@ -5215,11 +5215,15 @@ function Ta(e, t) {
 function Ea(e, t) {
 	let n = e.change.amount, r = [];
 	if (n) {
-		let t = wa(Ta(n.abs, e), n.abs), i = n.pct === null ? "" : ` (${n.pct > 0 ? "+" : n.pct < 0 ? "−" : "±"}${Math.abs(Math.round(n.pct))}%)`;
+		let t = wa(Ta(n.abs, e), n.abs), i = n.pct === null ? "" : ` (${wa(`${Math.abs(Math.round(n.pct))}%`, n.pct)})`;
 		r.push(`${e.kind === "level" ? "avg " : ""}${t}${i}`);
 	}
 	let i = e.change.cost, a = e.now.currency ?? e.then.currency;
-	return i && a && e.kind !== "money" && r.push(wa(K(Math.abs(i.abs), a, t), i.abs)), r.join(" · ");
+	if (i && a && e.kind !== "money") {
+		let n = e.now.approx || e.then.approx ? "≈" : "";
+		r.push(n + wa(K(Math.abs(i.abs), a, t), i.abs));
+	}
+	return r.join(" · ");
 }
 function Da(e, t) {
 	let n = (n) => {

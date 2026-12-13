@@ -35,6 +35,12 @@ const hass = {
         meter("MWh", "energy", "Envoy Lifetime energy production")
       ),
       st("sensor.solar_today", "0", meter("kWh", "energy", "Solar today")),
+      st("sensor.gateway_power", "300", {
+        friendly_name: "solar gateway Consumption",
+        unit_of_measurement: "W",
+        device_class: "power",
+        state_class: "measurement",
+      }),
       st("sensor.house_power", "620", {
         friendly_name: "House power",
         unit_of_measurement: "W",
@@ -67,6 +73,7 @@ describe("usage meters", () => {
       "sensor.grid_import",
       "sensor.water",
       "sensor.house_power",
+      "sensor.gateway_power",
     ]);
   });
 
@@ -124,6 +131,7 @@ describe("rankEntities", () => {
           "sensor.grid_import",
           "sensor.water",
           "sensor.house_power",
+          "sensor.gateway_power",
         ],
       ],
       ["With annotations", ["sensor.humidity"]],

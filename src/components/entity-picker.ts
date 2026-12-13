@@ -476,10 +476,6 @@ export class EntityPicker extends LitElement {
                         .join(" · ")}</span
                     >
                   </span>
-                  <annotations-star
-                    .hass=${this.hass}
-                    entity-id=${item.id}
-                  ></annotations-star>
                   ${on
                     ? html`<span class="badge">shown</span>`
                     : item.annotated
@@ -487,6 +483,10 @@ export class EntityPicker extends LitElement {
                       : item.energy
                         ? html`<span class="badge">energy</span>`
                         : nothing}
+                  <annotations-star
+                    .hass=${this.hass}
+                    entity-id=${item.id}
+                  ></annotations-star>
                 </li>`;
             })
           : html`<li aria-disabled="true">No entities match.</li>`}

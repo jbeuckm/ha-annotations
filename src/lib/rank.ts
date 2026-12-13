@@ -52,7 +52,15 @@ export const EMPTY_RANK: RankContext = {
 /** Names that say a sensor counts what the house gives back or makes, not
  * what it uses: no one annotates "that was the shower" on them. */
 const NOT_USE =
-  /export|return|feed[\s_-]?in|production|produced|generat|solar|(^|[\s_.])pv([\s_]|$)|yield|inverter|sold|surplus/i;
+  /export|return|feed[\s_-]?in|production|produced|generat|yield|sold|surplus/i;
+/** Solar and inverter sensors are production unless they say they measure
+ * use ("solar gateway consumption"). */
+const SOLAR = /solar|(^|[\s_.])pv([\s_]|$)|inverter/i;
+const USE = /consum|import|usage|load/i;
+
+function namesProduction(text: string): boolean {
+  return NOT_USE.test(text) || (SOLAR.test(text) && !USE.test(text));
+}
 
 const UTILITY_KINDS = new Set(["energy", "power", "gas", "water"]);
 
@@ -70,7 +78,7 @@ export function isUsageMeter(
   if (!chartable(state)) return false;
   if (!UTILITY_KINDS.has(kindOf(state))) return false;
   const name = state.attributes.friendly_name;
-  if (NOT_USE.test(id) || (typeof name === "string" && NOT_USE.test(name)))
+  if (namesProduction(`${id} ${typeof name === "string" ? name : ""}`))
     return false;
   return true;
 }
