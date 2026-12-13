@@ -6,7 +6,11 @@ import {
   parseViewHash,
   viewHash,
 } from "./deeplink";
-import { isLive, newMoment } from "../components/annotations-timeline";
+import {
+  isLive,
+  newMoment,
+  periodName,
+} from "../components/annotations-timeline";
 import "../components/annotation-editor";
 import type { AnnotationEditor } from "../components/annotation-editor";
 import { fakeHass, until } from "../components/test-hass";
@@ -38,6 +42,12 @@ describe("links", () => {
 });
 
 describe("the period", () => {
+  it("names a rolling period as its button does", () => {
+    expect(periodName(24 * H)).toBe("24 h");
+    expect(periodName(6 * H)).toBe("6 h");
+    expect(periodName(7 * 24 * H)).toBe("7 d");
+  });
+
   it("rolls with now unless paged back", () => {
     expect(isLive({ from: NOW - 24 * H, to: NOW }, NOW)).toBe(true);
     expect(isLive({ from: NOW - 36 * H, to: NOW - 12 * H }, NOW)).toBe(false);

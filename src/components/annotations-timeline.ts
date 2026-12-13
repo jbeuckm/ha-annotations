@@ -1700,7 +1700,7 @@ export class AnnotationsTimeline extends LitElement {
     // The period's start and end, in HA's time zone and 12/24 h: a rolling
     // "Last 24 h", or the dates of a period paged back.
     const label = isLive(range, Date.now())
-      ? `Last ${duration(span)} · ${when(range.from, true)} – now`
+      ? `Last ${periodName(span)} · ${when(range.from, true)} – now`
       : `${when(range.from, true)} – ${when(range.to, !sameDay)}`;
     const inView = (c: UnlabeledChange) =>
       c.start_ms <= range.to && c.end_ms >= range.from;
@@ -2003,6 +2003,15 @@ export function withGroups(
     }
   });
   return out;
+}
+
+/** A period's length as its button says it: "24 h", "7 d". */
+export function periodName(ms: number): string {
+  const hours = Math.round(ms / 3_600_000);
+  if (hours >= 48 && hours % 24 === 0) return `${hours / 24} d`;
+  if (hours >= 1 && Math.abs(ms - hours * 3_600_000) < 60_000)
+    return `${hours} h`;
+  return duration(ms);
 }
 
 /** A period that ends now (within 90 s): it rolls with the clock. */

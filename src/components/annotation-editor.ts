@@ -149,7 +149,7 @@ export class AnnotationEditor extends LitElement {
         min-width: 0;
         max-width: 100%;
       }
-      .grid > label > input,
+      .grid > label > input:not([type="checkbox"]),
       .grid > label > textarea {
         width: 100%;
       }
