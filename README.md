@@ -225,7 +225,7 @@ charts, and Annotations doesn't patch them.
     notes, tags and entity names and ids, with matches highlighted and a
     date range (each item with its date and each meter's amount, "Water
     meter 20 gal · Gas meter 18 ft³"; opening one jumps the timeline
-    there), the **Library** and **Settings**.
+    there), the **Library**, **Totals** (see below) and **Settings**.
   - **Power** annotations are energy: the sauna is "10.2 kWh", with "avg
     6.8 kW · peak 7 kW" in the readout and the editor. Energy and cost
     meters are measured over the annotation's span (or the power sensor's
@@ -299,6 +299,83 @@ charts, and Annotations doesn't patch them.
   hours_to_show: 24
   chart_height: M
   ```
+
+## Cost per annotation
+
+Where an amount is shown, so is what it cost at the prices in Home
+Assistant's **Energy dashboard**: "18 ft³ · $0.21" in the editor, the
+List, the chart's labels and readout, a tile's or more-info's "Its last
+change", the Library (a typical amount at the current price), and the
+calendar and logbook text. On several meters each gets its own cost and
+the annotation a total ("· total $0.47").
+
+- **Prices** are read from the Energy preferences (`energy/get_prefs`,
+  through Home Assistant's energy manager), never written. For the grid,
+  gas and water sources:
+  - a **fixed price** (per kWh for electricity, per the meter's unit for
+    gas and water);
+  - a **price entity**: its recorded state at the annotation's time, so a
+    seasonal or time-of-use price is the one in force then. The unit after
+    the "/" ("USD/kWh", "$/CCF") is what it's per;
+  - or a **cost entity** with its meter: the price is the cost's rise over
+    the meter's rise around the annotation (at least an hour).
+- **Which source.** An annotation's meter is priced by the Energy source
+  it is the meter of, or that shares its device, or whose meter it feeds
+  or is fed by (a Riemann sum or utility meter's `source`, so a power
+  sensor is priced as the kWh meter it integrates). Units are converted:
+  Wh and kWh (a power sensor's amount is its energy); ft³, m³ and CCF;
+  gal and L.
+- **Cost meters.** A monetary total on the annotation (a grid-cost meter)
+  is its own cost. A total counts one cost per source, the cost meter's
+  when there is one, so the sauna's power, kWh meter and cost meter are
+  not added up three times.
+- **No guesses.** Where no price applies (no Energy prices, a temperature,
+  a price entity with no history then, units that don't convert) nothing
+  is shown.
+- Costs are worked out when read, kept in memory, and never stored in an
+  annotation.
+
+Limits: electricity is priced at the grid price, also when solar covered
+it. A fixed price is today's (the Energy preferences keep no history). A
+price entity's price is the one at the part's start, also for a span that
+crosses a price change.
+
+## Totals per label and period
+
+The panel's **Totals** tab adds up each label over a **day**, **week**
+(from Monday), **month** or a **custom** range, with ‹ › for the one
+before or after:
+
+- per label (any case: "Shower" and "shower" are one), how many times,
+  how much was used per unit ("203 gal · 238 ft³", power as kWh) and what
+  it cost;
+- beside the period before: the change in money (or times) and in %, and
+  last period's figures;
+- a bar per label, cost (or amount, or times) along a titled axis, this
+  period and the last;
+- **Include one-offs** (on by default) counts annotations marked "Don't
+  learn from this";
+- an **Unlabeled** row: what each Energy source's meter (and any other
+  annotated meter) used in the period minus what its annotations used, one-offs
+  included, priced reading by reading. Cumulative meters only, for periods
+  up to about three months.
+
+An annotation counts in the period it starts in. Days run midnight to
+midnight in Home Assistant's time zone, so a day across a change of clocks
+is 23 or 25 hours.
+
+Scripts, cards and Assist get the same through the `annotations.totals`
+action (response only) and the `annotations/totals` websocket command:
+
+```yaml
+action: annotations.totals
+data:
+  period: week # day, week, month or custom (with start and end)
+  date: "2026-12-09" # a day in the period; today if left out
+  label: shower # optional
+  include_one_offs: true
+response_variable: totals
+```
 
 ## Library of known changes
 
@@ -472,6 +549,9 @@ the Home Assistant API, you can talk to Annotations:
   "until Tuesday", "since Monday", "this weekend", "last week", "the last 3
   days", "yesterday", "2026-12-01 to 2026-12-03".
 - "What did I annotate today?", "change that to laundry", "delete that".
+- "How much did showers cost this week?", "what did the sauna use last
+  month?": the totals for that label and period, with the period before.
+  Without Energy prices it says so rather than guessing.
 
 ## "What was that?" prompts (optional)
 
@@ -657,6 +737,18 @@ days of demo data:
 | ![](docs/screenshots/78-tile-feature-dialog.png) Its dialog: "Its last change" gives the amount and times.                 | ![](docs/screenshots/79-phone-more-info-annotate.png) On a phone: the optional **Annotate** button in more-info.     |
 | ![](docs/screenshots/80-phone-zoomed.png) On a phone, zoomed in to a shower with a pinch.                                  | ![](docs/screenshots/81-phone-handles.png) On a phone, dragging an edge handle.                                      |
 
+Costs and totals (0.4.0), on the same demo data with an electricity price
+sensor (time of use) and fixed gas and water prices in the Energy
+dashboard:
+
+|                                                                                                                     |                                                                                                       |
+| ------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
+| ![](docs/screenshots/90-totals-week.png) **Totals** for this week: a bar per label, and each beside last week.      | ![](docs/screenshots/91-phone-totals.png) The same on a phone.                                        |
+| ![](docs/screenshots/92-totals-day.png) One day, with ‹ › to page.                                                  | ![](docs/screenshots/93-totals-without-one-offs.png) With **Include one-offs** off.                   |
+| ![](docs/screenshots/94-list-costs.png) The List: each meter's amount and cost, and the total.                      | ![](docs/screenshots/95-chart-labels-cost.png) Chart labels with the cost: "Shower · 30 gal · $0.30". |
+| ![](docs/screenshots/96-editor-costs.png) The editor prices each meter's part and totals them.                      | ![](docs/screenshots/97-library-typical-cost.png) The Library: a typical amount at the current price. |
+| ![](docs/screenshots/98-sauna-readout-cost.png) The sauna's readout on power, priced at the evening rate it ran at. | ![](docs/screenshots/99-phone-editor-costs.png) The editor on a phone.                                |
+
 Drag to annotate:
 
 ![Drag across a change, snap, label and save](docs/screenshots/05-drag-to-annotate.gif)
@@ -666,6 +758,22 @@ Tap a change together, pick a guess and save:
 ![Tap a change together, pick "shower" and save](docs/screenshots/38-tap-change-together.gif)
 
 ## Changes
+
+### 0.4.0
+
+- **Cost per annotation** from the Energy dashboard's prices (fixed, a
+  price entity's state at the time, or a cost entity over its meter),
+  matched by entity, device or source meter, with unit conversion: in the
+  editor, List, chart labels and readout, last change, Library, calendar
+  and logbook. A monetary total on an annotation is its own cost. Worked
+  out when read; nothing new is stored, and the Energy preferences are
+  only read.
+- **Totals** tab per label and day, week, month or custom period, with
+  the period before (absolute and %), one-offs in or out, an Unlabeled
+  row and a bar chart.
+- `annotations.totals` (response only), `annotations/totals`,
+  `annotations/price`, and an `annotations__totals` tool for Assist ("how
+  much did showers cost this week?").
 
 ### 0.3.2
 
@@ -826,8 +934,10 @@ restart.
 | `annotations.create` | `entity_id` (none for a general annotation), `label`, `start` (default now), `end`, `note`, `tags` |
 | `annotations.update` | `annotation_id` and any field to change                                                            |
 | `annotations.delete` | `annotation_id`                                                                                    |
+| `annotations.totals` | `period` (day, week, month, custom), `date`, `start`, `end`, `label`, `include_one_offs`           |
 
-`annotations.create` and `annotations.update` return the annotation.
+`annotations.create` and `annotations.update` return the annotation;
+`annotations.totals` returns the totals (response only).
 
 ## Websocket API
 
@@ -853,6 +963,13 @@ restart.
   saving nothing. `annotations/create` and `annotations/update` take an
   optional `parts` map of each entity's own `amount`, `start_ms` and
   `end_ms`.
+- **Costs and totals:** `annotations/list` gives each annotation `costs`
+  ({entity_id: {cost, currency, source, via, price, per}}) and `cost`
+  ({total, currency}) where a price applies; `annotations/price` (`items`
+  of `entity_id`, `amount`, `start_ms`, `end_ms`) prices amounts not saved
+  yet; `annotations/totals` (`period`, `anchor_ms`, or `start_ms` and
+  `end_ms` for custom, `label`, `include_one_offs`, `unlabeled`) returns
+  per-label `rows` with `previous` and `change`.
 - **Settings:** `annotations/watched` and `annotations/set_watched`.
 - **Import:** `annotations/import` (admin; `items`) adds annotations in
   bulk, skipping repeats by `source_id`. The panel no longer uses it.

@@ -1,7 +1,7 @@
 # Proposals for 0.4
 
 Features the 0.3.2 persona testers asked for that are bigger than a fix.
-None of these is built. Each has a short rationale and a sketch of how it
+Items 1 and 2 are built in 0.4.0 (see the README); the rest are not. Each has a short rationale and a sketch of how it
 could work with what Annotations already has.
 
 ## 1. kWh and cost per annotation, from Home Assistant Energy prices
