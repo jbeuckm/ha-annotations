@@ -34,7 +34,7 @@ from .manager import (
     async_library,
     async_list,
     async_one,
-    async_own_parts,
+    async_parts_over_span,
     async_propose,
     async_rename_label,
     async_set_forgotten,
@@ -457,12 +457,13 @@ async def ws_changes_together(
 )
 @websocket_api.async_response
 async def ws_parts(hass: HomeAssistant, connection, msg: dict[str, Any]) -> None:
-    """Each entity's own change near a span, measured as Snap measures it.
-    Saves nothing."""
+    """Each entity's own change near a span, measured as Snap measures it,
+    with what it used over the span itself (its amount on an annotation of
+    that span) and whether its own change runs past it. Saves nothing."""
     await _run(
         connection,
         msg,
-        async_own_parts(hass, msg["entity_ids"], msg["start_ms"], msg["end_ms"]),
+        async_parts_over_span(hass, msg["entity_ids"], msg["start_ms"], msg["end_ms"]),
         "parts",
     )
 

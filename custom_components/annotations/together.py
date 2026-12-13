@@ -295,7 +295,11 @@ def parts_of(annotation: dict[str, Any]) -> dict[str, dict[str, Any]]:
     """Measured parts of an annotation: {entity_id: {amount, start, end}},
     falling back to the annotation's span."""
     out = {}
+    estimated = annotation.get("estimated") or {}
     for entity_id, part in (annotation.get("parts") or {}).items():
+        if part.get("amount") is None and estimated.get(entity_id) is not None:
+            # Measured over the annotation's span when read; not stored.
+            part = {"amount": estimated[entity_id], "start": None, "end": None}
         if part.get("amount") is None or no_change(annotation, entity_id):
             continue
         start = (
@@ -307,39 +311,71 @@ def parts_of(annotation: dict[str, Any]) -> dict[str, dict[str, Any]]:
 
 
 def no_change(annotation: dict[str, Any], entity_id: str) -> bool:
-    """Whether a meter ticked on an annotation across several entities had
-    no change of its own near it (stored as amount 0 with no span)."""
+    """Whether a meter ticked on an annotation across several entities did
+    not move over it (stored as amount 0)."""
     part = (annotation.get("parts") or {}).get(entity_id)
     return (
         len(annotation.get("entity_ids") or []) > 1
         and part is not None
         and part.get("amount") == 0
-        and part.get("start") is None
     )
+
+
+# A part saved with a span this close to the annotation's is over it.
+SPAN_SLACK_MS = 1000
+
+
+def over_span(annotation: dict[str, Any], part: dict[str, Any]) -> bool:
+    """Whether a stored part was measured over the annotation's span. Parts
+    saved before 0.4.1 could be over a meter's own change instead (grid
+    import from 42 min before, gas cut short): their amount doesn't count."""
+    start, end = part.get("start"), part.get("end")
+    if start is not None and abs(start - annotation["start"]) > SPAN_SLACK_MS:
+        return False
+    return not (
+        end is not None
+        and annotation.get("end") is not None
+        and abs(end - annotation["end"]) > SPAN_SLACK_MS
+    )
+
+
+def over_spans(annotation: dict[str, Any]) -> dict[str, Any]:
+    """The annotation with each part over its span: a part measured over a
+    span of its own loses its amount (measured again when read, "≈", and
+    when saved) and its span. Not stored."""
+    parts = annotation.get("parts") or {}
+    stale = [
+        e
+        for e, p in parts.items()
+        if p.get("amount") is not None and not over_span(annotation, p)
+    ]
+    if not stale:
+        return annotation
+    fixed = {
+        e: {**p, "amount": None, "start": None, "end": None} if e in stale else p
+        for e, p in parts.items()
+    }
+    out = {**annotation, "parts": fixed}
+    if (annotation.get("entity_ids") or [None])[0] in stale:
+        out["amount"] = None
+    return out
 
 
 def for_entity(annotation: dict[str, Any], entity_id: str) -> dict[str, Any]:
     """The annotation as seen on one of its entities: that entity's amount
-    (and span, if measured), not the first entity's."""
+    over the annotation's span, not the first entity's. A part measured over
+    a span of its own (saved before 0.4.1) has no amount here."""
     part = (annotation.get("parts") or {}).get(entity_id)
     estimated = (annotation.get("estimated") or {}).get(entity_id)
-    if estimated is not None and (part is None or part.get("amount") is None):
+    stale = part is not None and not over_span(annotation, part)
+    if estimated is not None and (part is None or part.get("amount") is None or stale):
         # Measured from history for one saved without an amount; not stored.
         return {**annotation, "amount": estimated}
     if part is None:
         if annotation.get("entity_ids", [entity_id])[:1] == [entity_id]:
             return annotation
         return {**annotation, "amount": None}
-    return {
-        **annotation,
-        "amount": part.get("amount"),
-        "start": part.get("start")
-        if part.get("start") is not None
-        else annotation["start"],
-        "end": part.get("end")
-        if part.get("end") is not None
-        else annotation.get("end"),
-    }
+    return {**annotation, "amount": None if stale else part.get("amount")}
 
 
 def _minutes(start: float, end: float | None) -> float:

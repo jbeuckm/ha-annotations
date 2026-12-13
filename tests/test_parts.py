@@ -1,4 +1,6 @@
-"""Each meter of an annotation across several is measured over its own change.
+"""Each meter of an annotation across several is measured over the
+annotation's span; Snap and a change together set the span to cover each
+meter's own change.
 
 The demo shower: 20 gal of water and 18 ft³ of gas at 11:00 on day 6 of the
 synthetic week, the gas meter counting in 2 ft³ packets that lag the water.
@@ -118,20 +120,57 @@ def amounts(annotation):
     return {e: p["amount"] for e, p in annotation["parts"].items()}
 
 
-def it_measures_a_dragged_span_over_each_meters_own_change(house):
+def it_snaps_a_dragged_span_to_cover_each_meters_own_change(house):
     # Over the snapped water span, gas counts only 12 of its 18 ft³.
     water, attrs = SERIES[W]
     [best, *_] = propose_spans(water, attrs, DRAG, sum(DRAG) / 2, 5)
     gas = SERIES[G][0]
     assert measure(gas, sw.GAS, best["start_ms"], best["end_ms"]) == 12
-    # Snap finds each meter's own change ...
-    parts = asyncio.run(
-        manager.async_own_parts(house.hass, [W, G], best["start_ms"], best["end_ms"])
+    # The editor says the gas went on past the span, and by how much ...
+    found = asyncio.run(
+        manager.async_parts_over_span(
+            house.hass, [W, G], best["start_ms"], best["end_ms"]
+        )
     )
-    assert parts[W]["amount"] == 20 and parts[G]["amount"] == 18
-    assert parts[G]["together"] is True
-    assert parts[G]["start_ms"] > parts[W]["start_ms"]
-    # ... and saving keeps them.
+    assert found[G]["span"]["amount"] == 12
+    assert found[G]["beyond"]["extra"] == 6
+    assert found[G]["beyond"]["end_ms"] == found[G]["end_ms"]
+    assert found[W]["beyond"] is None
+    # ... and Snap finds each meter's own change and spans them all.
+    assert found[W]["amount"] == 20 and found[G]["amount"] == 18
+    assert found[G]["together"] is True
+    assert found[G]["start_ms"] > found[W]["start_ms"]
+    span = (
+        min(found[W]["start_ms"], found[G]["start_ms"]),
+        max(found[W]["end_ms"], found[G]["end_ms"]),
+    )
+    saved = asyncio.run(
+        manager.async_create(
+            house.hass,
+            {
+                "label": "shower",
+                "entity_ids": [W, G],
+                "start_ms": span[0],
+                "end_ms": span[1],
+                # What an older panel sent: each part over its own change.
+                "parts": {
+                    e: {k: p[k] for k in ("amount", "start_ms", "end_ms")}
+                    for e, p in found.items()
+                },
+            },
+            measure=True,
+        )
+    )
+    assert amounts(saved) == {W: 20, G: 18}
+    # Every part keeps the annotation's span: the band and its label agree.
+    for part in saved["parts"].values():
+        assert (part["start"], part["end"]) == span
+
+
+def it_measures_each_meter_over_the_span_saved(house):
+    # Saved over the water's change alone, gas is what fell inside it.
+    water, attrs = SERIES[W]
+    [best, *_] = propose_spans(water, attrs, DRAG, sum(DRAG) / 2, 5)
     saved = asyncio.run(
         manager.async_create(
             house.hass,
@@ -140,17 +179,37 @@ def it_measures_a_dragged_span_over_each_meters_own_change(house):
                 "entity_ids": [W, G],
                 "start_ms": best["start_ms"],
                 "end_ms": best["end_ms"],
-                "amount": best["amount"],
-                "parts": {
-                    e: {k: p[k] for k in ("amount", "start_ms", "end_ms")}
-                    for e, p in parts.items()
-                },
+                "parts": {G: {"amount": 18, "start_ms": 0, "end_ms": 1}},
             },
             measure=True,
         )
     )
-    assert amounts(saved) == {W: 20, G: 18}
-    assert saved["parts"][G]["start"] == parts[G]["start_ms"]
+    assert amounts(saved) == {W: 20, G: 12}
+
+
+def it_reads_a_part_saved_over_its_own_change_over_the_span(house):
+    water, attrs = SERIES[W]
+    [best, *_] = propose_spans(water, attrs, DRAG, sum(DRAG) / 2, 5)
+    old = house.store.create(
+        {
+            "label": "shower",
+            "entity_ids": [W, G],
+            "start_ms": best["start_ms"],
+            "end_ms": best["end_ms"],
+            "parts": {
+                W: {"amount": 20},
+                G: {
+                    "amount": 18,
+                    "start_ms": best["start_ms"] + 3 * sw.M,
+                    "end_ms": best["end_ms"] + 9 * sw.M,
+                },
+            },
+        }
+    )
+    [read] = asyncio.run(manager.async_with_estimates(house.hass, [old]))
+    assert read["parts"][G]["amount"] is None
+    assert read["estimated"] == {G: 12}
+    assert house.store.get(old["id"])["parts"][G]["amount"] == 18
 
 
 def it_finds_each_part_on_save_without_snap(house):
@@ -220,7 +279,7 @@ def it_saves_a_ticked_meter_that_did_not_change_as_no_change(house):
         )
     )
     assert amounts(saved) == {W: 20, G: 18, G2: 0}
-    assert saved["parts"][G2]["start"] is None
+    assert saved["parts"][G2]["start"] == DRAG[0]
     # The library doesn't learn "shower: 0 ft³" on the still meter.
     library = build_library(
         [saved], {e: a for e, (_p, a) in SERIES.items()}, UTC, set()

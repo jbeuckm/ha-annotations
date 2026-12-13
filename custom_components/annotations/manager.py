@@ -31,9 +31,11 @@ from .model import InvalidAnnotation, clean_entity_ids
 from .store import AnnotationStore
 from .together import (
     LAG_MS,
+    SPAN_SLACK_MS,
     discount_missing,
     for_entity,
     group_changes,
+    over_spans,
     own_parts,
     partners,
     suggest_group,
@@ -512,10 +514,74 @@ async def async_own_parts(
     return out
 
 
+async def _async_over(
+    hass: HomeAssistant, entity_id: str, start: float, end: float
+) -> dict[str, Any]:
+    """An entity measured over a span: {amount}, and on a power sensor its
+    energy as the amount with the `average` and `peak` power."""
+    state = hass.states.get(entity_id)
+    out: dict[str, Any] = {"amount": None}
+    if state is None:
+        return out
+    with contextlib.suppress(HomeAssistantError, LookupError, ValueError, TypeError):
+        if is_power(dict(state.attributes)):
+            stats = await async_power_stats(hass, entity_id, start, end)
+            if stats is not None:
+                out = {
+                    "amount": stats["energy"],
+                    "average": stats["average"],
+                    "peak": stats["peak"],
+                }
+        else:
+            out["amount"] = await async_measure(hass, entity_id, start, end)
+    return out
+
+
+async def async_parts_over_span(
+    hass: HomeAssistant,
+    entity_ids: list[str],
+    start_ms: float,
+    end_ms: float,
+) -> dict[str, dict[str, Any]]:
+    """Each entity's own change near a span, as `async_own_parts` finds it
+    (for Snap, a hint, a change together), and what it used over the span
+    itself, which is its amount on the annotation: `span` {amount, average,
+    peak}. `beyond` says a ticked meter's own change runs past the span:
+    {start_ms, end_ms} covering both, and `extra`, what extending adds
+    ("Gas continued until 8:47 (+2 ft³)")."""
+    own = await async_own_parts(hass, entity_ids, start_ms, end_ms)
+    for entity_id in entity_ids:
+        part = own.setdefault(entity_id, {"amount": None})
+        part["span"] = await _async_over(hass, entity_id, start_ms, end_ms)
+        part["beyond"] = None
+        lo, hi = part.get("start_ms"), part.get("end_ms")
+        if lo is None or hi is None or (lo >= start_ms and hi <= end_ms):
+            continue
+        wide = (min(lo, start_ms), max(hi, end_ms))
+        whole = (await _async_over(hass, entity_id, *wide)).get("amount")
+        inside = part["span"].get("amount")
+        if whole is None or inside is None or whole - inside <= 1e-9:
+            continue
+        part["beyond"] = {
+            "start_ms": int(wide[0]),
+            "end_ms": int(wide[1]),
+            "extra": round(whole - inside, 6),
+        }
+    return own
+
+
 def _draw(part: dict[str, Any]) -> float:
     """Average draw over a part (W·h over hours), for the minimum power."""
     hours = (part["end_ms"] - part["start_ms"]) / 3_600_000
     return abs(part.get("amount") or 0) / hours if hours > 0 else 0.0
+
+
+def _off_span(part: dict[str, Any], start: float, end: float) -> bool:
+    """A part measured over a span other than the annotation's."""
+    lo, hi = part.get("start_ms"), part.get("end_ms")
+    return (lo is not None and abs(lo - start) > SPAN_SLACK_MS) or (
+        hi is not None and abs(hi - end) > SPAN_SLACK_MS
+    )
 
 
 def _spanned(part: dict[str, Any] | None) -> bool:
@@ -534,11 +600,11 @@ async def _async_with_amounts(
     Snap measures it. Only for a save the user makes; nothing here writes.
     Best effort: an entity without history stays unmeasured.
 
-    On several entities each one is measured over its own change: a part
-    that comes with its own span is measured again over it, and an entity
-    without one gets its change near the span found, as a change together
-    would be (a meter with none gets 0, "no change"). The annotation keeps
-    the span it was saved with."""
+    On several entities each one is measured over the annotation's span
+    (a meter that didn't move gets 0, "no change"), and its part keeps that
+    span. Snap and a change together are what set the span to cover each
+    meter's own change; saving never measures a meter over a span of its
+    own."""
     cur = current or {}
 
     def field(key: str, stored: str) -> Any:
@@ -605,36 +671,33 @@ async def _async_with_amounts(
                         "end_ms": None,
                     }
     else:
-        need = []
+        # Every meter over the annotation's span, the one its band shows:
+        # a cumulative meter's difference, a power sensor's energy. Snap
+        # and a change together set the span to cover each one's change.
         for entity_id in entity_ids:
             part = parts.get(entity_id)
-            if _spanned(part):
+            kept = (
+                not fresh
+                and part is not None
+                and part.get("amount") is not None
+                and not _off_span(part, start, end)
+            )
+            if not kept:
+                measured = None
                 with contextlib.suppress(
                     HomeAssistantError, LookupError, ValueError, TypeError
                 ):
-                    measured = await async_measure(
-                        hass, entity_id, part["start_ms"], part["end_ms"]
-                    )
-                    if measured is not None:
-                        part["amount"] = measured
-            elif part is None or part.get("amount") is None or fresh:
-                need.append(entity_id)
-        if need:
-            spanned = [p for p in parts.values() if _spanned(p)]
-            anchor = min(spanned, key=lambda p: p["start_ms"]) if spanned else None
-            try:
-                found = await async_own_parts(hass, entity_ids, start, end, anchor)
-            except (HomeAssistantError, LookupError, ValueError, TypeError) as err:
-                _LOGGER.debug("Could not find each entity's part: %s", err)
-                found = {}
-            for entity_id in need:
-                part = found.get(entity_id)
-                if part is not None and part.get("amount") is not None:
-                    parts[entity_id] = {
-                        "amount": part["amount"],
-                        "start_ms": part["start_ms"],
-                        "end_ms": part["end_ms"],
-                    }
+                    measured = await async_measure(hass, entity_id, start, end)
+                if measured is not None:
+                    part = {"amount": measured}
+                elif part is None or _off_span(part, start, end):
+                    parts.pop(entity_id, None)
+                    continue
+            parts[entity_id] = {
+                "amount": part["amount"],
+                "start_ms": start,
+                "end_ms": end,
+            }
     if not parts:
         return data
     out = {**data, "parts": parts}
@@ -665,7 +728,7 @@ async def async_with_estimates(
         KEY_ESTIMATES, {}
     )
     out = []
-    for annotation in annotations:
+    for annotation in map(over_spans, annotations):
         if annotation.get("end") is None or not annotation.get("entity_ids"):
             out.append(annotation)
             continue

@@ -206,12 +206,13 @@ def annotation(i, label, start, parts):
         "id": f"a{i}",
         "label": label,
         "start": start,
-        "end": start + 15 * MIN,
+        "end": start + max(lag + m for _a, lag, m in parts.values()) * MIN,
         "amount": None,
         "entity_ids": list(parts),
         "parts": {
-            e: {"amount": a, "start": start + lag * MIN, "end": start + (lag + m) * MIN}
-            for e, (a, lag, m) in parts.items()
+            # Each part over the annotation's span (0.4.1).
+            e: {"amount": a, "start": start, "end": None}
+            for e, (a, _lag, _m) in parts.items()
         },
     }
 
@@ -242,7 +243,8 @@ class DescribeLibrary:
         shower = next(g for g in library["together"] if g["label"] == "shower")
         assert shower["count"] == 5
         assert shower["entity_ids"] == ["sensor.gas", "sensor.water"]
-        assert shower["typical"] == "water 16–20 gal + gas 11–12 ft³ (from +1 min)"
+        # All over one span: no lag between them to tell.
+        assert shower["typical"] == "gas 11–12 ft³ + water 16–20 gal"
 
     def it_learns_each_meter_from_its_own_amount(self):
         library = build_library(SHOWERS, STATES, UTC, set())
@@ -260,7 +262,8 @@ class DescribeLibrary:
     def it_reads_one_meter_of_a_group_annotation(self):
         seen = for_entity(SHOWERS[0], "sensor.gas")
         assert seen["amount"] == 11
-        assert seen["start"] == SHOWERS[0]["start"] + MIN
+        # Every meter over the annotation's span.
+        assert seen["start"] == SHOWERS[0]["start"]
 
 
 def group_of(house):
@@ -279,7 +282,7 @@ def it_shows_power_by_its_draw_in_a_known_change_together():
         for i in range(3)
     ]
     [known] = build_library(dishwashers, STATES, UTC, set())["together"]
-    assert known["typical"] == "water 4.5 gal + power 1.2 kW (from +3 min)"
+    assert known["typical"] == "power 1.2 kW + water 4.5 gal"
 
 
 class DescribeSuggesting:
