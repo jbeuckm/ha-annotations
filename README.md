@@ -840,12 +840,12 @@ dashboard:
 
 0.5.0:
 
-|                                                                                                                                      |                                                                                                                        |
-| ------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------- |
-| ![](docs/screenshots/110-bars-24h.png) Meters open as **Bars**, each in its Energy dashboard colour; labels above each band's start. | ![](docs/screenshots/111-drag-live.png) Dragging across bars: "33 gal · ≈$0.33" as you drag.                           |
-| ![](docs/screenshots/112-looks-like.png) An unlabeled shower tapped: "Looks like: Shower? maybe · 53%", with why, Yes and No.        | ![](docs/screenshots/113-saved-show.png) Saved: the band flashes, and the note has **Show** and **Undo**.              |
-| ![](docs/screenshots/114-phone-toolbar.png) On a phone: one sticky row with the period, **Bars \| Total** and **Compare**.           | ![](docs/screenshots/115-phone-menu.png) The ⋮ menu: moving, zooming and unlabeled changes.                            |
-| ![](docs/screenshots/116-settings-guesses.png) **Settings**: guesses on or off.                                                      | ![](docs/screenshots/117-week-labels.png) A week, per day, in dark: labels cut short on a crowded day keep their cost. |
+|                                                                                                                                      |                                                                                                                   |
+| ------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------- |
+| ![](docs/screenshots/110-bars-24h.png) Meters open as **Bars**, each in its Energy dashboard colour; labels above each band's start. | ![](docs/screenshots/111-drag-live.png) Dragging across bars: "33 gal · ≈$0.33" as you drag.                      |
+| ![](docs/screenshots/112-looks-like.png) An unlabeled shower tapped: "Looks like: Shower? maybe · 53%", with why, Yes and No.        | ![](docs/screenshots/113-saved-show.png) Saved: the band flashes, and the note has **Show** and **Undo**.         |
+| ![](docs/screenshots/114-phone-toolbar.png) On a phone: one sticky row with the period and **Compare**.                              | ![](docs/screenshots/115-phone-menu.png) The ⋮ menu: moving, zooming, all meters as bars or totals.               |
+| ![](docs/screenshots/116-settings-guesses.png) **Settings**: guesses on or off.                                                      | ![](docs/screenshots/117-week-labels.png) A week in dark: close bands as one mark with a count, the rest in "+N". |
 
 Drag to annotate:
 
