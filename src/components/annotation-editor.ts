@@ -32,6 +32,7 @@ import {
   timeOpts,
 } from "../lib/axis";
 import { annotationUrl } from "../lib/deeplink";
+import { toast } from "../lib/toast";
 import type {
   AnnotationDraft,
   Cost,
@@ -74,7 +75,6 @@ export class AnnotationEditor extends LitElement {
     _error: { state: true },
     _snapped: { state: true },
     _guesses: { state: true },
-    _confirming: { state: true },
     _hints: { state: true },
     _biggest: { state: true },
     _oneOff: { state: true },
@@ -100,7 +100,6 @@ export class AnnotationEditor extends LitElement {
   declare _snapped: string;
   declare _guesses: Suggestion[];
   /** Asking "Delete …?" in the editor, not in a browser dialog. */
-  declare _confirming: boolean;
   /** Other meters on screen that changed with a dragged span. */
   declare _hints: Array<{ id: string; part: FoundPart }>;
   /** The anchor meter's own part, found with the hints. */
@@ -138,7 +137,6 @@ export class AnnotationEditor extends LitElement {
     this._error = "";
     this._snapped = "";
     this._guesses = [];
-    this._confirming = false;
     this._hints = [];
     this._biggest = null;
     this._oneOff = false;
@@ -161,8 +159,33 @@ export class AnnotationEditor extends LitElement {
         max-width: 100%;
         overflow-wrap: anywhere;
         padding: 12px 16px;
-        border-top: 1px solid var(--divider-color, #e0e0e0);
-        background: var(--secondary-background-color, #f7f7f7);
+        margin: 4px 16px 12px;
+        /* A card on the card: the page's own background, so secondary
+           text and field borders keep their contrast (on the grey
+           secondary background they fell below 4.5:1). */
+        background: var(--card-background-color, #fff);
+        border: 1px solid var(--divider-color, #e0e0e0);
+        border-left: 4px solid var(--primary-color, #03a9f4);
+        border-radius: var(--ha-card-border-radius, 12px);
+        box-shadow: var(--ha-card-box-shadow, 0 1px 3px rgba(0, 0, 0, 0.12));
+      }
+      .heading {
+        margin-bottom: 8px;
+      }
+      .heading .kind {
+        color: var(--primary-text-color);
+        font-weight: 500;
+      }
+      .when-tools {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px;
+        align-items: center;
+      }
+      input,
+      textarea,
+      select {
+        border-color: var(--outline-color, var(--divider-color, #ccc));
       }
       .grid {
         display: grid;
@@ -278,7 +301,6 @@ export class AnnotationEditor extends LitElement {
       this._oneOff = this.draft.one_off ?? false;
       this._guesses = [];
       this._guessFor = "";
-      this._confirming = false;
       this._sentState = "";
       this._hints = [];
       this._hintAnchor = null;
@@ -461,11 +483,29 @@ export class AnnotationEditor extends LitElement {
         parts: this._parts,
       });
       this._emit("saved", { annotation: saved });
+      this._toastSaved(saved);
     } catch (err) {
       this._error = (err as { message?: string })?.message ?? String(err);
     } finally {
       this._busy = false;
     }
+  }
+
+  /** "Saved Shower", with Undo: a new annotation is deleted again, an
+   * edited one goes back to what it was when the editor opened. */
+  private _toastSaved(saved: { id: string; label: string }) {
+    const hass = this.hass;
+    const before = this.draft;
+    if (!hass || !before) return;
+    toast(this, `Saved “${saved.label}”`, {
+      text: "Undo",
+      action: () =>
+        void (
+          before.id
+            ? saveAnnotation(hass, before)
+            : deleteAnnotation(hass, saved.id)
+        ).catch(() => undefined),
+    });
   }
 
   /** Copy a link to this annotation (`/annotations?annotation=<id>`). */
@@ -482,23 +522,24 @@ export class AnnotationEditor extends LitElement {
     }
   }
 
-  /** Delete, after "Delete …?" is confirmed in the editor itself. */
+  /** Delete at once, with Undo in Home Assistant's toast: Undo saves it
+   * again as it was (with a new id). */
   async remove(): Promise<void> {
     const id = this.draft?.id;
-    if (!this.hass || !id) return;
-    if (!this._confirming) {
-      this._confirming = true;
-      await this.updateComplete;
-      this.renderRoot
-        .querySelector<HTMLButtonElement>("button.confirm-delete")
-        ?.focus();
-      return;
-    }
-    this._confirming = false;
+    const hass = this.hass;
+    const before = this.draft;
+    if (!hass || !id || !before) return;
     this._busy = true;
     try {
-      await deleteAnnotation(this.hass, id);
+      await deleteAnnotation(hass, id);
       this._emit("deleted", { id });
+      toast(this, `Deleted “${before.label}”`, {
+        text: "Undo",
+        action: () =>
+          void saveAnnotation(hass, { ...before, id: undefined }).catch(
+            () => undefined
+          ),
+      });
     } catch (err) {
       this._error = (err as { message?: string })?.message ?? String(err);
     } finally {
@@ -878,9 +919,12 @@ export class AnnotationEditor extends LitElement {
         }
       }}
     >
-      <div class="muted heading">
-        ${editing ? "Edit" : "New"}
-        ${this._entities.length ? "annotation" : "general annotation"} ·
+      <div class="muted heading" role="heading" aria-level="3">
+        <span class="kind"
+          >${editing ? "Edit" : "New"}
+          ${this._entities.length ? "annotation" : "general annotation"}</span
+        >
+        ·
         ${this._end === null ? "Moment · " : ""}${dateText(
           this._start,
           timeOpts(hass)
@@ -940,6 +984,95 @@ export class AnnotationEditor extends LitElement {
                 )}
             </div>`
           : nothing}
+        <fieldset class="wide entities">
+          <legend class="muted">On</legend>
+          ${[
+            ...this._entities,
+            ...this.candidates.filter((id) => !this._entities.includes(id)),
+          ].map(
+            (id) =>
+              html`<label class="check">
+                  <input
+                    type="checkbox"
+                    .checked=${this._entities.includes(id)}
+                    @change=${(e: Event) =>
+                      void this._tick(
+                        id,
+                        (e.target as HTMLInputElement).checked
+                      )}
+                  />
+                  ${entityName(hass, id)}${this._partText(id)} </label
+                >${this.candidates.includes(id)
+                  ? nothing
+                  : html`<button
+                      type="button"
+                      class="quiet show-entity"
+                      title="Add a chart for ${entityName(hass, id)}"
+                      @click=${() =>
+                        this._emit("show-entity", { entityId: id })}
+                    >
+                      Chart
+                    </button>`}`
+          )}
+          <input
+            class="attach"
+            list="annotation-editor-entities"
+            placeholder="+ another entity"
+            aria-label="Attach an entity"
+            @keydown=${(e: KeyboardEvent) => {
+              // Enter attaches the entity; it must not save the annotation.
+              if (e.key !== "Enter") return;
+              e.preventDefault();
+              const input = e.target as HTMLInputElement;
+              this.attach(input.value);
+              input.value = "";
+            }}
+            @change=${(e: Event) => {
+              const input = e.target as HTMLInputElement;
+              this.attach(input.value);
+              input.value = "";
+            }}
+          />
+          <datalist id="annotation-editor-entities">
+            ${Object.keys(hass.states)
+              .filter((id) => !this._entities.includes(id))
+              .sort()
+              .map(
+                (id) =>
+                  html`<option value=${id}>${entityName(hass, id)}</option>`
+              )}
+          </datalist>
+          ${this._entities.length
+            ? nothing
+            : html`<span class="muted general-hint"
+                >General: on no entity, shown across every chart.</span
+              >`}
+        </fieldset>
+        ${this._hints
+          .filter((h) => !this._entities.includes(h.id))
+          .map(
+            (h) =>
+              html`<div class="wide muted together-hint" role="note">
+                <span
+                  >${entityName(hass, h.id)} changed too
+                  (${this._partAmount(h.id, h.part)},
+                  ${clockSpan(
+                    h.part.start_ms as number,
+                    h.part.end_ms,
+                    timeOpts(hass)
+                  )})</span
+                >
+                ·
+                <button
+                  type="button"
+                  class="quiet add-hinted"
+                  @click=${() => this.addHinted(h.id)}
+                >
+                  Add
+                </button>
+              </div>`
+          )}
+        ${this._beyondHints()}
         <label
           >${this._end === null ? "At" : "Start"}
           <input
@@ -999,6 +1132,51 @@ export class AnnotationEditor extends LitElement {
                 </button>
               </span>
             </label>`}
+        <div class="wide when-tools">
+          ${this._entities.length
+            ? html`<button
+                type="button"
+                class="snap"
+                title="Fit the start and end to the change the meters made"
+                @click=${() => this.snap()}
+                ?disabled=${this._busy}
+              >
+                Snap to change
+              </button>`
+            : nothing}
+          <button
+            type="button"
+            class="quiet zoom-to"
+            title="Show this on the charts with a little either side"
+            @click=${() =>
+              this._emit("zoom-to", { start: this._start, end: this._end })}
+          >
+            Zoom to it
+          </button>
+          ${this._snapped
+            ? html`<span class="muted snapped">
+                ${this._snapped}
+                ${this._biggest
+                  ? html`<button
+                      type="button"
+                      class="quiet snap-biggest"
+                      @click=${() => this.snapToBiggest()}
+                    >
+                      Snap to the biggest change inside
+                    </button>`
+                  : nothing}
+              </span>`
+            : nothing}
+        </div>
+        <label class="wide"
+          >Note
+          <textarea
+            name="note"
+            .value=${this._note}
+            @input=${(e: Event) =>
+              (this._note = (e.target as HTMLTextAreaElement).value)}
+          ></textarea>
+        </label>
         <label
           >Tags
           <input
@@ -1009,95 +1187,6 @@ export class AnnotationEditor extends LitElement {
               (this._tags = (e.target as HTMLInputElement).value)}
           />
         </label>
-        <fieldset class="wide entities">
-          <legend class="muted">On</legend>
-          ${[
-            ...this._entities,
-            ...this.candidates.filter((id) => !this._entities.includes(id)),
-          ].map(
-            (id) =>
-              html`<label class="check">
-                  <input
-                    type="checkbox"
-                    .checked=${this._entities.includes(id)}
-                    @change=${(e: Event) =>
-                      void this._tick(
-                        id,
-                        (e.target as HTMLInputElement).checked
-                      )}
-                  />
-                  ${entityName(hass, id)}${this._partText(id)} </label
-                >${this.candidates.includes(id)
-                  ? nothing
-                  : html`<button
-                      type="button"
-                      class="quiet show-entity"
-                      title="Add a chart for ${entityName(hass, id)}"
-                      @click=${() =>
-                        this._emit("show-entity", { entityId: id })}
-                    >
-                      Chart
-                    </button>`}`
-          )}
-          <input
-            class="attach"
-            list="annotation-editor-entities"
-            placeholder="+ entity"
-            aria-label="Attach an entity"
-            @keydown=${(e: KeyboardEvent) => {
-              // Enter attaches the entity; it must not save the annotation.
-              if (e.key !== "Enter") return;
-              e.preventDefault();
-              const input = e.target as HTMLInputElement;
-              this.attach(input.value);
-              input.value = "";
-            }}
-            @change=${(e: Event) => {
-              const input = e.target as HTMLInputElement;
-              this.attach(input.value);
-              input.value = "";
-            }}
-          />
-          <datalist id="annotation-editor-entities">
-            ${Object.keys(hass.states)
-              .filter((id) => !this._entities.includes(id))
-              .sort()
-              .map(
-                (id) =>
-                  html`<option value=${id}>${entityName(hass, id)}</option>`
-              )}
-          </datalist>
-          ${this._entities.length
-            ? nothing
-            : html`<span class="muted general-hint"
-                >General: on no entity, shown across every chart.</span
-              >`}
-        </fieldset>
-        ${this._hints
-          .filter((h) => !this._entities.includes(h.id))
-          .map(
-            (h) =>
-              html`<div class="wide muted together-hint" role="note">
-                <span
-                  >${entityName(hass, h.id)} changed too
-                  (${this._partAmount(h.id, h.part)},
-                  ${clockSpan(
-                    h.part.start_ms as number,
-                    h.part.end_ms,
-                    timeOpts(hass)
-                  )})</span
-                >
-                ·
-                <button
-                  type="button"
-                  class="quiet add-hinted"
-                  @click=${() => this.addHinted(h.id)}
-                >
-                  Add
-                </button>
-              </div>`
-          )}
-        ${this._beyondHints()}
         ${this._entities.length
           ? html`<label
               class="check wide one-off"
@@ -1112,54 +1201,13 @@ export class AnnotationEditor extends LitElement {
               Don't learn from this (a one-off, like the plumber's visit)
             </label>`
           : nothing}
-        <label class="wide"
-          >Note
-          <textarea
-            name="note"
-            .value=${this._note}
-            @input=${(e: Event) =>
-              (this._note = (e.target as HTMLTextAreaElement).value)}
-          ></textarea>
-        </label>
       </div>
       ${this._error
         ? html`<div class="error" role="alert">${this._error}</div>`
         : nothing}
-      ${this._snapped
-        ? html`<div class="muted snapped">
-            ${this._snapped}
-            ${this._biggest
-              ? html`<button
-                  type="button"
-                  class="quiet snap-biggest"
-                  @click=${() => this.snapToBiggest()}
-                >
-                  Snap to the biggest change inside
-                </button>`
-              : nothing}
-          </div>`
-        : nothing}
       <div class="actions">
         <button class="primary" type="submit" ?disabled=${this._busy}>
           Save
-        </button>
-        ${this._entities.length
-          ? html`<button
-              type="button"
-              @click=${() => this.snap()}
-              ?disabled=${this._busy}
-            >
-              Snap to change
-            </button>`
-          : nothing}
-        <button
-          type="button"
-          class="zoom-to"
-          title="Show this span with a little either side"
-          @click=${() =>
-            this._emit("zoom-to", { start: this._start, end: this._end })}
-        >
-          Zoom to selection
         </button>
         <button
           type="button"
@@ -1184,35 +1232,17 @@ export class AnnotationEditor extends LitElement {
             >`
           : nothing}
         <span class="spacer"></span>
-        ${editing && this._confirming
-          ? html`<span class="confirm" role="alert"
-              >Delete “${this.draft.label}”? This can't be undone.
-              <button
-                type="button"
-                class="error confirm-delete"
-                @click=${() => this.remove()}
-                ?disabled=${this._busy}
-              >
-                Delete
-              </button>
-              <button
-                type="button"
-                class="quiet keep"
-                @click=${() => (this._confirming = false)}
-              >
-                Keep
-              </button></span
-            >`
-          : editing
-            ? html`<button
-                type="button"
-                class="quiet error delete"
-                @click=${() => this.remove()}
-                ?disabled=${this._busy}
-              >
-                Delete
-              </button>`
-            : nothing}
+        ${editing
+          ? html`<button
+              type="button"
+              class="quiet error delete"
+              title="Delete this annotation (Undo is offered)"
+              @click=${() => this.remove()}
+              ?disabled=${this._busy}
+            >
+              Delete
+            </button>`
+          : nothing}
       </div>
     </form>`;
   }

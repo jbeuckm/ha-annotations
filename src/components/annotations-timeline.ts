@@ -401,7 +401,6 @@ export class AnnotationsTimeline extends LitElement {
       .general-row annotation-chart[lane] {
         display: block;
         border-radius: 6px;
-        background: var(--secondary-background-color, #f3f3f3);
         outline: 1px dashed var(--divider-color, #ccc);
         margin-top: 2px;
       }

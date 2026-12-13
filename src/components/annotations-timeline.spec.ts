@@ -474,6 +474,38 @@ describe("unlabeled changes", () => {
 });
 
 describe("annotation-editor", () => {
+  it("offers Undo after saving a new annotation", async () => {
+    const { hass, sendMessagePromise } = fakeHass({
+      "annotations/create": () => ({ annotation: { ...SHOWER, id: "new" } }),
+    });
+    await import("./annotation-editor");
+    const editor = document.createElement(
+      "annotation-editor"
+    ) as AnnotationEditor;
+    editor.hass = hass;
+    editor.draft = { ...SHOWER, id: undefined, amount: null, parts: undefined };
+    document.body.appendChild(editor);
+    await editor.updateComplete;
+    const toasts: { message: string; action?: { action: () => void } }[] = [];
+    document.addEventListener("hass-notification", (e) =>
+      toasts.push((e as CustomEvent).detail)
+    );
+    await editor.save();
+    expect(toasts.map((t) => t.message)).toEqual(["Saved “shower”"]);
+    toasts[0].action!.action();
+    await until(
+      () =>
+        sendMessagePromise.mock.calls.some(
+          ([m]) => (m as { type: string }).type === "annotations/delete"
+        ),
+      "undo"
+    );
+    expect(sendMessagePromise).toHaveBeenCalledWith({
+      type: "annotations/delete",
+      annotation_id: "new",
+    });
+  });
+
   it("edits and deletes an existing annotation", async () => {
     const { hass, sendMessagePromise } = fakeHass({
       "annotations/update": () => ({ annotation: SHOWER }),
@@ -498,19 +530,13 @@ describe("annotation-editor", () => {
         tags: ["bath", "hot"],
       })
     );
-    // Asked in the editor itself, not with the browser's confirm().
+    // Deleted at once, with Undo in Home Assistant's toast.
+    const toasts: { message: string; action?: { action: () => void } }[] = [];
+    document.addEventListener("hass-notification", (e) =>
+      toasts.push((e as CustomEvent).detail)
+    );
     editor
       .shadowRoot!.querySelector<HTMLButtonElement>("button.delete")!
-      .click();
-    await editor.updateComplete;
-    expect(editor.shadowRoot!.querySelector(".confirm")!.textContent).toContain(
-      "can't be undone"
-    );
-    expect(sendMessagePromise).not.toHaveBeenCalledWith(
-      expect.objectContaining({ type: "annotations/delete" })
-    );
-    editor
-      .shadowRoot!.querySelector<HTMLButtonElement>("button.confirm-delete")!
       .click();
     await until(
       () =>
@@ -523,6 +549,19 @@ describe("annotation-editor", () => {
       type: "annotations/delete",
       annotation_id: "a1",
     });
+    await until(() => toasts.length === 1, "toast");
+    expect(toasts[0].message).toBe("Deleted “shower”");
+    toasts[0].action!.action();
+    await until(
+      () =>
+        sendMessagePromise.mock.calls.some(
+          ([m]) => (m as { type: string }).type === "annotations/create"
+        ),
+      "undo"
+    );
+    expect(sendMessagePromise).toHaveBeenCalledWith(
+      expect.objectContaining({ type: "annotations/create", label: "shower" })
+    );
   });
 
   it("keeps typing in the label after Snap to change", async () => {
