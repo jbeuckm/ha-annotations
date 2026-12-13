@@ -245,6 +245,10 @@ export interface Suggestion {
   missing?: string[];
   /** For your own labels: how many of your annotations it is learned from. */
   count?: number;
+  /** How sure, in words: "likely" (60% or more) or "maybe". */
+  likelihood?: "likely" | "maybe";
+  /** Why, from your own labels: "like your 6 showers: ~15 ft³, mornings". */
+  reason?: string;
 }
 
 export interface Quartiles {
@@ -432,3 +436,12 @@ export interface DatapointsStatus {
 }
 
 export type HistoryPoint = [number, number];
+
+/** A label's use (one-offs left out): how often, when last, and on which
+ * entities. */
+export interface LabelUse {
+  label: string;
+  count: number;
+  last_ms: number;
+  entity_ids: string[];
+}

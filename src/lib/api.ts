@@ -5,6 +5,7 @@ import {
   type Registries,
 } from "./picker";
 import type {
+  LabelUse,
   Annotation,
   Cost,
   NoCost,
@@ -109,11 +110,19 @@ export function deleteAnnotation(hass: HassLike, id: string): Promise<unknown> {
 
 export async function fetchLabels(
   hass: HassLike
-): Promise<{ labels: string[]; tags: string[] }> {
-  const result = await send<{ labels: string[]; tags: string[] }>(hass, {
+): Promise<{ labels: string[]; tags: string[]; uses: LabelUse[] }> {
+  const result = await send<{
+    labels: string[];
+    tags: string[];
+    uses?: LabelUse[];
+  }>(hass, {
     type: `${DOMAIN}/labels`,
   });
-  return { labels: result.labels ?? [], tags: result.tags ?? [] };
+  return {
+    labels: result.labels ?? [],
+    tags: result.tags ?? [],
+    uses: result.uses ?? [],
+  };
 }
 
 export async function proposeSpans(
@@ -439,6 +448,23 @@ export async function forgetLabel(
 export interface Options {
   suggest_starters: boolean;
   detect: boolean;
+  /** "Looks like: Shower?" from your own labels, on a change you look at. */
+  guesses?: boolean;
+}
+
+/** "No" to a guess for a change: not offered for it again. */
+export async function rejectGuess(
+  hass: HassLike,
+  entityIds: string[],
+  startMs: number,
+  label: string
+): Promise<void> {
+  await send(hass, {
+    type: `${DOMAIN}/reject_guess`,
+    entity_ids: entityIds,
+    start_ms: Math.round(startMs),
+    label,
+  });
 }
 
 export async function fetchOptions(hass: HassLike): Promise<Options> {

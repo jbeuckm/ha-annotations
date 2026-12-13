@@ -69,3 +69,28 @@ def it_never_offers_a_one_off_label_as_a_suggestion(tmp_path):
     )
     assert store.labels() == ["Shower"]
     assert store.labels_for("sensor.gas") == ["Shower"]
+
+
+def it_counts_each_labels_uses_and_meters_for_the_editors_chips(tmp_path):
+    store = AnnotationStore(str(tmp_path / "a.db"))
+    for i in range(3):
+        store.create(
+            {
+                "label": "Shower" if i else "shower",
+                "start_ms": i * 1000,
+                "entity_ids": ["sensor.gas", "sensor.water"],
+            }
+        )
+    store.create({"label": "Sauna", "start_ms": 5000, "entity_ids": ["sensor.kwh"]})
+    store.create(
+        {
+            "label": "Plumber",
+            "start_ms": 9000,
+            "entity_ids": ["sensor.gas"],
+            "one_off": True,
+        }
+    )
+    uses = store.label_uses()
+    assert [u["label"] for u in uses] == ["shower", "Sauna"]
+    assert uses[0]["count"] == 3 and uses[0]["last_ms"] == 2000
+    assert sorted(uses[0]["entity_ids"]) == ["sensor.gas", "sensor.water"]

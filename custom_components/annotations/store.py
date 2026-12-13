@@ -380,6 +380,35 @@ class AnnotationStore:
             ).fetchall()
         return _distinct_labels(rows, limit)
 
+    def label_uses(self, limit: int = 200) -> list[dict[str, Any]]:
+        """Each label (no one-offs) with how often and when it was last
+        used, and on which entities: for the editor's few label chips,
+        ranked by use and kept to the meters being annotated."""
+        with closing(self._connect()) as conn:
+            rows = conn.execute(
+                "SELECT a.id, a.label, a.created_ms, a.updated_ms, a.start_ms, "
+                "e.entity_id FROM annotations a "
+                "LEFT JOIN annotation_entities e ON e.annotation_id = a.id "
+                "WHERE a.one_off = 0"
+            ).fetchall()
+        uses: dict[str, dict[str, Any]] = {}
+        seen: dict[str, set[str]] = {}
+        for row in rows:
+            key = label_key(row["label"])
+            use = uses.setdefault(
+                key,
+                {"label": row["label"], "count": 0, "last_ms": 0, "entity_ids": []},
+            )
+            ids = seen.setdefault(key, set())
+            if row["id"] not in ids:
+                ids.add(row["id"])
+                use["count"] += 1
+                use["last_ms"] = max(use["last_ms"], row["start_ms"])
+            if row["entity_id"] and row["entity_id"] not in use["entity_ids"]:
+                use["entity_ids"].append(row["entity_id"])
+        out = sorted(uses.values(), key=lambda u: (-u["count"], -u["last_ms"]))
+        return out[:limit]
+
     def spelling(self, label: str, exclude_id: str | None = None) -> str | None:
         """How a label was first written, if it is in use in any case: a
         new "shower" is saved as the "Shower" you wrote first."""

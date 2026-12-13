@@ -1,5 +1,5 @@
 import { formatAmount, formatDraw } from "./format";
-import type { Suggestion, UnlabeledChange } from "./types";
+import type { LabelUse, Suggestion, UnlabeledChange } from "./types";
 
 const isPower = (unit: string) => /^(m|k|M)?W$/.test(unit);
 
@@ -344,4 +344,33 @@ export function labelsForEntity(
     );
   const ownKeys = new Set(own.map((l) => l.toLowerCase()));
   return [...own, ...all.filter((l) => !ownKeys.has(l.toLowerCase()))];
+}
+
+/** Labels longer than this are not offered as chips (a sentence is a note). */
+export const CHIP_LABEL_MAX = 30;
+
+/** The few labels offered as chips in the editor (at most `max`): short
+ * ones used on these entities, or on a meter of the same type (no "Sauna"
+ * on the gas chart), the most used first and, of those used alike, the
+ * most recent. With no entities: labels of general annotations. */
+export function labelChips(
+  uses: LabelUse[],
+  entities: string[],
+  kindOf: (entityId: string) => string | null,
+  max = 6
+): string[] {
+  const kinds = new Set(
+    entities.map(kindOf).filter((k): k is string => k !== null)
+  );
+  const relevant = (u: LabelUse) =>
+    entities.length
+      ? u.entity_ids.some(
+          (id) => entities.includes(id) || kinds.has(kindOf(id) ?? "")
+        )
+      : u.entity_ids.length === 0;
+  return uses
+    .filter((u) => u.label.length <= CHIP_LABEL_MAX && relevant(u))
+    .sort((a, b) => b.count - a.count || b.last_ms - a.last_ms)
+    .slice(0, max)
+    .map((u) => u.label);
 }

@@ -221,7 +221,8 @@ async def ws_labels(hass: HomeAssistant, connection, msg: dict[str, Any]) -> Non
         return
     labels = await hass.async_add_executor_job(store.labels)
     tags = await hass.async_add_executor_job(store.tags)
-    connection.send_result(msg["id"], {"labels": labels, "tags": tags})
+    uses = await hass.async_add_executor_job(store.label_uses)
+    connection.send_result(msg["id"], {"labels": labels, "tags": tags, "uses": uses})
 
 
 @websocket_api.websocket_command(
