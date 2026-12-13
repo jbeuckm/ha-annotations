@@ -136,8 +136,9 @@ describe("annotations-totals", () => {
     const ticks = [...chart.querySelectorAll(".axis span")].map(
       (s) => s.textContent
     );
-    expect(ticks[0]).toBe("$0.00");
-    expect(chart.querySelectorAll(".track")).toHaveLength(3);
+    expect(ticks[0]).toBe("$0");
+    // Labels only; Unlabeled is in the table.
+    expect(chart.querySelectorAll(".track")).toHaveLength(2);
     const widths = [...chart.querySelectorAll<HTMLElement>(".bar")].map((b) =>
       parseFloat(b.style.width)
     );

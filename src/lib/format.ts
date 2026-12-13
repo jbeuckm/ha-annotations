@@ -184,17 +184,18 @@ export function colorScheme(hass?: HassLike): "light" | "dark" {
 export function formatCost(
   value: number,
   currency: string,
-  locale?: string
+  locale?: string,
+  digits = 2
 ): string {
   try {
     return new Intl.NumberFormat(locale, {
       style: "currency",
       currency,
-      minimumFractionDigits: 2,
-      maximumFractionDigits: 2,
+      minimumFractionDigits: digits,
+      maximumFractionDigits: digits,
     }).format(value);
   } catch {
-    return `${value.toFixed(2)} ${currency}`;
+    return `${value.toFixed(digits)} ${currency}`;
   }
 }
 

@@ -298,7 +298,7 @@ export class AnnotationsLibrary extends LitElement {
           : html`<span class="label">${k.label}</span>`}
         <div class="muted">
           ${k.typical || "no measurements yet"}${k.typical_cost
-            ? ` · about ${formatCost(k.typical_cost.cost, k.typical_cost.currency, hass.locale?.language)} each at today's price`
+            ? ` · about ${formatCost(k.typical_cost.cost, k.typical_cost.currency, hass.locale?.language)} each at the current price`
             : ""}
           · last ${new Date(k.last).toLocaleDateString(hass.locale?.language)}
           ${k.forgotten ? " · not suggested" : ""}

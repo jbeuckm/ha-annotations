@@ -191,6 +191,9 @@ export class AnnotationsTotals extends LitElement {
       .axis span:first-child {
         transform: none;
       }
+      .axis span:last-child {
+        transform: translateX(-100%);
+      }
       .axis-title {
         grid-column: 2;
         text-align: center;
@@ -223,6 +226,13 @@ export class AnnotationsTotals extends LitElement {
       th.num {
         text-align: right;
         white-space: nowrap;
+      }
+      td.change,
+      th.change {
+        white-space: normal;
+      }
+      td.num .sub {
+        white-space: normal;
       }
       tr.unlabeled td {
         color: var(--secondary-text-color);
@@ -425,10 +435,11 @@ export class AnnotationsTotals extends LitElement {
   }
 
   private _chart(t: Totals, metric: ChartMetric) {
+    // Labels only: the meters' unlabeled use (often most of it) would
+    // dwarf them; it is in the table.
     const rows = t.rows.filter(
       (r) =>
-        (metric.kind !== "count" || !r.unlabeled) &&
-        (metric.value(r) > 0 || metric.value(r.previous) > 0)
+        !r.unlabeled && (metric.value(r) > 0 || metric.value(r.previous) > 0)
     );
     if (!rows.length) return nothing;
     const { ticks, max } = chartScale(rows, metric);
@@ -478,7 +489,12 @@ export class AnnotationsTotals extends LitElement {
         <div class="axis" aria-hidden="true">
           ${ticks.map(
             (v) =>
-              html`<span style="left: ${pct(v)}">${metric.format(v)}</span>`
+              html`<span style="left: ${pct(v)}"
+                >${metric.tick(
+                  v,
+                  ticks.every((x) => Number.isInteger(x))
+                )}</span
+              >`
           )}
         </div>
         <span class="axis-title">${metric.title}</span>
@@ -533,7 +549,7 @@ export class AnnotationsTotals extends LitElement {
             >`
           : nothing}
       </td>
-      <td class="num">
+      <td class="num change">
         ${change
           ? html`<span
               class=${r.change.cost && change !== "no change" ? direction : ""}
@@ -573,7 +589,7 @@ export class AnnotationsTotals extends LitElement {
                         <th class="num">Times</th>
                         <th class="used-col">Used</th>
                         <th class="num">Cost</th>
-                        <th class="num">vs last ${word}</th>
+                        <th class="num change">vs last ${word}</th>
                       </tr>
                     </thead>
                     <tbody>

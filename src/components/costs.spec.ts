@@ -195,7 +195,7 @@ describe("costs", () => {
     document.body.appendChild(el);
     await until(() => !!el.shadowRoot?.querySelector("tr"), "rows");
     const text = (el.shadowRoot!.textContent ?? "").replace(/\s+/g, " ");
-    expect(text).toContain("12–14 ft³ · about $0.16 each at today's price");
+    expect(text).toContain("12–14 ft³ · about $0.16 each at the current price");
   });
 
   it("adds the cost to a tile's last change", async () => {

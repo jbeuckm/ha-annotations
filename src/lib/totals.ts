@@ -53,6 +53,8 @@ export interface ChartMetric {
   title: string;
   value: (f: TotalsFigures) => number;
   format: (n: number) => string;
+  /** For axis ticks: whole units when the ticks are whole. */
+  tick: (n: number, whole: boolean) => string;
 }
 
 export function chartMetric(totals: Totals, locale?: string): ChartMetric {
@@ -65,6 +67,7 @@ export function chartMetric(totals: Totals, locale?: string): ChartMetric {
       title: `Cost (${currency})`,
       value: (f) => f.cost ?? 0,
       format: (n) => formatCost(n, currency, locale),
+      tick: (n, whole) => formatCost(n, currency, locale, whole ? 0 : 2),
     };
   const units = new Set(
     rows.flatMap((r) => [
@@ -80,6 +83,7 @@ export function chartMetric(totals: Totals, locale?: string): ChartMetric {
       value: (f) => f.amounts[unit] ?? 0,
       format: (n) =>
         `${n.toLocaleString(locale, { maximumFractionDigits: 1 })} ${unit}`,
+      tick: (n) => n.toLocaleString(locale, { maximumFractionDigits: 1 }),
     };
   }
   return {
@@ -87,6 +91,7 @@ export function chartMetric(totals: Totals, locale?: string): ChartMetric {
     title: "Times annotated",
     value: (f) => f.count,
     format: (n) => n.toLocaleString(locale),
+    tick: (n) => n.toLocaleString(locale),
   };
 }
 
