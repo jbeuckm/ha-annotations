@@ -57,11 +57,14 @@ describe("focus view and chart heights", () => {
     const { el } = await mount();
     el.addEntities(["sensor.gas"]);
     await until(() => charts(el).length === 1, "chart");
-    const select = el.shadowRoot!.querySelector(
-      "select.size"
-    ) as HTMLSelectElement;
-    select.value = "L";
-    select.dispatchEvent(new Event("change"));
+    // The height menu (an icon), its sizes by name.
+    const menu = el.shadowRoot!.querySelector("details.size")!;
+    expect(menu.querySelector("summary")!.getAttribute("aria-label")).toBe(
+      "Height of Gas"
+    );
+    const large = menu.querySelector<HTMLButtonElement>('[data-value="L"]')!;
+    expect(large.textContent!.trim()).toBe("Large");
+    large.click();
     await el.updateComplete;
     expect(charts(el)[0].plotHeight).toBe(240);
     expect(JSON.parse(window.localStorage.getItem(HEIGHTS_KEY)!)).toEqual({

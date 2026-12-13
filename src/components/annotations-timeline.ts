@@ -10,6 +10,15 @@ import {
   rejectGuess,
 } from "../lib/api";
 import { amountText } from "../lib/labels";
+import {
+  HA_TAGS,
+  MDI_HEIGHT,
+  actionChip,
+  alertBox,
+  menu,
+  whenDefined,
+  type MenuItem,
+} from "../lib/ha";
 import { meterColor, meterKind } from "../lib/meters";
 import {
   amountOver,
@@ -318,6 +327,16 @@ export class AnnotationsTimeline extends LitElement {
         align-items: center;
         gap: 6px;
         padding: 8px 16px;
+        /* Kept in view while the charts scroll under it. */
+        position: sticky;
+        top: 0;
+        z-index: 4;
+        background: var(--card-background-color, #fff);
+        border-bottom: 1px solid var(--divider-color, #e0e0e0);
+      }
+      nav .period-select,
+      nav details.more {
+        display: none;
       }
       nav .range {
         flex: 1 1 12em;
@@ -331,13 +350,31 @@ export class AnnotationsTimeline extends LitElement {
       /* In a card or on a phone: the period on its own line, the buttons
        * on one line under it. */
       @container (max-width: 600px) {
-        nav .range {
-          order: -1;
-          flex-basis: 100%;
-          text-align: left;
+        /* On a phone: one row of period, Bars | Total and Compare; moving
+         * and zooming are in the ⋮ menu (and on the chart, by touch). */
+        nav {
+          flex-wrap: nowrap;
+          gap: 4px;
+          padding: 4px 8px;
         }
-        .steps {
-          margin-left: auto;
+        nav .range,
+        nav > button,
+        nav .steps {
+          display: none;
+        }
+        nav .period-select,
+        nav details.more {
+          display: inline-block;
+        }
+        nav .period-select {
+          min-width: 0;
+          flex: 1 1 auto;
+        }
+        nav .compare select {
+          max-width: 34vw;
+        }
+        nav details.more .menu-items {
+          right: 0;
         }
       }
       nav button[aria-pressed="true"] {
@@ -582,15 +619,8 @@ export class AnnotationsTimeline extends LitElement {
         font-weight: 600;
       }
       .hint {
-        display: flex;
-        flex-wrap: wrap;
-        align-items: center;
-        gap: 4px 12px;
-        margin: 0 16px 8px;
-        padding: 6px 10px;
-        border-radius: 6px;
-        font-size: 0.9em;
-        background: var(--secondary-background-color, #f3f3f3);
+        margin: 8px 16px;
+        font-size: 0.95em;
       }
       .guess-list {
         flex-basis: 100%;
@@ -697,6 +727,9 @@ export class AnnotationsTimeline extends LitElement {
 
   connectedCallback(): void {
     super.connectedCallback();
+    // Home Assistant's chips, alert and switches, once its frontend has
+    // loaded them.
+    whenDefined(this, HA_TAGS);
     this._subscribed = false;
     if (typeof ResizeObserver !== "undefined") {
       this._laneObserver = new ResizeObserver((entries) => {
@@ -811,16 +844,15 @@ export class AnnotationsTimeline extends LitElement {
     // Never filled in: a filled chip reads as selected, and these only open
     // charts (none of them is "on" while its charts aren't shown).
     const opener = (cls: string, label: string, ids: string[]) =>
-      html`<button
-        class="${cls} ${firstRun ? "" : "chip"}"
-        ?disabled=${!fresh(ids).length}
-        title=${fresh(ids).length
+      actionChip({
+        cls,
+        label: `${label} (${ids.length})`,
+        disabled: !fresh(ids).length,
+        title: fresh(ids).length
           ? `Open ${names(fresh(ids))}`
-          : "All shown already"}
-        @click=${() => this.addEntities(fresh(ids))}
-      >
-        ${label} (${ids.length})
-      </button>`;
+          : "All shown already",
+        onClick: () => this.addEntities(fresh(ids)),
+      });
     return html`<span
         class="openers ${firstRun ? "first-actions" : ""}"
         role="group"
@@ -837,18 +869,17 @@ export class AnnotationsTimeline extends LitElement {
           ? opener("open-annotated", "Entities with annotations", annotated)
           : nothing}
         ${recent.length || firstRun
-          ? html`<button
-              class="open-recent ${firstRun ? "" : "chip"}"
-              aria-expanded=${this._recentOpen ? "true" : "false"}
-              aria-controls="recent-list"
-              ?disabled=${!recent.length}
-              title=${recent.length
+          ? actionChip({
+              cls: "open-recent",
+              label: `Recent ${this._recentOpen ? "▴" : "▾"}`,
+              expanded: this._recentOpen,
+              controls: "recent-list",
+              disabled: !recent.length,
+              title: recent.length
                 ? "Entities viewed or annotated lately, newest first"
-                : "Nothing viewed or annotated yet"}
-              @click=${() => (this._recentOpen = !this._recentOpen)}
-            >
-              Recent ${this._recentOpen ? "▴" : "▾"}
-            </button>`
+                : "Nothing viewed or annotated yet",
+              onClick: () => (this._recentOpen = !this._recentOpen),
+            })
           : nothing}
         ${firstRun
           ? html`<button
@@ -2467,45 +2498,40 @@ export class AnnotationsTimeline extends LitElement {
     const focused = this._focus === id;
     const size =
       focused && this._focusHeight === null ? null : sizeName(this.plotFor(id));
-    return html`<select
-        class="size"
-        aria-label="Height of ${name}"
-        title="Chart height"
-        @change=${(e: Event) => {
-          const value = (e.target as HTMLSelectElement).value;
-          const chosen = SIZES.find((s) => s.name === value);
-          if (chosen) this._setHeight(id, chosen.px);
-        }}
-      >
-        ${size
-          ? nothing
-          : html`<option value="" selected>
-              ${focused ? "Tall" : "Custom"}
-            </option>`}
-        ${SIZES.map(
-          (s) =>
-            html`<option value=${s.name} ?selected=${size === s.name}>
-              ${s.name}
-            </option>`
-        )}
-      </select>
-      ${focused
-        ? html`<button
-            class="full"
-            aria-pressed=${this._full ? "true" : "false"}
-            title=${this._full ? "Leave full screen" : "Fill the screen"}
-            @click=${() => void this._setFull(!this._full)}
-          >
-            ${this._full ? "Exit full screen" : "Full screen"}
-          </button>`
-        : html`<button
-            class="focus"
-            aria-label="Focus on ${name}"
-            title="Show only ${name}, tall"
-            @click=${() => this.focusOn(id)}
-          >
-            Focus
-          </button>`}`;
+    const SIZE_NAMES: Record<string, string> = {
+      S: "Small",
+      M: "Medium",
+      L: "Large",
+      XL: "Extra large",
+    };
+    return html`${menu({
+      label: `Height of ${name}`,
+      icon: MDI_HEIGHT,
+      className: "size",
+      items: SIZES.map((s) => ({
+        text: SIZE_NAMES[s.name] ?? s.name,
+        value: s.name,
+        checked: size === s.name,
+        action: () => this._setHeight(id, s.px),
+      })),
+    })}
+    ${focused
+      ? html`<button
+          class="full"
+          aria-pressed=${this._full ? "true" : "false"}
+          title=${this._full ? "Leave full screen" : "Fill the screen"}
+          @click=${() => void this._setFull(!this._full)}
+        >
+          ${this._full ? "Exit full screen" : "Full screen"}
+        </button>`
+      : html`<button
+          class="focus"
+          aria-label="Focus on ${name}"
+          title="Show only ${name}, tall"
+          @click=${() => this.focusOn(id)}
+        >
+          Focus
+        </button>`}`;
   }
 
   /** The bar under a chart: drag it (or use the arrow keys) to make the
@@ -2615,7 +2641,76 @@ export class AnnotationsTimeline extends LitElement {
           : `${when(range.from, true)} – ${when(range.to, !sameDay)}`;
     const inView = (c: UnlabeledChange) =>
       c.start_ms <= range.to && c.end_ms >= range.from;
+    const periodValue = day ?? (preset ? String(span) : "");
+    const more: MenuItem[] = [
+      {
+        text: `Back ${duration(span / 2)}`,
+        cls: "more-back",
+        action: () => this.go(pan(range, -0.5)),
+      },
+      {
+        text: `Forward ${duration(span / 2)}`,
+        cls: "more-forward",
+        action: () => this.go(pan(range, 0.5)),
+      },
+      {
+        text: `Zoom out to ${duration(span * 2)}`,
+        action: () => this.go(zoom(range, 2)),
+      },
+      {
+        text: `Zoom in to ${duration(span / 2)}`,
+        action: () => this.go(zoom(range, 0.5)),
+      },
+      ...(preset
+        ? []
+        : [
+            {
+              text: `Reset zoom (last ${duration(this._preset)})`,
+              action: () => this._period(this._preset),
+            },
+          ]),
+      {
+        text: this._showChanges
+          ? "Hide unlabeled changes"
+          : "Show unlabeled changes",
+        action: () => {
+          this._showChanges = !this._showChanges;
+          this._saveRows();
+          void this._loadChanges();
+        },
+      },
+      {
+        text: "How to annotate",
+        action: () => (this._hint = true),
+      },
+    ];
     return html`<nav aria-label="Period">
+        <select
+          class="period-select"
+          aria-label="Period"
+          @change=${(e: Event) => {
+            const v = (e.target as HTMLSelectElement).value;
+            if (v === "today" || v === "yesterday") this._day(v);
+            else if (v) this._period(Number(v));
+          }}
+        >
+          ${periodValue
+            ? nothing
+            : html`<option value="" selected>${duration(span)}</option>`}
+          <option value="today" ?selected=${day === "today"}>Today</option>
+          <option value="yesterday" ?selected=${day === "yesterday"}>
+            Yesterday
+          </option>
+          ${PERIODS.map(
+            (p) =>
+              html`<option
+                value=${String(p.ms)}
+                ?selected=${!day && Math.abs(span - p.ms) < 60_000}
+              >
+                Last ${periodName(p.ms)}
+              </option>`
+          )}
+        </select>
         ${(["today", "yesterday"] as const).map(
           (which) =>
             html`<button
@@ -2638,7 +2733,12 @@ export class AnnotationsTimeline extends LitElement {
             </button>`
         )}
         <span class="range">${label}</span>
-        ${this._renderCompare()}
+        ${this.entities ? nothing : this._barsToggle()} ${this._renderCompare()}
+        ${menu({
+          label: "More: move, zoom, unlabeled changes",
+          className: "more",
+          items: more,
+        })}
         <span class="steps">
           ${preset
             ? nothing
@@ -2722,16 +2822,17 @@ export class AnnotationsTimeline extends LitElement {
             ></annotation-chart>
           </div>`}
       ${this._hint && !this.entities && rows.length
-        ? html`<div class="hint" role="note">
-            <span
-              ><b>Drag across a chart</b> to annotate a range, or <b>tap</b> for
-              a moment; tap an annotation to edit it. Hover, or press and hold
-              on a phone, to read a value. Ctrl/⌘ + scroll or pinch to zoom;
-              drag the time axis to pan.</span
-            >
-            <button class="quiet" @click=${() => this._dismissHint()}>
-              Got it
-            </button>
+        ? html`<div class="hint">
+            ${alertBox(
+              "info",
+              html`<b>Drag across a chart</b> to annotate a range, or
+                <b>tap</b> for a moment; tap an annotation to edit it. Hover, or
+                press and hold on a phone, to read a value. Ctrl/⌘ + scroll or
+                pinch to zoom; drag the time axis to pan.`,
+              html`<button class="quiet" @click=${() => this._dismissHint()}>
+                Got it
+              </button>`
+            )}
           </div>`
         : nothing}
       <div class="rows">

@@ -149,7 +149,9 @@ export class AnnotationsPanel extends LitElement {
       margin: 16px auto;
       background: var(--card-background-color, #fff);
       border-radius: var(--ha-card-border-radius, 12px);
-      overflow: hidden;
+      /* Clipped to the rounded corners, but not a scroll box: the
+       * timeline's toolbar stays in view while the page scrolls. */
+      overflow: clip;
     }
   `;
 
