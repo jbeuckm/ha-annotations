@@ -386,7 +386,7 @@ describe("annotation-chart axes and readout", () => {
     const more = root.querySelector<HTMLButtonElement>("button.more")!;
     expect(more.textContent!.trim()).toBe("Mark 3 more");
     expect(root.querySelector(".summary")!.textContent).toContain(
-      "The 8 biggest changes are marked."
+      "The 8 biggest unlabeled uses are outlined."
     );
     more.click();
     await chart.updateComplete;
@@ -433,5 +433,39 @@ describe("annotation-chart, crowded", () => {
     const unit = root.querySelector("text.unit")!;
     expect(unit.textContent).toBe("kWh/day");
     expect(unit.getAttribute("text-anchor")).toBe("start");
+  });
+});
+
+describe("annotation-chart, the line under it", () => {
+  it("says the small grey uses in plain words, with no count of nothing", async () => {
+    const H = 3_600_000;
+    const M = 60_000;
+    const chart = document.createElement("annotation-chart") as AnnotationChart;
+    chart.entityId = "sensor.gas";
+    chart.unit = "ft³";
+    chart.cumulative = true;
+    chart.time = { language: "en-US", timeZone: "UTC", hour12: true };
+    chart.range = { from: 0, to: 24 * H };
+    chart.points = [
+      [0, 1],
+      [24 * H, 300],
+    ];
+    chart.changes = Array.from({ length: 31 }, (_, i) => ({
+      start_ms: i * 40 * M,
+      end_ms: i * 40 * M + 5 * M,
+      kind: "usage",
+      amount: 8,
+      suggestions: [],
+    }));
+    document.body.appendChild(chart);
+    await chart.updateComplete;
+    const said = chart
+      .shadowRoot!.querySelector(".summary")
+      ?.textContent?.replace(/\s+/g, " ")
+      .trim();
+    expect(said).toMatch(
+      /small uses \(about 8 ft³ each\) aren't labeled — shaded grey\./
+    );
+    expect(said).not.toMatch(/^0 /);
   });
 });

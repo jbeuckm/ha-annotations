@@ -1623,7 +1623,8 @@ export class AnnotationChart extends LitElement {
       { kind: "usage", amount: bg.typical, start_ms: 0, end_ms: null },
       this.unit
     );
-    return `${bg.count} small ${bg.count === 1 ? "one is" : "ones are"} shaded grey${each ? `, about ${each} each` : ""}`;
+    const n = bg.count;
+    return `${n} small ${n === 1 ? "use" : "uses"}${each ? ` (about ${each} each)` : ""} ${n === 1 ? "isn't" : "aren't"} labeled — shaded grey`;
   }
 
   /** General annotations behind everything: a faint full-height band for a
@@ -1883,10 +1884,10 @@ export class AnnotationChart extends LitElement {
     };
   }
 
-  /** One line under the chart: how many changes are marked, how many small
-   * ones are shaded instead, and a button for the marks left out:
-   * "The 8 biggest changes are marked; 475 small ones are shaded grey,
-   * about 300 W each. Mark 85 more". */
+  /** One line under the chart, in plain words: what is outlined, what is
+   * shaded, and a button for the outlines left out: "The 8 biggest
+   * unlabeled uses are outlined; 31 small uses (about 8 ft³ each) aren't
+   * labeled — shaded grey. Mark 85 more". */
   protected updated(): void {
     const box = this.renderRoot.querySelector<HTMLElement>(".readout");
     if (box) clampInside(box, this._width);
@@ -1912,12 +1913,18 @@ export class AnnotationChart extends LitElement {
     const { background, hidden, shown } = layout.calm;
     if (!background && !hidden && !this._all) return nothing;
     const n = shown.length;
-    const marked = hidden
-      ? `The ${n} biggest changes are marked`
-      : `${n} ${n === 1 ? "change is" : "changes are"} marked`;
+    const parts = [
+      hidden
+        ? `The ${n} biggest unlabeled uses are outlined`
+        : n
+          ? `${n} unlabeled ${n === 1 ? "use is" : "uses are"} outlined`
+          : "",
+      background ? this._backgroundText() : "",
+    ].filter((p) => p);
+    const said = parts.join("; ");
     return html`<div class="summary">
       <span class="background-text"
-        >${marked}${background ? `; ${this._backgroundText()}` : ""}.</span
+        >${said ? `${said[0].toUpperCase()}${said.slice(1)}.` : ""}</span
       >
       ${hidden
         ? html`<button class="more" @click=${() => (this._all = true)}>
