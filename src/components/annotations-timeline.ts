@@ -644,6 +644,9 @@ export class AnnotationsTimeline extends LitElement {
     if (this.syncUrl) {
       window.addEventListener("popstate", this._onPopState);
       this._readHash();
+      // No period in the address (opened from the sidebar): the one last
+      // chosen in this browser.
+      if (!this._restored) this._restoreSavedPeriod();
     }
     document.addEventListener("fullscreenchange", this._onFullscreen);
     this.addEventListener("keydown", this._onEscape);
@@ -932,10 +935,14 @@ export class AnnotationsTimeline extends LitElement {
 
   private _writeHash(push: boolean) {
     if (!this.syncUrl) return;
+    const today =
+      whichDay(this.range, Date.now(), timeOpts(this.hass).timeZone) ===
+      "today";
     const hash = viewHash({
       range: this.range,
       focus: this._focus,
       ...(this._rolling ? { last: this.range.to - this.range.from } : {}),
+      ...(today ? { day: "today" as const } : {}),
     });
     if (hash === this._hash) return;
     this._hash = hash;
@@ -958,14 +965,41 @@ export class AnnotationsTimeline extends LitElement {
     const hash = window.location.hash;
     if (hash === this._hash) return;
     this._hash = hash;
-    const view = parseViewHash(hash, Date.now());
-    if (view.range) this.range = view.range;
-    this._rolling = view.range ? isLive(view.range, Date.now()) : this._rolling;
+    const now = Date.now();
+    const view = parseViewHash(hash, now);
+    if (view.day === "today")
+      view.range = dayRange("today", now, timeOpts(this.hass).timeZone);
+    if (view.range) {
+      this.range = view.range;
+      this._restored = true;
+      if (view.last) this._preset = view.last;
+    }
+    this._rolling = view.range ? isLive(view.range, now) : this._rolling;
     this._focus = view.focus;
     if (view.focus) this._plot(view.focus);
   }
 
   private _onPopState = () => this._readHash();
+
+  /** The period was set from the address or this browser's last choice
+   * (a card's `hours` doesn't replace it). */
+  private _restored = false;
+
+  /** The period last chosen with its button (Today, Yesterday, 6 h…), as
+   * this browser remembers it. */
+  private _restoreSavedPeriod() {
+    const saved = loadPeriod();
+    if (!saved) return;
+    const now = Date.now();
+    if (saved.day) {
+      this.range = dayRange(saved.day, now, timeOpts(this.hass).timeZone);
+    } else if (saved.last) {
+      this.range = lastPeriod(saved.last, now);
+      this._preset = saved.last;
+    } else return;
+    this._rolling = isLive(this.range, now);
+    this._restored = true;
+  }
 
   private _onFullscreen = () => {
     if (!document.fullscreenElement && this._full) this._full = false;
@@ -1122,7 +1156,7 @@ export class AnnotationsTimeline extends LitElement {
     // shows up as changed on the first update too, with no old value.
     const rangeMoved =
       changed.has("range") && changed.get("range") !== undefined;
-    if (changed.has("hours") && !rangeMoved && this.hours) {
+    if (changed.has("hours") && !rangeMoved && this.hours && !this._restored) {
       this.range = lastPeriod(this.hours * HOUR, Date.now());
       this._preset = this.hours * HOUR;
     }
@@ -1510,11 +1544,13 @@ export class AnnotationsTimeline extends LitElement {
 
   private _period(ms: number) {
     this._preset = ms;
+    if (this.syncUrl) savePeriod({ last: ms });
     this.go(lastPeriod(ms, Date.now()));
   }
 
   /** Today so far (rolling, from midnight) or all of yesterday. */
   private _day(which: "today" | "yesterday") {
+    if (this.syncUrl) savePeriod({ day: which });
     this.go(dayRange(which, Date.now(), timeOpts(this.hass).timeZone));
   }
 
@@ -2607,6 +2643,37 @@ function saveShownCharts(ids: string[]) {
     shownStore().setItem(SHOWN_KEY, JSON.stringify(ids));
   } catch {
     // Kept for this timeline only.
+  }
+}
+
+const PERIOD_KEY = "annotations.timeline.period";
+
+interface SavedPeriod {
+  day?: "today" | "yesterday";
+  last?: number;
+}
+
+/** The period button last chosen in this browser. */
+function loadPeriod(): SavedPeriod | null {
+  try {
+    const saved = JSON.parse(
+      window.localStorage.getItem(PERIOD_KEY) ?? "null"
+    ) as SavedPeriod | null;
+    if (saved?.day === "today" || saved?.day === "yesterday")
+      return { day: saved.day };
+    if (typeof saved?.last === "number" && saved.last > 0)
+      return { last: saved.last };
+  } catch {
+    // Storage unavailable: the default period.
+  }
+  return null;
+}
+
+function savePeriod(period: SavedPeriod) {
+  try {
+    window.localStorage.setItem(PERIOD_KEY, JSON.stringify(period));
+  } catch {
+    // Not remembered.
   }
 }
 

@@ -113,4 +113,19 @@ describe("deep links", () => {
     expect(parseViewHash("#from=5&to=1")).toEqual({ range: null, focus: null });
     expect(viewHash({ range: null, focus: null })).toBe("");
   });
+
+  it("keeps Today as today, not as hours ending now", () => {
+    const hash = viewHash({
+      range: { from: 1000, to: 5000 },
+      focus: null,
+      last: 4000,
+      day: "today",
+    });
+    expect(hash).toBe("#day=today");
+    expect(parseViewHash(hash)).toEqual({
+      range: null,
+      focus: null,
+      day: "today",
+    });
+  });
 });

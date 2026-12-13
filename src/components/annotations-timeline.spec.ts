@@ -322,6 +322,34 @@ describe("annotations-timeline", () => {
     window.localStorage.clear();
   });
 
+  it("remembers Per hour and a dismissed tip in this browser", async () => {
+    const first = await mount({
+      "annotations/list": () => ({ annotations: [SHOWER] }),
+    });
+    await until(
+      () => !!first.el.shadowRoot?.querySelector("button.rate"),
+      "Per hour"
+    );
+    const root = first.el.shadowRoot!;
+    expect(root.querySelector(".hint")).not.toBeNull();
+    root.querySelector<HTMLButtonElement>(".hint button")!.click();
+    root.querySelector<HTMLButtonElement>("button.rate")!.click();
+    await first.el.updateComplete;
+    document.body.replaceChildren();
+    // The next visit.
+    const next = await mount();
+    await until(
+      () => !!next.el.shadowRoot?.querySelector("button.rate"),
+      "Per hour"
+    );
+    expect(
+      next.el
+        .shadowRoot!.querySelector("button.rate")!
+        .getAttribute("aria-pressed")
+    ).toBe("true");
+    expect(next.el.shadowRoot!.querySelector(".hint")).toBeNull();
+  });
+
   it("adds an entity by its name, and says when there is none", async () => {
     const { hass } = fakeHass();
     expect(findEntity(hass, "sensor.gas")).toBe("sensor.gas");

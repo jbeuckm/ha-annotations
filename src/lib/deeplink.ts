@@ -119,11 +119,15 @@ export interface ViewState {
   focus: string | null;
   /** A rolling period ending now (`#last=86400000`), in ms. */
   last?: number;
+  /** Today so far (`#day=today`): from midnight, in HA's time zone. */
+  day?: "today";
 }
 
 export function viewHash(state: ViewState): string {
   const params = new URLSearchParams();
-  if (state.last) {
+  if (state.day) {
+    params.set("day", state.day);
+  } else if (state.last) {
     params.set("last", String(Math.round(state.last)));
   } else if (state.range) {
     params.set("from", String(Math.round(state.range.from)));
@@ -139,6 +143,15 @@ export function parseViewHash(
   now: number = Date.now()
 ): ViewState {
   const params = new URLSearchParams(hash.replace(/^#/, ""));
+  if (params.get("day") === "today") {
+    // The range is the caller's: midnight depends on HA's time zone.
+    const focus = params.get("focus");
+    return {
+      range: null,
+      focus: focus && ENTITY.test(focus) ? focus : null,
+      day: "today",
+    };
+  }
   const last = Number(params.get("last"));
   if (params.has("last") && Number.isFinite(last) && last > 0) {
     const focus = params.get("focus");

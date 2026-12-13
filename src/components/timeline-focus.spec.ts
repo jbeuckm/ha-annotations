@@ -143,6 +143,48 @@ describe("links and the URL", () => {
     document.body.appendChild(again);
     expect(again.range).toEqual({ from: 1000, to: 3_601_000 });
     expect(again["_focus"]).toBe("sensor.gas");
+    // Still so once drawn (the default 24 h doesn't replace it).
+    await again.updateComplete;
+    expect(again.range).toEqual({ from: 1000, to: 3_601_000 });
+    history.replaceState(null, "", "/");
+  });
+
+  it("remembers the period chosen, Today included, in this browser", async () => {
+    history.replaceState(null, "", "/annotations");
+    const open = async () => {
+      const el = document.createElement(
+        "annotations-timeline"
+      ) as AnnotationsTimeline;
+      el.syncUrl = true;
+      el.hass = fakeHass().hass;
+      document.body.appendChild(el);
+      await el.updateComplete;
+      return el;
+    };
+    const pressed = (el: AnnotationsTimeline) =>
+      [...el.shadowRoot!.querySelectorAll("nav button[aria-pressed=true]")].map(
+        (b) => b.textContent!.trim()
+      );
+    const el = await open();
+    el.shadowRoot!.querySelector<HTMLButtonElement>(".day-today")!.click();
+    await el.updateComplete;
+    expect(location.hash).toBe("#day=today");
+    document.body.replaceChildren();
+    // A reload: Today from the address.
+    expect(pressed(await open())).toEqual(["Today"]);
+    document.body.replaceChildren();
+    // From the sidebar (no address): Today from this browser.
+    history.replaceState(null, "", "/annotations");
+    expect(pressed(await open())).toEqual(["Today"]);
+    document.body.replaceChildren();
+    history.replaceState(null, "", "/annotations");
+    const next = await open();
+    [...next.shadowRoot!.querySelectorAll<HTMLButtonElement>("nav button")]
+      .find((b) => b.textContent!.trim() === "7 d")!
+      .click();
+    document.body.replaceChildren();
+    history.replaceState(null, "", "/annotations");
+    expect(pressed(await open())).toEqual(["7 d"]);
     history.replaceState(null, "", "/");
   });
 });
