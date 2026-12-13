@@ -694,6 +694,9 @@ async def _async_unlabeled(
         "jumps": [],
         "entity_ids": [],
         "hourly": False,
+        # Each meter's whole use and cost over the period, labelled or not:
+        # the Totals headline. Taken out of the row by `async_totals`.
+        "meters": {},
     }
     for key, meter in meters.items():
         attrs = pricer.attributes(meter)
@@ -721,6 +724,17 @@ async def _async_unlabeled(
         row["amounts"][meter] = value
         row["units"][meter] = shown
         row["entity_ids"].append(meter)
+        whole = convert(used, unit, shown) if shown != unit else used
+        source = next((s for s in pricer.sources if s["key"] == key), None)
+        entry: dict[str, Any] = {
+            "kind": meter_kind(source, attrs),
+            "amount": whole,
+            "unit": shown,
+            "cost": None,
+            "currency": None,
+            "partial_since": None,
+        }
+        row["meters"][meter] = entry
         # An hour's statistics are no single jump.
         jump = None if stats else biggest_jump(clean, start_ms, end_ms)
         if jump is not None and rest > 0 and jump[1] > JUMP_SHARE * rest:
@@ -728,7 +742,6 @@ async def _async_unlabeled(
             row["jumps"].append(
                 {"entity_id": meter, "at": int(jump[0]), "amount": size, "unit": shown}
             )
-        source = next((s for s in pricer.sources if s["key"] == key), None)
         cost = await _async_meter_cost(pricer, source, clean, start_ms, end_ms)
         if cost is None:
             if rest > 0:
@@ -741,6 +754,7 @@ async def _async_unlabeled(
                     )
             continue
         money, currency, since = cost
+        entry.update(cost=money, currency=currency, partial_since=since)
         if since is not None:
             row["partial_since"] = max(row["partial_since"] or 0, since)
         # Only what the labels cost where the meter was priced too.
@@ -888,6 +902,10 @@ async def async_totals(
                 row = await _async_unlabeled(hass, pricer, found, *span)
             if row is not None:
                 rows[UNLABELED_KEY] = row
+    meters = headline(
+        (current.get(UNLABELED_KEY) or {}).pop("meters", None) or {},
+        (previous.get(UNLABELED_KEY) or {}).pop("meters", None) or {},
+    )
     return {
         "period": period,
         "start": window[0],
@@ -902,10 +920,58 @@ async def async_totals(
         "units": _units(current, previous),
         "priced": bool(pricer.sources),
         "rows": compare_rows(current, previous),
+        "meters": meters,
     }
 
 
 COMPARE = ("previous", "elapsed")
+
+# Meter kinds by device class, where the Energy dashboard doesn't say.
+_KIND_BY_CLASS = {"energy": "electricity", "gas": "gas", "water": "water"}
+
+
+def meter_kind(source: dict[str, Any] | None, attributes: dict[str, Any]) -> str | None:
+    """ "electricity", "gas" or "water": the Energy source's kind, else the
+    meter's device class; None for anything else."""
+    if source is not None and source.get("kind"):
+        return source["kind"]
+    return _KIND_BY_CLASS.get(str(attributes.get("device_class") or ""))
+
+
+def headline(
+    now: dict[str, dict[str, Any]], before: dict[str, dict[str, Any]]
+) -> list[dict[str, Any]]:
+    """Each meter's whole use and cost this period and the one before (to
+    the same point when compared so far), labelled or not: the Totals
+    headline, "This week so far $X vs last week, same time $Y". Meters
+    of a kind in the order electricity, gas, water, then the rest."""
+    order = {"electricity": 0, "gas": 1, "water": 2}
+    out = []
+    for meter in list(now) + [m for m in before if m not in now]:
+        a, b = now.get(meter), before.get(meter)
+        first = a or b or {}
+
+        def figures(f: dict[str, Any] | None) -> dict[str, Any] | None:
+            if f is None:
+                return None
+            return {
+                "amount": round(f["amount"], 3),
+                "cost": None if f.get("cost") is None else round(f["cost"], 2),
+                "currency": f.get("currency"),
+                "partial_since": f.get("partial_since"),
+            }
+
+        out.append(
+            {
+                "entity_id": meter,
+                "kind": first.get("kind"),
+                "unit": first.get("unit", ""),
+                "now": figures(a),
+                "previous": figures(b),
+            }
+        )
+    out.sort(key=lambda m: (order.get(m["kind"] or "", 3), m["entity_id"]))
+    return out
 
 
 def _units(*groups: dict[str, dict[str, Any]]) -> dict[str, str]:

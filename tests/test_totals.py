@@ -363,6 +363,53 @@ def it_shows_the_meters_unlabeled_use(house):
     assert rest["previous"]["amounts"] == {"sensor.water_meter": pytest.approx(5)}
 
 
+def it_heads_totals_with_each_meters_whole_use(house):
+    found = totals(house, period="day", anchor_ms=ms(local(2026, 12, 9, 12)))
+    # Shower 10 + bath 20 + the 5 gal leak: labelled and not, all of it.
+    assert found["meters"] == [
+        {
+            "entity_id": "sensor.water_meter",
+            "kind": "water",
+            "unit": "gal",
+            "now": {
+                "amount": pytest.approx(35),
+                "cost": pytest.approx(0.35),
+                "currency": "USD",
+                "partial_since": None,
+            },
+            "previous": {
+                "amount": pytest.approx(35),
+                "cost": pytest.approx(0.35),
+                "currency": "USD",
+                "partial_since": None,
+            },
+        }
+    ]
+    # Not left on the Unlabeled row.
+    assert "meters" not in found["rows"][-1]
+
+
+def it_orders_the_headline_by_kind():
+    from custom_components.annotations.costs import headline
+
+    entry = {"amount": 1.0, "unit": "x", "cost": None, "currency": None}
+    found = headline(
+        {
+            "sensor.water": {**entry, "kind": "water"},
+            "sensor.gas": {**entry, "kind": "gas"},
+            "sensor.grid": {**entry, "kind": "electricity"},
+        },
+        {"sensor.old": {**entry, "kind": None}},
+    )
+    assert [m["entity_id"] for m in found] == [
+        "sensor.grid",
+        "sensor.gas",
+        "sensor.water",
+        "sensor.old",
+    ]
+    assert found[-1]["now"] is None and found[0]["previous"] is None
+
+
 def it_prices_unlabeled_use_where_it_can(house, monkeypatch):
     # A water price sensor whose history starts on Wednesday, Dec 9.
     since = ms(DAY0) + 2 * 24 * H
