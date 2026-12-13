@@ -81,3 +81,34 @@ describe("General-lane labels", () => {
       expect(spans[k][0]).toBeGreaterThanOrEqual(spans[k - 1][1]);
   });
 });
+
+describe("narrow ranges over a week", () => {
+  it("are one mark with a count when close together", () => {
+    const H = 3_600_000;
+    const range = { from: 0, to: 7 * 24 * H };
+    const shower = (id: string, start: number) => ({
+      id,
+      start,
+      end: start + 15 * 60_000,
+      label: "Shower",
+      note: "",
+      tags: [],
+      entity_ids: ["sensor.water"],
+      color: null,
+    });
+    const found = clusterMoments(
+      [
+        shower("a", 24 * H),
+        shower("b", 24 * H + 2 * H),
+        shower("c", 4 * 24 * H),
+      ],
+      range,
+      700,
+      undefined,
+      6
+    );
+    expect(found.clusters).toHaveLength(1);
+    expect(found.clusters[0].items.map((a) => a.id)).toEqual(["a", "b"]);
+    expect(found.others.map((a) => a.id)).toEqual(["c"]);
+  });
+});

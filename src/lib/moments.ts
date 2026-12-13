@@ -21,14 +21,21 @@ export function clusterMoments(
   annotations: Annotation[],
   range: Range,
   width: number,
-  minPx = CLUSTER_PX
+  minPx = CLUSTER_PX,
+  /** Ranges narrower than this (px) cluster like moments: a week or a
+   * month of showers is otherwise a row of hairlines. 0: moments only. */
+  narrowPx = 0
 ): { others: Annotation[]; clusters: MomentCluster[] } {
+  const narrow = (a: Annotation) =>
+    a.end === null ||
+    (narrowPx > 0 &&
+      xOf(a.end, range, width) - xOf(a.start, range, width) < narrowPx);
   const moments = annotations
-    .filter(
-      (a) => a.end === null && a.start >= range.from && a.start <= range.to
-    )
+    .filter((a) => narrow(a) && a.start >= range.from && a.start <= range.to)
     .sort((a, b) => a.start - b.start);
-  const others = annotations.filter((a) => a.end !== null);
+  const others = annotations.filter(
+    (a) => a.end !== null && !moments.includes(a)
+  );
   const clusters: MomentCluster[] = [];
   let group: Annotation[] = [];
   const flush = () => {

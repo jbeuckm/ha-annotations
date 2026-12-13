@@ -393,3 +393,45 @@ describe("annotation-chart axes and readout", () => {
     expect(root.querySelectorAll("[data-change]").length).toBe(11);
   });
 });
+
+describe("annotation-chart, crowded", () => {
+  it("counts the labels with no room in a +N, and keeps the unit whole", async () => {
+    const H = 3_600_000;
+    const chart = document.createElement("annotation-chart") as AnnotationChart;
+    chart.entityId = "sensor.gas";
+    chart.unit = "kWh";
+    chart.cumulative = true;
+    chart.rate = true;
+    chart.time = { language: "en-GB", timeZone: "UTC", hour12: false };
+    chart.range = { from: 0, to: 7 * 24 * H };
+    chart.points = [
+      [0, 1],
+      [7 * 24 * H, 100],
+    ];
+    chart.annotations = Array.from({ length: 14 }, (_, i) => ({
+      id: `a${i}`,
+      start: 3 * 24 * H + i * 3 * H,
+      end: 3 * 24 * H + i * 3 * H + 2.5 * H,
+      label: `Something long number ${i}`,
+      note: "",
+      tags: [],
+      entity_ids: ["sensor.gas"],
+      color: null,
+    }));
+    document.body.appendChild(chart);
+    await chart.updateComplete;
+    const root = chart.shadowRoot!;
+    const more = root.querySelector(".more-labels");
+    expect(more?.textContent).toMatch(/^\+\d+/);
+    // Two rows over a week, at most.
+    const rows = new Set(
+      [...root.querySelectorAll("text.band-label:not(.more-labels)")].map((t) =>
+        t.getAttribute("y")
+      )
+    );
+    expect(rows.size).toBeLessThanOrEqual(2);
+    const unit = root.querySelector("text.unit")!;
+    expect(unit.textContent).toBe("kWh/day");
+    expect(unit.getAttribute("text-anchor")).toBe("start");
+  });
+});

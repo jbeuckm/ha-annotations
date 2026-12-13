@@ -79,6 +79,20 @@ import type { Annotation, HistoryPoint, UnlabeledChange } from "../lib/types";
 const ROW_BASE = 12;
 const ROW = 15;
 const MAX_ROWS = 3;
+/** A band is at least this wide, to see and tap at any zoom; narrower
+ * ones close together are one mark with a count. */
+const MIN_BAND = 6;
+/** Room kept at the top right for "+N" labels not written. */
+const MORE_PX = 36;
+
+/** "3× Shower", or "5 annotations" for a mix. */
+function clusterName(items: Annotation[]): string {
+  const labels = new Set(items.map((a) => a.label.toLowerCase()));
+  if (labels.size === 1) return `${items.length}× ${items[0].label}`;
+  return items.every((a) => a.end === null)
+    ? `${items.length} moments`
+    : `${items.length} annotations`;
+}
 const stripFor = (rows: number) => ROW_BASE + ROW * (Math.max(1, rows) - 1) + 8;
 const AXIS = 20;
 const LANE_HEIGHT = 36;
@@ -120,6 +134,8 @@ interface Layout {
   ghostBuckets: Bucket[] | null;
   /** The label strip's height: as many rows as the labels need. */
   strip: number;
+  /** Labels with no room to be written: "+N" at the top right. */
+  more: string[];
 }
 
 interface Cursor {
@@ -753,25 +769,28 @@ export class AnnotationChart extends LitElement {
     const ghostBuckets =
       buckets && this.ghost.length ? this._buckets(this.ghost) : null;
     const calm = calmChanges(this.changes, { cap: CAP, all: this._all });
+    // Moments, and ranges too narrow to see (a week of showers), close
+    // together are one mark with a count.
     const { others, clusters } = clusterMoments(
       this.annotations,
       this.range,
-      pw
+      pw,
+      undefined,
+      MIN_BAND
     );
-    const clusterItems = clusters.map((cl) => ({
-      a: {
-        ...cl.items[0],
-        id: `cluster:${cl.items[0].id}`,
-        label: `${cl.items.length} moments`,
-      },
-      variants: [
-        `${cl.items.length} moments: ${cl.items.map((m) => m.label).join(", ")}`,
-        `${cl.items.length} moments`,
-        `${cl.items.length}`,
-      ],
-      x: cl.x,
-      w: 0,
-    }));
+    const clusterItems = clusters.map((cl) => {
+      const name = clusterName(cl.items);
+      return {
+        a: { ...cl.items[0], id: `cluster:${cl.items[0].id}`, label: name },
+        variants: [
+          `${name}: ${[...new Set(cl.items.map((m) => m.label))].join(", ")}`,
+          name,
+          `${cl.items.length}`,
+        ],
+        x: cl.x,
+        w: 0,
+      };
+    });
     const bandItems = others.map((a) => {
       // A very short range says how long it is, so it isn't taken for a
       // moment.
@@ -812,15 +831,28 @@ export class AnnotationChart extends LitElement {
     // the chart; other changes are quiet marks, read on hover or tap. Each
     // label sits above its band's start, in up to three rows.
     const labelled = changeItems.filter((i) => i.variants.length);
-    const placed = layoutLabels(
-      [...bandItems, ...labelled].map((i) => ({
-        x0: i.x,
-        x1: i.x + i.w,
-        variants: i.variants,
-      })),
-      pw + RIGHT,
-      { rows: MAX_ROWS, anchor: "start" }
-    );
+    const items = [...bandItems, ...labelled].map((i) => ({
+      x0: i.x,
+      x1: i.x + i.w,
+      variants: i.variants,
+    }));
+    // Up to 3 rows (2 over a week or more); what doesn't fit is counted in
+    // a "+N" at the top right, its room kept clear.
+    const rowCap = this._days ? 2 : MAX_ROWS;
+    let placed = layoutLabels(items, pw + RIGHT, {
+      rows: rowCap,
+      anchor: "start",
+    });
+    let unwritten = placed.filter((p, i) => !p.text && i < bandItems.length);
+    if (unwritten.length)
+      placed = layoutLabels(items, pw + RIGHT - MORE_PX, {
+        rows: rowCap,
+        anchor: "start",
+      });
+    unwritten = placed.filter((p, i) => !p.text && i < bandItems.length);
+    const more = unwritten.length
+      ? bandItems.filter((_b, i) => !placed[i].text).map((b) => b.a.label)
+      : [];
     const rows = Math.max(
       1,
       ...placed.filter((p) => p.text).map((p) => p.row + 1)
@@ -881,6 +913,7 @@ export class AnnotationChart extends LitElement {
       clusters,
       ghostBuckets,
       strip,
+      more,
     };
   }
 
@@ -1485,7 +1518,7 @@ export class AnnotationChart extends LitElement {
     const pw = this._pw;
     const x0 = xOf(start, this.range, pw);
     const x1 = end === null ? x0 : xOf(end, this.range, pw);
-    return { x: x0, w: Math.max(4, x1 - x0) };
+    return { x: x0, w: Math.max(MIN_BAND, x1 - x0) };
   }
 
   /** "label · 10:06–10:18 · 12 min · 12 ft³", or for a change with no label
@@ -1693,7 +1726,7 @@ export class AnnotationChart extends LitElement {
     return svg`
       ${
         this.unit
-          ? svg`<text class="unit" x=${GUTTER - 6} y=${this._strip - 6} text-anchor="end">${this.unit}${per}</text>`
+          ? svg`<text class="unit" x="2" y=${this._strip - 6} text-anchor="start">${this.unit}${per}</text>`
           : nothing
       }
       ${values.ticks.map(
@@ -1948,14 +1981,17 @@ export class AnnotationChart extends LitElement {
             this._cluster(cl, strip, this.plotHeight)
           )}
           ${this.annotations.map((a) => {
-            if (a.end === null)
-              return layout.clusters.some((cl) => cl.items.includes(a))
-                ? nothing
-                : this._moment(a, strip, this.plotHeight);
+            if (layout.clusters.some((cl) => cl.items.includes(a)))
+              return nothing;
+            if (a.end === null) return this._moment(a, strip, this.plotHeight);
             return this._bandShape(a, strip);
           })}
           ${this._renderBackground(layout)} ${this._renderChanges(layout)}
           ${layout.bands.map(({ a, label }) => this._bandLabel(a, label))}
+          ${layout.more.length
+            ? svg`<text class="band-label more-labels" x=${pw + RIGHT - 2} y=${ROW_BASE} text-anchor="end"
+                >+${layout.more.length}<title>${`Not written here (zoom in to see them): ${layout.more.join(", ")}`}</title></text>`
+            : nothing}
           ${layout.buckets && layout.values
             ? this._renderBars(layout.buckets, layout.values)
             : path
