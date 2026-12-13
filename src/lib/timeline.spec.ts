@@ -102,12 +102,17 @@ describe("colorFor", () => {
     expect(new Set(PALETTE).size).toBe(PALETTE.length);
   });
 
-  it("shows a stored red or green as the nearest palette colour", () => {
+  it("shows a stored red as violet and a green as blue, never pink or cyan", () => {
     const red = { label: "x", color: "#ef4444" };
     const green = { label: "x", color: "#10b981" };
-    expect(colorFor(red)).toBe(nearestPaletteColor("#ef4444"));
-    expect(PALETTE).toContain(colorFor(red));
-    expect(colorFor(green)).toBe("#06b6d4");
+    expect(colorFor(red)).toBe("#8b5cf6");
+    expect(colorFor(green)).toBe("#3b82f6");
+    for (const c of ["#dc2626", "#f43f5e", "#e11d48", "#ff0000"])
+      expect(nearestPaletteColor(c)).toBe("#8b5cf6");
+    for (const c of ["#22c55e", "#16a34a", "#84cc16", "#00ff00"])
+      expect(nearestPaletteColor(c)).toBe("#3b82f6");
+    // The palette's own pink is no red.
+    expect(colorFor({ label: "x", color: "#ec4899" })).toBe("#ec4899");
     // Display only: the annotation itself is untouched.
     expect(red.color).toBe("#ef4444");
     expect(green.color).toBe("#10b981");

@@ -121,17 +121,32 @@ function hsl([r, g, b]: [number, number, number]): [number, number, number] {
   return [(h * 60 + 360) % 360, s, l];
 }
 
-/** Whether a colour reads as red or green (saturated enough to tell). */
-export function isRedOrGreen(hex: string): boolean {
+/** Whether a colour reads as red (rose and crimson included) or green
+ * (lime to emerald), saturated enough to tell. */
+function redOrGreen(hex: string): "red" | "green" | null {
   const rgb = rgbOf(hex);
-  if (!rgb) return false;
+  if (!rgb) return null;
   const [h, s, l] = hsl(rgb);
-  if (s < 0.25 || l < 0.12 || l > 0.9) return false;
-  return h < 15 || h >= 345 || (h >= 70 && h < 165);
+  if (s < 0.25 || l < 0.12 || l > 0.9) return null;
+  if (h < 15 || h >= 335) return "red";
+  if (h >= 70 && h < 165) return "green";
+  return null;
 }
 
-/** The palette colour nearest to `hex` (a weighted RGB distance). */
+export function isRedOrGreen(hex: string): boolean {
+  return redOrGreen(hex) !== null;
+}
+
+/** What a stored red or green shows as: violet for a red, blue for a
+ * green. Clearly neither, where the nearest palette colour would be a
+ * reddish pink or a greenish cyan. */
+const INSTEAD = { red: "#8b5cf6", green: "#3b82f6" } as const;
+
+/** The palette colour nearest to `hex` (a weighted RGB distance); for a
+ * red or a green, the one shown instead. */
 export function nearestPaletteColor(hex: string): string {
+  const kind = redOrGreen(hex);
+  if (kind) return INSTEAD[kind];
   const rgb = rgbOf(hex);
   if (!rgb) return PALETTE[0];
   let best = PALETTE[0];
