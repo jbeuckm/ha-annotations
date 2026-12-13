@@ -741,13 +741,14 @@ Costs and totals (0.4.0), on the same demo data with an electricity price
 sensor (time of use) and fixed gas and water prices in the Energy
 dashboard:
 
-|                                                                                                                     |                                                                                                       |
-| ------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
-| ![](docs/screenshots/90-totals-week.png) **Totals** for this week: a bar per label, and each beside last week.      | ![](docs/screenshots/91-phone-totals.png) The same on a phone.                                        |
-| ![](docs/screenshots/92-totals-day.png) One day, with ‹ › to page.                                                  | ![](docs/screenshots/93-totals-without-one-offs.png) With **Include one-offs** off.                   |
-| ![](docs/screenshots/94-list-costs.png) The List: each meter's amount and cost, and the total.                      | ![](docs/screenshots/95-chart-labels-cost.png) Chart labels with the cost: "Shower · 30 gal · $0.30". |
-| ![](docs/screenshots/96-editor-costs.png) The editor prices each meter's part and totals them.                      | ![](docs/screenshots/97-library-typical-cost.png) The Library: a typical amount at the current price. |
-| ![](docs/screenshots/98-sauna-readout-cost.png) The sauna's readout on power, priced at the evening rate it ran at. | ![](docs/screenshots/99-phone-editor-costs.png) The editor on a phone.                                |
+|                                                                                                                                                           |                                                                                                       |
+| --------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
+| ![](docs/screenshots/90-totals-week.png) **Totals** for this week: a bar per label, and each beside last week.                                            | ![](docs/screenshots/91-phone-totals.png) The same on a phone.                                        |
+| ![](docs/screenshots/92-totals-day.png) One day, with ‹ › to page: Unlabeled "≥ $18.00 (partial: no price before …)" and a jump of 824 ft³ with **View**. | ![](docs/screenshots/93-totals-without-one-offs.png) With **Include one-offs** off.                   |
+| ![](docs/screenshots/94-list-costs.png) The List: each meter's amount and cost, and the total.                                                            | ![](docs/screenshots/95-chart-labels-cost.png) Chart labels with the cost: "Shower · 30 gal · $0.30". |
+| ![](docs/screenshots/96-editor-costs.png) The editor prices each meter over the span and totals them.                                                     | ![](docs/screenshots/97-library-typical-cost.png) The Library: a typical amount at the current price. |
+| ![](docs/screenshots/98-sauna-readout-cost.png) The sauna on a solar gateway's power: "$2.16 at grid price".                                              | ![](docs/screenshots/99-phone-editor-costs.png) The editor on a phone.                                |
+| ![](docs/screenshots/96b-editor-extend.png) "Gas meter continued until 7:19 AM (+19 ft³) · Extend".                                                       |                                                                                                       |
 
 Drag to annotate:
 
@@ -774,6 +775,44 @@ Tap a change together, pick a guess and save:
 - `annotations.totals` (response only), `annotations/totals`,
   `annotations/price`, and an `annotations__totals` tool for Assist ("how
   much did showers cost this week?").
+
+Fixes from a test on a real home (before release):
+
+- **Every meter over the annotation's span.** Each meter's amount is
+  measured over the span the band shows (a meter's difference, a power
+  sensor's energy), and its part keeps that span. Grid import had been
+  counted from 42 min before the span, and gas cut short (8 ft³ of 14).
+  Snap and a change together are what set the span to cover each ticked
+  meter's own change; the editor says when one runs past it ("Gas meter
+  continued until 8:47 AM (+2 ft³) · Extend"). Parts saved over a span of
+  their own are measured again over the annotation's when read ("≈").
+- **A power sensor that is no Energy source** (a solar gateway's
+  consumption) is priced at the first grid import source's price, "at
+  grid price", in the editor, List, chart labels and readout, Totals,
+  Library, calendar and logbook.
+- **No double counting.** Totals show each meter's amount ("solar gateway
+  Consumption 7.46 kWh · House energy 7.7 kWh"), never kWh added across
+  meters; a total cost counts each energy carrier once (a cost meter,
+  else the Energy source meter, else the power sensor).
+- **Before a price's history:** the Energy cost statistics paired with
+  the source (its `stat_cost`, or the cost sensor Energy keeps) over the
+  span, else the earliest recorded price, "≈ (earliest known price)".
+- **Unlabeled is priced where it can be:** "≥ $18.00 (partial: no price
+  before Dec 11, 12:38 AM)", and a single jump that is over 30% of a
+  meter's Unlabeled use is pointed out with **View**.
+- A cost of "—" says why on hover or a tap: "no price configured", "no
+  price before …", "not matched to an Energy source".
+- A new annotation on several meters shows amounts and costs before it is
+  saved. "new" in Totals is neutral, not red.
+- `entity=a,b` in a link ticks both; calendar, logbook and Assist name
+  entities as the panel does ("gas meter Reading").
+
+Limits: a price is never invented: without a price entity's history,
+cost statistics or a fixed price, a meter has no cost and says why.
+Unlabeled before a price's history, with no cost statistics then, is
+left out of its cost (shown as "≥"). The earliest known price is an
+estimate, marked "≈". Two grid import meters on one annotation count as
+one electricity cost.
 
 ### 0.3.2
 
