@@ -2912,7 +2912,6 @@ var $ = 28, Lr = 18, Rr = 36, zr = 11, Br = 13, Vr = 16, Hr = 450, Ur = 8, Wr = 
     .edge-tip {
       position: absolute;
       top: 0;
-      transform: translateX(-50%);
       z-index: 2;
       padding: 2px 6px;
       border-radius: 6px;
@@ -3618,6 +3617,11 @@ var $ = 28, Lr = 18, Rr = 36, zr = 11, Br = 13, Vr = 16, Hr = 450, Ur = 8, Wr = 
 	updated() {
 		let e = this.renderRoot.querySelector(".readout");
 		e && qr(e, this._width);
+		let t = this.renderRoot.querySelector(".edge-tip");
+		if (t) {
+			let e = Number(t.dataset.x);
+			t.style.left = `${e - t.offsetWidth / 2}px`, t.style.right = "", qr(t, this._width);
+		}
 	}
 	_renderSummary(e) {
 		let { background: t, hidden: n, shown: r } = e.calm;
@@ -3739,9 +3743,7 @@ var $ = 28, Lr = 18, Rr = 36, zr = 11, Br = 13, Vr = 16, Hr = 450, Ur = 8, Wr = 
 		if (!e) return t;
 		let n = 44 + P(e.grip === "end" ? e.now.end ?? e.now.start : e.now.start, this.range, this._pw);
 		return C`${t}
-      <div class="edge-tip" style="left: ${Math.round(n)}px">
-        ${this._said}
-      </div>`;
+      <div class="edge-tip" data-x=${Math.round(n)}>${this._said}</div>`;
 	}
 	_renderLane(e, t) {
 		let n = this._drag, r = this._pw, i = this.time;
@@ -5001,6 +5003,12 @@ var Qr = class extends k {
 	_plot(e) {
 		this.entities || (this._removed.includes(e) && (this._removed = this._removed.filter((t) => t !== e)), this._added.includes(e) || (this._added = [...this._added, e]));
 	}
+	async _openPicker() {
+		this._adding = !0, await this.updateComplete, this.renderRoot.querySelector("annotations-entity-picker")?.scrollIntoView?.({
+			block: "nearest",
+			behavior: "smooth"
+		});
+	}
 	focusOn(e) {
 		e && this._plot(e), this._focusHeight = null, !e && this._full && this._setFull(!1), this.go(this.range, e);
 	}
@@ -5704,7 +5712,7 @@ var Qr = class extends k {
             <div class="add">
               ${this._adding ? E : C`<button
                     class="add-entity"
-                    @click=${() => this._adding = !0}
+                    @click=${() => this._openPicker()}
                   >
                     + Add entity
                   </button>`}

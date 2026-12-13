@@ -431,7 +431,6 @@ export class AnnotationChart extends LitElement {
     .edge-tip {
       position: absolute;
       top: 0;
-      transform: translateX(-50%);
       z-index: 2;
       padding: 2px 6px;
       border-radius: 6px;
@@ -1554,6 +1553,14 @@ export class AnnotationChart extends LitElement {
   protected updated(): void {
     const box = this.renderRoot.querySelector<HTMLElement>(".readout");
     if (box) clampInside(box, this._width);
+    // The edge's time, centred on the edge but kept inside the chart.
+    const tip = this.renderRoot.querySelector<HTMLElement>(".edge-tip");
+    if (tip) {
+      const x = Number(tip.dataset.x);
+      tip.style.left = `${x - tip.offsetWidth / 2}px`;
+      tip.style.right = "";
+      clampInside(tip, this._width);
+    }
   }
 
   private _renderSummary(layout: Layout) {
@@ -1737,9 +1744,7 @@ export class AnnotationChart extends LitElement {
       grip.grip === "end" ? (grip.now.end ?? grip.now.start) : grip.now.start;
     const x = GUTTER + xOf(edge, this.range, this._pw);
     return html`${live}
-      <div class="edge-tip" style="left: ${Math.round(x)}px">
-        ${this._said}
-      </div>`;
+      <div class="edge-tip" data-x=${Math.round(x)}>${this._said}</div>`;
   }
 
   /** The General lane: general annotations as labelled bands (a moment is a

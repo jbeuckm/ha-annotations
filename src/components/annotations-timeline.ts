@@ -643,6 +643,16 @@ export class AnnotationsTimeline extends LitElement {
 
   /** Show one entity tall, with the General lane and the others as thin
    * strips; null goes back to every chart. */
+  /** Opens the entity picker and brings it on screen (it sits under the
+   * last chart, which may be far down). */
+  private async _openPicker() {
+    this._adding = true;
+    await this.updateComplete;
+    this.renderRoot
+      .querySelector("annotations-entity-picker")
+      ?.scrollIntoView?.({ block: "nearest", behavior: "smooth" });
+  }
+
   focusOn(id: string | null): void {
     if (id) this._plot(id);
     this._focusHeight = null;
@@ -1788,7 +1798,7 @@ export class AnnotationsTimeline extends LitElement {
                 ? nothing
                 : html`<button
                     class="add-entity"
-                    @click=${() => (this._adding = true)}
+                    @click=${() => this._openPicker()}
                   >
                     + Add entity
                   </button>`}

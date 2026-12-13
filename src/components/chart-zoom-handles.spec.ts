@@ -329,3 +329,21 @@ describe("handles on the selection", () => {
     });
   });
 });
+
+describe("the edge time while dragging", () => {
+  it("stays inside the chart at the right edge", async () => {
+    const el = chart();
+    el.highlight = { start: 6 * H, end: 23 * H };
+    const { send } = await mount(el);
+    const end = el.shadowRoot!.querySelector('[data-grip="end"] rect')!;
+    send("pointerdown", 23 * H, { on: end });
+    send("pointermove", 24 * H - M);
+    await el.updateComplete;
+    const tip = el.shadowRoot!.querySelector<HTMLElement>(".edge-tip")!;
+    Object.defineProperty(tip, "offsetWidth", { value: 160 });
+    el.requestUpdate();
+    await el.updateComplete;
+    expect(parseFloat(tip.style.left)).toBe(el["_width"] - 160);
+    send("pointerup", 24 * H - M);
+  });
+});
