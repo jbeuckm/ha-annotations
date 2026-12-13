@@ -1,0 +1,118 @@
+import type { Against, CompareRow } from "./api";
+import { formatCost, formatEnergy, isPowerUnit } from "./format";
+import type { HistoryPoint } from "./types";
+
+/** What "Compare with…" offers, by what the interval is. */
+export function againstName(against: Against, length?: string): string {
+  switch (against) {
+    case "previous":
+      return length ? `Previous ${length}` : "The interval before";
+    case "week":
+      return "Same time last week";
+    case "month":
+      return "Same time last month";
+    case "year":
+      return "Same time last year";
+    default:
+      return "A custom start";
+  }
+}
+
+/** "vs before", "vs last week": before a row's difference. */
+export function againstShort(against: Against): string {
+  return {
+    previous: "vs before",
+    week: "vs last week",
+    month: "vs last month",
+    year: "vs last year",
+    custom: "vs then",
+  }[against];
+}
+
+export const AGAINST: Against[] = [
+  "previous",
+  "week",
+  "month",
+  "year",
+  "custom",
+];
+
+function signed(text: string, value: number): string {
+  return value > 0 ? `+${text}` : value < 0 ? `−${text}` : `±${text}`;
+}
+
+function amountText(value: number, row: CompareRow): string {
+  const abs = Math.abs(value);
+  if (row.kind === "power" || isPowerUnit(row.unit))
+    return formatEnergy(abs, row.unit.replace(/h$/, ""));
+  const rounded =
+    abs >= 100
+      ? Math.round(abs)
+      : Math.round(abs * (abs >= 10 ? 10 : 100)) / (abs >= 10 ? 10 : 100);
+  return row.unit ? `${rounded} ${row.unit}` : `${rounded}`;
+}
+
+/** "+12 ft³ (+18%) · +$0.13": a meter's change in amount and cost; a
+ * level's change in its mean ("avg +1.2 °F"); "" when nothing to say. */
+export function diffText(row: CompareRow, locale?: string): string {
+  const amount = row.change.amount;
+  const parts: string[] = [];
+  if (amount) {
+    const text = signed(amountText(amount.abs, row), amount.abs);
+    const pct =
+      amount.pct === null
+        ? ""
+        : ` (${amount.pct > 0 ? "+" : amount.pct < 0 ? "−" : "±"}${Math.abs(Math.round(amount.pct))}%)`;
+    parts.push(`${row.kind === "level" ? "avg " : ""}${text}${pct}`);
+  }
+  const cost = row.change.cost;
+  const currency = row.now.currency ?? row.then.currency;
+  if (cost && currency && row.kind !== "money")
+    parts.push(
+      signed(formatCost(Math.abs(cost.abs), currency, locale), cost.abs)
+    );
+  return parts.join(" · ");
+}
+
+/** What each side was, for a tooltip: "78 ft³ · $0.91 vs 66 ft³ · $0.78". */
+export function sidesText(row: CompareRow, locale?: string): string {
+  const side = (s: CompareRow["now"]) => {
+    if (row.kind === "level")
+      return s.mean == null
+        ? "no readings"
+        : `avg ${Math.round(s.mean * 10) / 10} ${row.unit}`;
+    if (s.amount == null) return "no readings";
+    const amount = amountText(s.amount, row);
+    return s.cost != null && s.currency
+      ? `${amount} · ${formatCost(s.cost, s.currency, locale)}`
+      : amount;
+  };
+  return `${side(row.now)} vs ${side(row.then)}`;
+}
+
+/** The value held at `ms`: the last reading at or before it. */
+function heldAt(points: HistoryPoint[], ms: number): number | null {
+  let found: number | null = null;
+  for (const [t, v] of points) {
+    if (t > ms) break;
+    found = v;
+  }
+  return found ?? (points.length ? points[0][1] : null);
+}
+
+/** A past interval's readings moved `offset` ms later, into the interval
+ * shown; on a meter, moved up or down onto the shown interval's reading at
+ * `from`, so both lines start together and show how use built up. */
+export function alignGhost(
+  past: HistoryPoint[],
+  offset: number,
+  opts: { cumulative: boolean; current: HistoryPoint[]; from: number }
+): HistoryPoint[] {
+  const moved = past.map(([t, v]): HistoryPoint => [t + offset, v]);
+  if (!opts.cumulative) return moved;
+  const now = heldAt(opts.current, opts.from);
+  const then = heldAt(moved, opts.from);
+  if (now === null || then === null) return [];
+  const delta = now - then;
+  return moved.map(([t, v]): HistoryPoint => [t, v + delta]);
+}

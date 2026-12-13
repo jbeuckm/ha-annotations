@@ -12,10 +12,14 @@ import {
   entityName,
   entityUnit,
   formatSpan,
+  fromLocalInput,
   isCumulative,
   numericEntities,
+  toLocalInput,
 } from "../lib/format";
 import {
+  clockSpan,
+  dateText,
   GUTTER,
   duration,
   formatReading,
@@ -82,7 +86,21 @@ import {
   viewsImported,
   type SavedView,
 } from "../lib/picker";
-import { fetchViews, storeViews } from "../lib/api";
+import {
+  fetchCompare,
+  fetchViews,
+  storeViews,
+  type Against,
+  type CompareResult,
+} from "../lib/api";
+import {
+  AGAINST,
+  againstName,
+  againstShort,
+  alignGhost,
+  diffText,
+  sidesText,
+} from "../lib/compare";
 import {
   CONTEXT_EVENT,
   canEdit,
@@ -133,6 +151,9 @@ export class AnnotationsTimeline extends LitElement {
     _confirmClear: { state: true },
     _energy: { state: true },
     _recentOpen: { state: true },
+    _compare: { state: true },
+    _compared: { state: true },
+    _ghost: { state: true },
   };
 
   declare hass?: HassLike;
@@ -184,6 +205,12 @@ export class AnnotationsTimeline extends LitElement {
   declare _energy: string[];
   /** The Recent list is open. */
   declare _recentOpen: boolean;
+  /** "Compare with…": the past interval the period is compared with, or
+   * null. A custom one has its start. */
+  declare _compare: { against: Against; start?: number } | null;
+  declare _compared: CompareResult | null;
+  /** Each chart's past interval, moved into the period shown. */
+  declare _ghost: Record<string, HistoryPoint[]>;
   /** What the open editor holds now (after Snap, a tick): its span, meters
    * and each meter's own part, for the highlight on each chart. */
   declare _live: EditorState | null;
@@ -239,6 +266,9 @@ export class AnnotationsTimeline extends LitElement {
     this._confirmClear = false;
     this._energy = [];
     this._recentOpen = false;
+    this._compare = null;
+    this._compared = null;
+    this._ghost = {};
   }
 
   static styles = [
@@ -434,6 +464,25 @@ export class AnnotationsTimeline extends LitElement {
       }
       .first-run .small {
         font-size: 0.85em;
+      }
+      .compare {
+        display: inline-flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 6px;
+      }
+      .compare select,
+      .compare input {
+        font: inherit;
+        font-size: 0.9em;
+      }
+      .compare-span {
+        font-size: 0.85em;
+      }
+      .compare-note {
+        font-size: 0.85em;
+        font-variant-numeric: tabular-nums;
+        white-space: nowrap;
       }
       .openers {
         display: inline-flex;
@@ -1207,6 +1256,134 @@ export class AnnotationsTimeline extends LitElement {
       if (reload === this._reloads) this._loading = false;
     }
     void this._loadChanges(fetched);
+    void this._loadCompare();
+  }
+
+  private _compares = 0;
+  /** The period shown beside a past interval as long: each chart's change
+   * in amount and cost, and its past line drawn faintly under it. */
+  private async _loadCompare(): Promise<void> {
+    const hass = this.hass;
+    const choice = this._compare;
+    const rows = this.rows();
+    const ask = ++this._compares;
+    if (!hass || !choice || !rows.length) {
+      this._compared = null;
+      this._ghost = {};
+      return;
+    }
+    if (choice.against === "custom" && choice.start === undefined) return;
+    const { from, to } = this.range;
+    try {
+      const found = await fetchCompare(hass, {
+        entity_ids: rows,
+        start_ms: from,
+        end_ms: to,
+        against: choice.against,
+        compare_start_ms: choice.start,
+      });
+      if (ask !== this._compares) return;
+      const offset = found.start - found.compare_start;
+      const past = await fetchHistory(
+        hass,
+        rows,
+        found.compare_start,
+        found.compare_start + (to - from)
+      ).catch(() => ({}) as Record<string, HistoryPoint[]>);
+      if (ask !== this._compares) return;
+      this._compared = found;
+      this._ghost = Object.fromEntries(
+        rows.map((id) => [
+          id,
+          alignGhost(past[id] ?? [], offset, {
+            cumulative: isCumulative(hass, id),
+            current: this._history[id] ?? [],
+            from,
+          }),
+        ])
+      );
+    } catch {
+      if (ask !== this._compares) return;
+      this._compared = null;
+      this._ghost = {};
+    }
+  }
+
+  /** Compare the period with a past one (null: stop comparing). */
+  compareWith(choice: { against: Against; start?: number } | null): void {
+    this._compare = choice;
+    void this._loadCompare();
+  }
+
+  private _renderCompare() {
+    const hass = this.hass;
+    if (!hass || this.entities) return nothing;
+    const span = this.range.to - this.range.from;
+    const choice = this._compare;
+    const found = this._compared;
+    const opts = timeOpts(hass);
+    return html`<span class="compare">
+      <select
+        aria-label="Compare with"
+        title="Compare the period with a past one as long: each chart draws it faintly and says the difference"
+        @change=${(e: Event) => {
+          const value = (e.target as HTMLSelectElement).value as Against | "";
+          this.compareWith(
+            value
+              ? {
+                  against: value,
+                  start:
+                    value === "custom"
+                      ? (choice?.start ?? this.range.from - 7 * 24 * HOUR)
+                      : undefined,
+                }
+              : null
+          );
+        }}
+      >
+        <option value="" ?selected=${!choice}>Compare with…</option>
+        ${AGAINST.map(
+          (a) =>
+            html`<option value=${a} ?selected=${choice?.against === a}>
+              ${againstName(a, periodName(span))}${a === "custom" ? "…" : ""}
+            </option>`
+        )}
+      </select>
+      ${choice?.against === "custom"
+        ? html`<input
+            type="datetime-local"
+            class="compare-start"
+            aria-label="Compare with the interval starting"
+            .value=${toLocalInput(choice.start ?? this.range.from)}
+            @change=${(e: Event) => {
+              const ms = fromLocalInput((e.target as HTMLInputElement).value);
+              if (ms !== null)
+                this.compareWith({ against: "custom", start: ms });
+            }}
+          />`
+        : nothing}
+      ${choice && found
+        ? html`<span class="muted compare-span"
+            >${found.so_far ? "so far, " : ""}vs
+            ${dateText(found.compare_start, opts)},
+            ${clockSpan(found.compare_start, found.compare_end, opts)}</span
+          >`
+        : nothing}
+    </span>`;
+  }
+
+  /** "vs last week: +12 ft³ (+18%) · +$0.13" on a row. */
+  private _compareNote(id: string) {
+    const hass = this.hass;
+    const row = this._compared?.rows.find((r) => r.entity_id === id);
+    if (!hass || !this._compare || !row) return nothing;
+    const text = diffText(row, hass.locale?.language);
+    if (!text) return nothing;
+    return html`<span
+      class="compare-note"
+      title=${sidesText(row, hass.locale?.language)}
+      >${againstShort(this._compare.against)}: ${text}</span
+    >`;
   }
 
   /** Unlabeled changes on each row, for periods up to a week. */
@@ -2009,6 +2186,7 @@ export class AnnotationsTimeline extends LitElement {
             </button>`
         )}
         <span class="range">${label}</span>
+        ${this._renderCompare()}
         <span class="steps">
           ${preset
             ? nothing
@@ -2121,8 +2299,8 @@ export class AnnotationsTimeline extends LitElement {
                         entity-id=${id}
                       ></annotations-star>`}
                   <span class="name">${name}</span>
-                  ${this._periodNote(id)} ${this._rateToggle(id)}
-                  ${this._rowTools(id, name)}
+                  ${this._periodNote(id)} ${this._compareNote(id)}
+                  ${this._rateToggle(id)} ${this._rowTools(id, name)}
                   ${this.entities || focus
                     ? nothing
                     : html`<button
@@ -2138,6 +2316,7 @@ export class AnnotationsTimeline extends LitElement {
                   .range=${range}
                   .plotHeight=${this.plotFor(id)}
                   .points=${this._history[id] ?? []}
+                  .ghost=${this._compare ? (this._ghost[id] ?? []) : []}
                   .annotations=${visible.filter((a) =>
                     a.entity_ids.includes(id)
                   )}

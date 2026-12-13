@@ -515,6 +515,7 @@ export interface TotalsQuery {
   end_ms?: number;
   include_one_offs?: boolean;
   label?: string;
+  compare?: "previous" | "elapsed";
 }
 
 /** Totals per label over a period, beside the period before. */
@@ -601,4 +602,62 @@ export async function fetchEnergyPrefs(hass: HassLike): Promise<unknown> {
   } catch {
     return null;
   }
+}
+
+// ── compare with the past ───────────────────────────────────────────────
+
+export type Against = "previous" | "week" | "month" | "year" | "custom";
+
+export interface CompareSide {
+  amount?: number | null;
+  cost?: number | null;
+  currency?: string | null;
+  /** A level's (temperature's) time-weighted mean. */
+  mean?: number | null;
+}
+
+export interface CompareRow {
+  entity_id: string;
+  kind: "meter" | "power" | "money" | "level";
+  unit: string;
+  now: CompareSide;
+  then: CompareSide;
+  change: {
+    amount: { abs: number; pct: number | null } | null;
+    cost: { abs: number; pct: number | null } | null;
+  };
+}
+
+export interface CompareResult {
+  start: number;
+  end: number;
+  compare_start: number;
+  compare_end: number;
+  against: Against;
+  so_far: boolean;
+  currency: string;
+  rows: CompareRow[];
+}
+
+/** Each entity over [start, end) beside a past interval as long. */
+export function fetchCompare(
+  hass: HassLike,
+  query: {
+    entity_ids: string[];
+    start_ms: number;
+    end_ms: number;
+    against?: Against;
+    compare_start_ms?: number;
+    elapsed?: boolean;
+  }
+): Promise<CompareResult> {
+  const clean = Object.fromEntries(
+    Object.entries(query).filter(([, v]) => v !== undefined)
+  );
+  return send<CompareResult>(hass, {
+    type: `${DOMAIN}/compare`,
+    ...clean,
+    start_ms: Math.round(query.start_ms),
+    end_ms: Math.round(query.end_ms),
+  });
 }

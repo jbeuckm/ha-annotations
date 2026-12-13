@@ -1,6 +1,6 @@
 import { LitElement, css, html, nothing } from "lit";
 import { CHANGED_EVENT, fetchTotals } from "../lib/api";
-import { dateText, dayTimeShort, timeOpts } from "../lib/axis";
+import { clockTime, dateText, dayTimeShort, timeOpts } from "../lib/axis";
 import { entityName, formatCost, noCostText } from "../lib/format";
 import {
   amountsText,
@@ -40,6 +40,7 @@ export class AnnotationsTotals extends LitElement {
     _from: { state: true },
     _to: { state: true },
     _oneOffs: { state: true },
+    _whole: { state: true },
     _totals: { state: true },
     _error: { state: true },
   };
@@ -52,6 +53,9 @@ export class AnnotationsTotals extends LitElement {
   declare _from: string;
   declare _to: string;
   declare _oneOffs: boolean;
+  /** A period in progress against the whole period before, not against
+   * the same point in it (the default: like with like). */
+  declare _whole: boolean;
   declare _totals: Totals | null;
   declare _error: string;
   private _asked = "";
@@ -64,6 +68,7 @@ export class AnnotationsTotals extends LitElement {
     this._to = dateInput(Date.now());
     this._from = dateInput(Date.now() - 29 * DAY);
     this._oneOffs = true;
+    this._whole = false;
     this._totals = null;
     this._error = "";
   }
@@ -304,13 +309,50 @@ export class AnnotationsTotals extends LitElement {
         start_ms: start,
         end_ms: Math.max(end, start + DAY),
         include_one_offs: this._oneOffs,
+        compare: this._compareMode(),
       };
     }
     return {
       period: this._period,
       anchor_ms: Math.round(this._anchor),
       include_one_offs: this._oneOffs,
+      compare: this._compareMode(),
     };
+  }
+
+  private _compareMode(): "previous" | "elapsed" {
+    return this._whole ? "previous" : "elapsed";
+  }
+
+  /** "so far vs the same point last week" or "vs all of last week", for a
+   * period in progress. */
+  private _compareSwitch(t: Totals | null) {
+    if (!t || t.end <= Date.now()) return nothing;
+    const word = this._periodWord();
+    const last =
+      this._period === "custom" ? "the period before" : `last ${word}`;
+    return html`<div
+      class="compare-switch"
+      role="radiogroup"
+      aria-label="Compare with"
+    >
+      <button
+        role="radio"
+        class="so-far-switch"
+        aria-checked=${this._whole ? "false" : "true"}
+        @click=${() => (this._whole = false)}
+      >
+        So far vs the same point ${last}
+      </button>
+      <button
+        role="radio"
+        class="whole-switch"
+        aria-checked=${this._whole ? "true" : "false"}
+        @click=${() => (this._whole = true)}
+      >
+        vs all of ${last}
+      </button>
+    </div>`;
   }
 
   protected updated(): void {
@@ -435,6 +477,7 @@ export class AnnotationsTotals extends LitElement {
             (this._oneOffs = (e.target as HTMLInputElement).checked)}
         />Include one-offs</label
       >
+      ${this._compareSwitch(t)}
     </div>`;
   }
 
@@ -464,7 +507,9 @@ export class AnnotationsTotals extends LitElement {
             class="swatch"
             style="background: var(--secondary-text-color, #888); opacity: 0.55"
           ></span
-          >Previous ${word}</span
+          >${t.so_far
+            ? `Previous ${word}, same point`
+            : `Previous ${word}`}</span
         >
       </div>
       <div class="chart">
@@ -624,12 +669,20 @@ export class AnnotationsTotals extends LitElement {
       : !t
         ? html`<p class="muted">Loading…</p>`
         : html`<p class="note muted">
-              ${t.end > Date.now()
-                ? `This ${word} so far, compared with all of last ${word}: `
-                : "Compared with "}${this._rangeText(
-                t.previous_start,
-                t.previous_end
-              )}.
+              ${t.so_far
+                ? `This ${word} so far, compared with the same point of the ${word} before: ${this._rangeText(
+                    t.previous_start,
+                    t.previous_end
+                  )} until ${clockTime(t.previous_end, timeOpts(this.hass))}`
+                : t.end > Date.now()
+                  ? `This ${word} so far, compared with all of last ${word}: ${this._rangeText(
+                      t.previous_start,
+                      t.previous_end
+                    )}`
+                  : `Compared with ${this._rangeText(
+                      t.previous_start,
+                      t.previous_end
+                    )}`}.
               ${t.priced
                 ? "Costs are at the Energy dashboard's prices when each happened (grid price for electricity)."
                 : "Set prices in the Energy dashboard to see costs."}

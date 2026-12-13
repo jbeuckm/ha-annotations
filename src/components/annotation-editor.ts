@@ -53,6 +53,14 @@ import {
 } from "../lib/entity-context";
 import { rankEntities, type EntityGroup } from "../lib/rank";
 import "./star-button";
+import { fetchCompare, type Against, type CompareResult } from "../lib/api";
+import {
+  AGAINST,
+  againstName,
+  againstShort,
+  diffText,
+  sidesText,
+} from "../lib/compare";
 
 const GROUP_SHORT: Record<EntityGroup, string> = {
   favourite: "★ Favourite",
@@ -87,6 +95,8 @@ export class AnnotationEditor extends LitElement {
     _start: { state: true },
     _end: { state: true },
     _entities: { state: true },
+    _against: { state: true },
+    _compared: { state: true },
     _busy: { state: true },
     _error: { state: true },
     _snapped: { state: true },
@@ -111,6 +121,9 @@ export class AnnotationEditor extends LitElement {
   declare _start: number;
   declare _end: number | null;
   declare _entities: string[];
+  /** "Compare with…" for this span: what with, and what it found. */
+  declare _against: Against | "";
+  declare _compared: CompareResult | null;
   declare _busy: boolean;
   declare _error: string;
   declare _snapped: string;
@@ -149,6 +162,8 @@ export class AnnotationEditor extends LitElement {
     this._start = 0;
     this._end = null;
     this._entities = [];
+    this._against = "";
+    this._compared = null;
     this._busy = false;
     this._error = "";
     this._snapped = "";
@@ -263,6 +278,15 @@ export class AnnotationEditor extends LitElement {
       input.attach {
         width: 12em;
       }
+      .compare {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 4px 12px;
+      }
+      .compare-row {
+        font-variant-numeric: tabular-nums;
+      }
       .entity-choice {
         display: inline-flex;
         align-items: center;
@@ -352,7 +376,15 @@ export class AnnotationEditor extends LitElement {
     void this._loadGuesses();
     void this._loadCosts();
     this._sendState();
+    // The span or its entities changed: compare again.
+    const key = `${this._start}|${this._end}|${this._entities.join()}`;
+    if (this._against && key !== this._comparedFor) {
+      this._comparedFor = key;
+      void this.compare(this._against);
+    }
   }
+
+  private _comparedFor = "";
 
   /** Tell the timeline what the span and meters are now, so each chart's
    * highlight follows Snap, ticks and each meter's own part. */
@@ -849,6 +881,74 @@ export class AnnotationEditor extends LitElement {
       : "";
   }
 
+  private _compareAsk = 0;
+  /** This span on each ticked entity beside a past one as long. */
+  async compare(against: Against | "", customStart?: number): Promise<void> {
+    this._against = against;
+    this._comparedFor = `${this._start}|${this._end}|${this._entities.join()}`;
+    const ask = ++this._compareAsk;
+    if (
+      !against ||
+      !this.hass ||
+      this._end === null ||
+      !this._entities.length
+    ) {
+      this._compared = null;
+      return;
+    }
+    try {
+      const found = await fetchCompare(this.hass, {
+        entity_ids: this._entities,
+        start_ms: this._start,
+        end_ms: this._end,
+        against,
+        compare_start_ms:
+          against === "custom"
+            ? (customStart ?? this._start - 7 * 24 * 3_600_000)
+            : undefined,
+      });
+      if (ask === this._compareAsk) this._compared = found;
+    } catch {
+      if (ask === this._compareAsk) this._compared = null;
+    }
+  }
+
+  private _renderCompare() {
+    const hass = this.hass;
+    if (!hass || this._end === null || !this._entities.length) return nothing;
+    const found = this._compared;
+    const against = this._against;
+    return html`<div class="wide compare">
+      <select
+        class="compare-with"
+        aria-label="Compare this span with"
+        @change=${(e: Event) =>
+          void this.compare(
+            (e.target as HTMLSelectElement).value as Against | ""
+          )}
+      >
+        <option value="" ?selected=${!against}>Compare with…</option>
+        ${AGAINST.filter((a) => a !== "custom").map(
+          (a) =>
+            html`<option value=${a} ?selected=${against === a}>
+              ${againstName(a, "span")}
+            </option>`
+        )}
+      </select>
+      ${against && found
+        ? found.rows.map((row) => {
+            const text = diffText(row, hass.locale?.language);
+            return html`<span
+              class="muted compare-row"
+              title=${sidesText(row, hass.locale?.language)}
+              >${entityName(hass, row.entity_id)} ${againstShort(against)}:
+              ${text || "no readings to compare"}</span
+            >`;
+          })
+        : nothing}
+    </div>`;
+  }
+
   private _onContext = () => this.requestUpdate();
 
   connectedCallback(): void {
@@ -1228,6 +1328,7 @@ export class AnnotationEditor extends LitElement {
               </span>`
             : nothing}
         </div>
+        ${this._renderCompare()}
         <label class="wide"
           >Note
           <textarea

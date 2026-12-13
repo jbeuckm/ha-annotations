@@ -125,6 +125,7 @@ export class AnnotationChart extends LitElement {
     entityId: { attribute: "entity-id" },
     range: { attribute: false },
     points: { attribute: false },
+    ghost: { attribute: false },
     annotations: { attribute: false },
     general: { attribute: false },
     lane: { type: Boolean, reflect: true },
@@ -148,6 +149,9 @@ export class AnnotationChart extends LitElement {
   declare entityId: string;
   declare range: Range;
   declare points: HistoryPoint[];
+  /** A past interval's readings, moved into this one's time (and, on a
+   * meter, onto its starting reading): drawn faintly to compare. */
+  declare ghost: HistoryPoint[];
   declare annotations: Annotation[];
   /** General annotations (on no entity), drawn faintly across the chart. */
   declare general: Annotation[];
@@ -202,6 +206,7 @@ export class AnnotationChart extends LitElement {
     this.entityId = "";
     this.range = { from: 0, to: 1 };
     this.points = [];
+    this.ghost = [];
     this.annotations = [];
     this.general = [];
     this.lane = false;
@@ -237,6 +242,13 @@ export class AnnotationChart extends LitElement {
     svg:focus-visible {
       outline: 2px solid var(--primary-color, #03a9f4);
       outline-offset: 2px;
+    }
+    .ghost {
+      fill: none;
+      stroke: var(--secondary-text-color, #777);
+      stroke-opacity: 0.55;
+      stroke-width: 1.5;
+      stroke-dasharray: 4 3;
     }
     .line {
       fill: none;
@@ -592,6 +604,7 @@ export class AnnotationChart extends LitElement {
     const inputs = [
       "range",
       "points",
+      "ghost",
       "annotations",
       "changes",
       "unit",
@@ -635,10 +648,18 @@ export class AnnotationChart extends LitElement {
           this.plotHeight - 8,
           { language: this.time.language }
         )
-      : valueAxis(this.points, this.range, STRIP + 4, this.plotHeight - 8, {
-          cumulative: this.cumulative,
-          language: this.time.language,
-        });
+      : valueAxis(
+          this.ghost.length
+            ? [...this.points, ...this.ghost].sort((a, b) => a[0] - b[0])
+            : this.points,
+          this.range,
+          STRIP + 4,
+          this.plotHeight - 8,
+          {
+            cumulative: this.cumulative,
+            language: this.time.language,
+          }
+        );
     const calm = calmChanges(this.changes, { cap: CAP, all: this._all });
     const { others, clusters } = clusterMoments(
       this.annotations,
@@ -1704,6 +1725,10 @@ export class AnnotationChart extends LitElement {
       layout.values && !layout.buckets
         ? linePath(this.points, this.range, pw, this._h, 0, layout.values.y)
         : "";
+    const ghost =
+      layout.values && !layout.buckets && this.ghost.length
+        ? linePath(this.ghost, this.range, pw, this._h, 0, layout.values.y)
+        : "";
     const drag = this._drag;
     const readout = this._renderReadout();
     const name = this.names?.[this.entityId] ?? this.entityId;
@@ -1756,6 +1781,7 @@ export class AnnotationChart extends LitElement {
               : svg`<path class="marker" d="M${x + w / 2 - 3} ${STRIP - 5}h6l-3 4z"
               fill=${colorFor(a)}></path>`;
           })}
+          ${ghost ? svg`<path class="ghost" d=${ghost}></path>` : nothing}
           ${layout.buckets && layout.values
             ? this._renderBars(layout.buckets, layout.values)
             : path

@@ -150,6 +150,11 @@ export interface Totals {
   end: number;
   previous_start: number;
   previous_end: number;
+  /** "previous": the whole period before; "elapsed": as much of it as has
+   * passed of this one. */
+  compare?: "previous" | "elapsed";
+  /** Compared so far: a period in progress against the same point. */
+  so_far?: boolean;
   include_one_offs: boolean;
   currency: string;
   /** Whether the Energy dashboard has any prices. */
