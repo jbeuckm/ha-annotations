@@ -747,8 +747,9 @@ SupportsResponse.OPTIONAL`, returning the stored event with its `id`),
 ## Screenshots
 
 From an end-to-end run in a test Home Assistant with demo sensors. 01, 17,
-18, 19, 75, 78, 90, 91, 100 and 101 were retaken for 0.4.2, and 61, 96
-and 99 for 0.4.1; the others are from earlier versions and show the older
+18, 19, 75, 78, 90, 91, 100, 101, 102 and 103 were taken for 0.4.2 (100
+and 101 with last week's state history purged, so from hourly
+statistics), and 61, 96 and 99 for 0.4.1; the others are from earlier versions and show the older
 tab order and editor.
 
 |                                                                                                                                                                                      |                                                                                                                         |
@@ -803,6 +804,7 @@ dashboard:
 | --------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
 | ![](docs/screenshots/90-totals-week.png) **Totals** for this week so far, each beside the same point last week.                                           | ![](docs/screenshots/91-phone-totals.png) The same on a phone.                                        |
 | ![](docs/screenshots/100-compare-last-week.png) **Compare with… Same time last week**: a faint line and the difference per meter.                         | ![](docs/screenshots/101-phone-compare.png) The same on a phone.                                      |
+| ![](docs/screenshots/102-today-vs-yesterday.png) **Today**, compared with **Yesterday, same time**.                                                       | ![](docs/screenshots/103-editor-custom-start.png) The editor's Compare from **a custom start**.       |
 | ![](docs/screenshots/92-totals-day.png) One day, with ‹ › to page: Unlabeled "≥ $18.00 (partial: no price before …)" and a jump of 824 ft³ with **View**. | ![](docs/screenshots/93-totals-without-one-offs.png) With **Include one-offs** off.                   |
 | ![](docs/screenshots/94-list-costs.png) The List: each meter's amount and cost, and the total.                                                            | ![](docs/screenshots/95-chart-labels-cost.png) Chart labels with the cost: "Shower · 30 gal · $0.30". |
 | ![](docs/screenshots/96-editor-costs.png) The editor prices each meter over the span and totals them.                                                     | ![](docs/screenshots/97-library-typical-cost.png) The Library: a typical amount at the current price. |
@@ -842,8 +844,31 @@ From the owner's answers to the 0.4.1 review:
   `compare` tool for Assist.
 - **One-off (don't learn from it)** is the new name for "Don't learn from
   this".
-- **Label colours** no longer use red or green; annotations saved with
-  one show in the nearest remaining colour (nothing stored changes).
+- **Label colours** no longer use red or green; an annotation saved with
+  a red shows violet, one with a green blue (nothing stored changes).
+
+Fixes from a test on a real home (before release):
+
+- **One measure everywhere.** The editor, List, Totals and Compare measure
+  a span the same way, over the same history, with one boundary rule:
+  readings up to 1.5 s past either edge count. Compare had read history
+  only up to the end, so a reading 0.2 s after a shower's end second was
+  left out (12 ft³ there, 18 ft³ in the editor).
+- **Before state history.** Where the recorder's state history doesn't
+  reach back, Compare and Totals use the hourly long-term statistics (a
+  meter's sum, a power sensor's or a level's mean), marked "≈ hourly" when
+  the interval isn't whole hours; the timeline draws the past line from
+  them. With nothing at all, a chart says "No readings for last week".
+  Totals no longer calls a row "new" when the period before had
+  annotations or use.
+- **"annotated"** in the picker means an entity has annotations. It had
+  counted every watched entity (all ever annotated, and still after their
+  annotations were deleted) and every entity in the Library.
+- **Today and Yesterday** on the timeline and in Totals. A period running
+  to now is compared, by default, with the same elapsed span one period
+  back: "Yesterday, same time", "Last week, same time", or "All of last
+  week".
+- **A custom start** in the editor's Compare, as on the timeline.
 
 ### 0.4.1
 
