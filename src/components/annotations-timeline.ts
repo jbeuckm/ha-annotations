@@ -676,6 +676,7 @@ export class AnnotationsTimeline extends LitElement {
         box-shadow: 0 2px 8px rgba(0, 0, 0, 0.3);
       }
       .snackbar button.quiet {
+        background: transparent;
         color: var(--inverse-primary-color, #8ecbff);
         font-weight: 500;
       }
