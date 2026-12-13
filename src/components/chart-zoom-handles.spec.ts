@@ -33,7 +33,7 @@ async function mount(el: AnnotationChart) {
       top: 0,
       height: el["_h"],
     }) as DOMRect;
-  const plot = (el["_width"] as number) - 44;
+  const plot = (el["_width"] as number) - 44 - 28;
   const xAt = (ms: number) =>
     44 + ((ms - el.range.from) / (el.range.to - el.range.from)) * plot;
   const events: Record<string, unknown[]> = {};
@@ -162,7 +162,7 @@ describe("zooming and panning on a chart", () => {
     const short = el.shadowRoot!.querySelectorAll("text.value").length;
     el.plotHeight = 400;
     await el.updateComplete;
-    expect(el.shadowRoot!.querySelector("svg")!.style.height).toBe("446px");
+    expect(el.shadowRoot!.querySelector("svg")!.style.height).toBe("440px");
     expect(
       el.shadowRoot!.querySelectorAll("text.value").length
     ).toBeGreaterThan(short);

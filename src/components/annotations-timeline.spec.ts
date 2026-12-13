@@ -325,31 +325,30 @@ describe("annotations-timeline", () => {
     window.localStorage.clear();
   });
 
-  it("remembers Per hour and a dismissed tip in this browser", async () => {
+  it("opens meters as bars, and remembers Total and a dismissed tip in this browser", async () => {
     const first = await mount({
       "annotations/list": () => ({ annotations: [SHOWER] }),
     });
-    await until(
-      () => !!first.el.shadowRoot?.querySelector("button.rate"),
-      "Per hour"
-    );
+    const seg = (el: HTMLElement) => [
+      ...(el.shadowRoot?.querySelectorAll<HTMLButtonElement>(
+        ".row header .seg button"
+      ) ?? []),
+    ];
+    await until(() => seg(first.el).length > 0, "Bars | Total");
     const root = first.el.shadowRoot!;
+    const [bars, total] = seg(first.el);
+    expect(bars.textContent?.trim()).toBe("Bars");
+    expect(bars.getAttribute("aria-pressed")).toBe("true");
+    expect(total.getAttribute("aria-pressed")).toBe("false");
     expect(root.querySelector(".hint")).not.toBeNull();
     root.querySelector<HTMLButtonElement>(".hint button")!.click();
-    root.querySelector<HTMLButtonElement>("button.rate")!.click();
+    total.click();
     await first.el.updateComplete;
     document.body.replaceChildren();
     // The next visit.
     const next = await mount();
-    await until(
-      () => !!next.el.shadowRoot?.querySelector("button.rate"),
-      "Per hour"
-    );
-    expect(
-      next.el
-        .shadowRoot!.querySelector("button.rate")!
-        .getAttribute("aria-pressed")
-    ).toBe("true");
+    await until(() => seg(next.el).length > 0, "Bars | Total");
+    expect(seg(next.el)[1].getAttribute("aria-pressed")).toBe("true");
     expect(next.el.shadowRoot!.querySelector(".hint")).toBeNull();
   });
 

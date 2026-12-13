@@ -28,8 +28,54 @@ export const buttonStyles = css`
     border-style: dashed;
   }
   button:disabled {
-    opacity: 0.5;
+    /* Still readable on a light card: a muted colour, not see-through. */
+    color: var(--disabled-text-color, #8a8a8a);
+    border-color: var(--divider-color, #ccc);
     cursor: default;
+  }
+  /* Two or three choices side by side, the one in use filled in. */
+  .seg {
+    display: inline-flex;
+    flex: none;
+    border: 1px solid var(--divider-color, #ccc);
+    border-radius: 18px;
+    overflow: hidden;
+  }
+  .seg button {
+    border: 0;
+    border-radius: 0;
+    padding: 4px 12px;
+    white-space: nowrap;
+  }
+  .seg button + button {
+    border-left: 1px solid var(--divider-color, #ccc);
+  }
+  .seg button[aria-pressed="true"] {
+    background: var(--primary-color, #03a9f4);
+    color: var(--text-primary-color, #fff);
+    font-weight: 500;
+  }
+  .seg button:focus-visible {
+    outline: 2px solid var(--primary-color, #03a9f4);
+    outline-offset: -2px;
+  }
+  /* On a phone, everything tapped is at least 44 px tall. */
+  @media (max-width: 600px) {
+    button,
+    select,
+    input:not([type="checkbox"]):not([type="radio"]),
+    ha-button,
+    ha-select {
+      min-height: 44px;
+    }
+    .seg button {
+      min-height: 42px;
+      min-width: 44px;
+    }
+    input[type="checkbox"] {
+      width: 22px;
+      height: 22px;
+    }
   }
   input,
   textarea,

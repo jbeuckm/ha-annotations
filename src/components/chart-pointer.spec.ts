@@ -40,7 +40,7 @@ function pointer(chart: AnnotationChart) {
   const svg = chart.shadowRoot!.querySelector("svg")!;
   svg.getBoundingClientRect = () =>
     ({ left: 0, width: chart["_width"], top: 0, height: 122 }) as DOMRect;
-  const plot = (chart["_width"] as number) - 44;
+  const plot = (chart["_width"] as number) - 44 - 28;
   const xAt = (ms: number) => 44 + (ms / (24 * H)) * plot;
   const band = chart.shadowRoot!.querySelector("[data-annotation]")!;
   return {
@@ -169,7 +169,8 @@ describe("the readout", () => {
     const p = pointer(chart);
     p.svg.dispatchEvent(
       new PointerEvent("pointermove", {
-        clientX: 44 + ((7 * H + 6 * M) / (7 * 24 * H)) * (chart["_width"] - 44),
+        clientX:
+          44 + ((7 * H + 6 * M) / (7 * 24 * H)) * (chart["_width"] - 44 - 28),
         pointerType: "mouse",
       })
     );

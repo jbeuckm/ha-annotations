@@ -6,9 +6,12 @@ import {
   fetchHistory,
   fetchLabels,
   listAnnotations,
+  priceWithReasons,
 } from "../lib/api";
+import { meterColor, meterKind } from "../lib/meters";
 import {
   amountOver,
+  colorScheme,
   entityName,
   entityUnit,
   formatSpan,
@@ -42,6 +45,7 @@ import {
   plottedEntities,
   shownPoints,
   markerX,
+  perDay,
   xOf,
   zoom,
   type Range,
@@ -152,7 +156,9 @@ export class AnnotationsTimeline extends LitElement {
     _showChanges: { state: true },
     _editorAt: { state: true },
     _addError: { state: true },
-    _rate: { state: true },
+    _totals: { state: true },
+    _prices: { state: true },
+    _flash: { state: true },
     _hint: { state: true },
     _live: { state: true },
     _confirmClear: { state: true },
@@ -203,8 +209,14 @@ export class AnnotationsTimeline extends LitElement {
   /** The row the editor opens under: the chart it was opened from. */
   declare _editorAt: string | null;
   declare _addError: string;
-  /** Meters shown as usage per hour instead of their running total. */
-  declare _rate: string[];
+  /** Meters shown as their running total; the rest show their usage per
+   * hour (or day) as bars. Remembered per chart in this browser. */
+  declare _totals: string[];
+  /** About what a unit of each meter costs now, for the live cost while
+   * dragging across it. */
+  declare _prices: Record<string, { price: number; currency: string } | null>;
+  /** An annotation just saved, highlighted for a moment. */
+  declare _flash: string | null;
   /** The one-line "drag to annotate, hold to read" tip, until dismissed. */
   declare _hint: boolean;
   declare _confirmClear: boolean;
@@ -268,7 +280,9 @@ export class AnnotationsTimeline extends LitElement {
     this._showChanges = false;
     this._editorAt = null;
     this._addError = "";
-    this._rate = [];
+    this._totals = [];
+    this._prices = {};
+    this._flash = null;
     this._hint = false;
     this._confirmClear = false;
     this._energy = [];
@@ -432,9 +446,6 @@ export class AnnotationsTimeline extends LitElement {
       .row header .period {
         font-size: 0.9em;
       }
-      .row header button.rate {
-        white-space: nowrap;
-      }
       @media (max-width: 480px) {
         .row header {
           flex-wrap: wrap;
@@ -567,9 +578,6 @@ export class AnnotationsTimeline extends LitElement {
         border-radius: 6px;
         font-size: 0.9em;
         background: var(--secondary-background-color, #f3f3f3);
-      }
-      button.rate[aria-pressed="true"] {
-        color: var(--primary-color);
       }
       .legend {
         flex-basis: 100%;
@@ -843,10 +851,13 @@ export class AnnotationsTimeline extends LitElement {
         order?: string[];
         changes?: boolean;
         rate?: string[];
+        totals?: string[];
       } | null;
       this._hint = window.localStorage.getItem(HINT_KEY) === null;
       if (!saved) return;
-      this._rate = saved.rate ?? [];
+      // Before 0.5 a meter was bars only when asked ("rate"); now bars are
+      // the default and a meter is a total only when asked.
+      this._totals = saved.totals ?? [];
       this._added = saved.added ?? [];
       this._removed = saved.removed ?? [];
       this._order = saved.order ?? [];
@@ -866,7 +877,7 @@ export class AnnotationsTimeline extends LitElement {
           removed: this._removed,
           order: this._order.slice(-50),
           changes: this._showChanges,
-          rate: this._rate,
+          totals: this._totals,
         })
       );
     } catch {
@@ -1312,6 +1323,7 @@ export class AnnotationsTimeline extends LitElement {
       );
       if (reload !== this._reloads) return;
       this._history = history;
+      void this._loadPrices(rows);
     } finally {
       if (reload === this._reloads) this._loading = false;
     }
@@ -2053,28 +2065,88 @@ export class AnnotationsTimeline extends LitElement {
     >`;
   }
 
-  /** For a meter: show its usage per hour (bars) or its running total. On
-   * a week of a gas meter the total climbs steadily with the furnace and a
-   * shower is a small step in it; per hour it is a bar of its own. */
-  private _rateToggle(id: string) {
+  /** Whether a meter is drawn as bars of its usage per hour (or day):
+   * the default for meters; a power sensor or a temperature is a line. */
+  private _bars(id: string): boolean {
+    return (
+      !!this.hass && isCumulative(this.hass, id) && !this._totals.includes(id)
+    );
+  }
+
+  /** Show meters as bars or as their running total: one meter, or (with
+   * no id) every meter shown. */
+  private _setBars(bars: boolean, id?: string) {
+    const ids = id ? [id] : this.rows();
+    this._totals = bars
+      ? this._totals.filter((e) => !ids.includes(e))
+      : [...new Set([...this._totals, ...ids])];
+    this._saveRows();
+  }
+
+  /** For a meter: Bars (its usage per hour, or per day on a week or
+   * more) or Total (its running total). On a week of a gas meter the total
+   * climbs steadily with the furnace and a shower is a small step in it;
+   * as bars it is a bar of its own. `id` unset: for every meter shown. */
+  private _barsToggle(id?: string) {
     const hass = this.hass;
-    if (!hass || !isCumulative(hass, id)) return nothing;
-    const on = this._rate.includes(id);
-    const per =
-      this.range.to - this.range.from > 8 * 24 * HOUR ? "day" : "hour";
-    return html`<button
-      class="quiet rate"
-      aria-pressed=${on ? "true" : "false"}
-      title=${on ? "Show the running total" : `Show the usage per ${per}`}
-      @click=${() => {
-        this._rate = on
-          ? this._rate.filter((e) => e !== id)
-          : [...this._rate, id];
-        this._saveRows();
-      }}
+    if (!hass) return nothing;
+    const meters = (id ? [id] : this.rows()).filter((e) =>
+      isCumulative(hass, e)
+    );
+    if (!meters.length) return nothing;
+    const bars = meters.every((e) => this._bars(e));
+    const total = meters.every((e) => !this._bars(e));
+    const per = perDay(this.range) ? "day" : "hour";
+    return html`<span
+      class="seg"
+      role="group"
+      aria-label=${id ? `Show ${entityName(hass, id)} as` : "Show meters as"}
     >
-      Per ${per}
-    </button>`;
+      <button
+        aria-pressed=${bars ? "true" : "false"}
+        title="Usage per ${per}, as bars"
+        @click=${() => this._setBars(true, id)}
+      >
+        Bars
+      </button>
+      <button
+        aria-pressed=${total ? "true" : "false"}
+        title="The meter's running total, as a line"
+        @click=${() => this._setBars(false, id)}
+      >
+        Total
+      </button>
+    </span>`;
+  }
+
+  /** About what one unit of each meter shown costs now (HA's Energy
+   * price), for the live cost while dragging across its bars. */
+  private async _loadPrices(rows: string[]): Promise<void> {
+    const hass = this.hass;
+    if (!hass) return;
+    const missing = rows.filter(
+      (id) => !(id in this._prices) && isCumulative(hass, id)
+    );
+    if (!missing.length) return;
+    const now = Date.now();
+    const { costs } = await priceWithReasons(
+      hass,
+      missing.map((entity_id) => ({
+        entity_id,
+        amount: 1,
+        start_ms: now - HOUR,
+        end_ms: now,
+      }))
+    ).catch(() => ({ costs: missing.map(() => null) }));
+    const next = { ...this._prices };
+    missing.forEach((id, i) => {
+      const c = costs[i];
+      next[id] =
+        c && Number.isFinite(c.cost) && c.currency
+          ? { price: c.cost, currency: c.currency }
+          : null;
+    });
+    this._prices = next;
   }
 
   /** What the marks mean, while unlabeled changes are shown. */
@@ -2429,7 +2501,7 @@ export class AnnotationsTimeline extends LitElement {
                       ></annotations-star>`}
                   <span class="name">${name}</span>
                   ${this._periodNote(id)} ${this._compareNote(id)}
-                  ${this._rateToggle(id)} ${this._rowTools(id, name)}
+                  ${this._barsToggle(id)} ${this._rowTools(id, name)}
                   ${this.entities || focus
                     ? nothing
                     : html`<button
@@ -2459,7 +2531,16 @@ export class AnnotationsTimeline extends LitElement {
                   )}
                   .unit=${entityUnit(hass, id)}
                   .cumulative=${isCumulative(hass, id)}
-                  .rate=${this._rate.includes(id)}
+                  .rate=${this._bars(id)}
+                  .color=${meterColor(
+                    meterKind(hass, id),
+                    colorScheme(hass) === "dark"
+                  )}
+                  .ghostName=${this._compare
+                    ? againstName(this._compare.against)
+                    : ""}
+                  .unitPrice=${this._prices[id] ?? null}
+                  .flash=${this._flash}
                   .time=${time}
                   @annotate=${this._onAnnotate}
                   @edit-annotation=${this._onEdit}

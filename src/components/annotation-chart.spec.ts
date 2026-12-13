@@ -58,8 +58,9 @@ describe("annotation-chart", () => {
     const width = chart["_pw"] as number;
     const line = chart.shadowRoot!.querySelector(".moment line")!;
     const x = Number(line.getAttribute("x1"));
-    // The 10 px diamond, and its stroke, end inside the plot's right edge.
-    expect(x + 5).toBeLessThanOrEqual(width - 1);
+    // At now, the plot's right edge, and drawn whole: the 10 px diamond
+    // and its stroke end inside the room right of the plot.
+    expect(x + 5).toBeLessThanOrEqual(width + 28 - 1);
     expect(x).toBeGreaterThan(width - 10);
   });
 
@@ -163,7 +164,7 @@ describe("annotation-chart", () => {
       ({ left: 0, width: 600, top: 0, height: 72 }) as DOMRect;
     const at = (type: string) =>
       svg.dispatchEvent(
-        new PointerEvent(type, { clientX: 300, clientY: 60, button: 0 })
+        new PointerEvent(type, { clientX: 300, clientY: 50, button: 0 })
       );
     at("pointerdown");
     at("pointerup");
@@ -192,6 +193,7 @@ describe("annotation-chart", () => {
     const text = chart.shadowRoot!.querySelector("text.band-label")!;
     const right =
       Number(text.getAttribute("x")) + (text.textContent ?? "").length * 6.2;
+    // Inside the chart: the plot and the room right of it.
     expect(right).toBeLessThanOrEqual((chart["_width"] as number) - 44);
   });
 });
@@ -220,6 +222,42 @@ describe("annotation-chart axes and readout", () => {
     return chart;
   };
 
+  it("draws bars in the meter's colour, last week as a dashed step, with a legend", async () => {
+    const chart = gas();
+    chart.rate = true;
+    chart.color = "var(--energy-gas-color)";
+    chart.ghost = [
+      [0, 12_000],
+      [3 * 24 * H, 12_030],
+      [6 * 24 * H, 12_040],
+    ];
+    chart.ghostName = "Same time last week";
+    document.body.appendChild(chart);
+    await chart.updateComplete;
+    const root = chart.shadowRoot!;
+    expect(root.querySelector("svg")!.getAttribute("style")).toContain(
+      "--meter-color: var(--energy-gas-color)"
+    );
+    expect(root.querySelectorAll("rect.bar").length).toBeGreaterThan(0);
+    expect(root.querySelector("path.ghost")!.getAttribute("d")).toMatch(/^M/);
+    expect(root.querySelector(".legend")!.textContent).toMatch(
+      /This period\s*Same time last week/
+    );
+  });
+
+  it("says a dragged span's amount and cost as it is dragged", async () => {
+    const chart = gas();
+    chart.range = { from: 0, to: 6 * 24 * H };
+    chart.rate = true;
+    chart.unitPrice = { price: 0.02, currency: "USD" };
+    document.body.appendChild(chart);
+    await chart.updateComplete;
+    chart["_drag"] = { x0: 0, x1: chart["_pw"] as number };
+    await chart.updateComplete;
+    const tip = chart.shadowRoot!.querySelector(".drag-tip")!;
+    expect(tip.textContent).toMatch(/28 ft³ · ≈US\$0\.56/);
+  });
+
   it("labels values with the unit, counting a meter up from the start", async () => {
     const chart = gas();
     document.body.appendChild(chart);
@@ -233,7 +271,7 @@ describe("annotation-chart axes and readout", () => {
     const days = [...root.querySelectorAll("text.axis")].map(
       (t) => t.textContent
     );
-    expect(days).toContain("Thu 1 Jan");
+    expect(days.some((d) => /1 Jan$/.test(d ?? ""))).toBe(true);
     expect(root.querySelectorAll("line.day").length).toBe(8);
   });
 
@@ -255,6 +293,7 @@ describe("annotation-chart axes and readout", () => {
     const root = chart.shadowRoot!;
     const texts = [...root.querySelectorAll<SVGTextElement>(".change-label")];
     const pw = (chart["_width"] as number) - 44;
+    const strip = chart["_strip"] as number;
     const spans = texts.map((t) => ({
       y: Number(t.getAttribute("y")),
       l: Number(t.getAttribute("x")),
@@ -262,7 +301,7 @@ describe("annotation-chart axes and readout", () => {
     }));
     for (const s of spans) {
       // In the strip above the plot, not over the line.
-      expect(s.y).toBeLessThan(28);
+      expect(s.y).toBeLessThan(strip);
       expect(s.l).toBeGreaterThanOrEqual(0);
       expect(s.r).toBeLessThanOrEqual(pw);
     }
@@ -270,8 +309,11 @@ describe("annotation-chart axes and readout", () => {
       for (const b of spans)
         if (a !== b && a.y === b.y) expect(a.r <= b.l || b.r <= a.l).toBe(true);
     expect(texts.length).toBeGreaterThan(3);
-    expect(root.querySelectorAll("path.marker").length).toBe(14 - texts.length);
-    expect(texts[0].textContent).toMatch(/^shower\? · 10 ft³/);
+    // At most 8 of your guesses are marked, the biggest.
+    expect(root.querySelectorAll("[data-change]").length).toBe(8);
+    expect(root.querySelectorAll("path.marker").length).toBe(8 - texts.length);
+    // The 8 kept are the biggest, crowded at the end of the day: short.
+    expect(texts[0].textContent).toMatch(/^shower\?/);
   });
 
   it("reads out the time and value on hover, and what a change was", async () => {
@@ -291,7 +333,7 @@ describe("annotation-chart axes and readout", () => {
     const svg = chart.shadowRoot!.querySelector("svg")!;
     svg.getBoundingClientRect = () =>
       ({ left: 0, width: 600, top: 0, height: 122 }) as DOMRect;
-    const x = 44 + ((7.5 * H) / (24 * H)) * 556;
+    const x = 44 + ((7.5 * H) / (24 * H)) * 528;
     svg.dispatchEvent(
       new PointerEvent("pointermove", { clientX: x, pointerType: "mouse" })
     );

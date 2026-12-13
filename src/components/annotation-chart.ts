@@ -7,6 +7,7 @@ import {
   pan,
   selection,
   shownPoints,
+  snapToReadings,
   usageBuckets,
   markerX,
   xOf,
@@ -15,6 +16,7 @@ import {
 } from "../lib/timeline";
 import {
   GUTTER,
+  RIGHT,
   clockSpan,
   clockTime,
   dayTime,
@@ -33,6 +35,7 @@ import {
 import {
   amountText,
   calmChanges,
+  bandVariants,
   chartGuess,
   labelVariants,
   layoutLabels,
@@ -40,8 +43,10 @@ import {
   type PlacedLabel,
 } from "../lib/labels";
 import {
+  amountOver,
   energyReadout,
   costSuffix,
+  formatCost,
   formatAmount,
   formatEnergy,
   formatSpan,
@@ -69,12 +74,14 @@ import {
 } from "../lib/zoom";
 import type { Annotation, HistoryPoint, UnlabeledChange } from "../lib/types";
 
-/** Label strip (two rows) above the plot, the plot, the time axis below. */
-const STRIP = 28;
-const AXIS = 18;
+/** Label strip above the plot (one to three rows of labels, each above
+ * its band's start), the plot, the time axis below. */
+const ROW_BASE = 12;
+const ROW = 15;
+const MAX_ROWS = 3;
+const stripFor = (rows: number) => ROW_BASE + ROW * (Math.max(1, rows) - 1) + 8;
+const AXIS = 20;
 const LANE_HEIGHT = 36;
-const ROW_BASE = 11;
-const ROW = 13;
 /** Narrow changes can still be tapped across at least this many px. */
 const HIT = 16;
 /** A press held this long on a touch screen shows the readout. */
@@ -109,6 +116,10 @@ interface Layout {
   dots: HistoryPoint[];
   /** Moments too close to tell apart, drawn as one with a count. */
   clusters: MomentCluster[];
+  /** The past interval's usage per hour (or day), in the bars view. */
+  ghostBuckets: Bucket[] | null;
+  /** The label strip's height: as many rows as the labels need. */
+  strip: number;
 }
 
 interface Cursor {
@@ -139,6 +150,10 @@ export class AnnotationChart extends LitElement {
     rate: { type: Boolean },
     time: { attribute: false },
     plotHeight: { type: Number, attribute: "plot-height" },
+    color: {},
+    ghostName: { attribute: false },
+    unitPrice: { attribute: false },
+    flash: { attribute: false },
     _drag: { state: true },
     _brush: { state: true },
     _grip: { state: true },
@@ -178,6 +193,15 @@ export class AnnotationChart extends LitElement {
   declare time: TimeOpts;
   /** The plot's height in px; the label strip and time axis are added. */
   declare plotHeight: number;
+  /** The data's colour: the meter type's (Energy dashboard) colour. */
+  declare color: string;
+  /** What the faint past line or bars are ("Last week, same time"), for
+   * the chart's two-item legend. */
+  declare ghostName: string;
+  /** About what one unit costs now, for the live cost while dragging. */
+  declare unitPrice: { price: number; currency: string } | null;
+  /** An annotation just saved: drawn highlighted for a moment. */
+  declare flash: string | null;
   declare _drag: { x0: number; x1: number } | null;
   /** A shift-drag along the time axis: the span to zoom to. */
   declare _brush: { x0: number; x1: number } | null;
@@ -219,6 +243,10 @@ export class AnnotationChart extends LitElement {
     this.rate = false;
     this.time = {};
     this.plotHeight = DEFAULT_PLOT;
+    this.color = "var(--primary-color, #03a9f4)";
+    this.ghostName = "";
+    this.unitPrice = null;
+    this.flash = null;
     this._drag = null;
     this._brush = null;
     this._width = 600;
@@ -245,18 +273,18 @@ export class AnnotationChart extends LitElement {
       outline: 2px solid var(--primary-color, #03a9f4);
       outline-offset: 2px;
     }
+    /* The past interval: the same hue, muted and dashed. */
     .ghost {
       fill: none;
-      stroke: var(--secondary-text-color, #777);
-      stroke-opacity: 0.55;
-      stroke-width: 1.5;
-      stroke-dasharray: 4 3;
+      stroke: var(--meter-color, var(--primary-color, #03a9f4));
+      stroke-opacity: 0.6;
+      stroke-width: 1.75;
+      stroke-dasharray: 5 3;
     }
     .line {
       fill: none;
-      stroke: var(--primary-text-color, #333);
-      stroke-opacity: 0.85;
-      stroke-width: 1.5;
+      stroke: var(--meter-color, var(--primary-color, #03a9f4));
+      stroke-width: 1.75;
     }
     .band {
       cursor: pointer;
@@ -297,7 +325,7 @@ export class AnnotationChart extends LitElement {
     .axis,
     .value,
     .unit {
-      font-size: 10px;
+      font-size: 12px;
       fill: var(--secondary-text-color, #666);
       pointer-events: none;
     }
@@ -384,9 +412,66 @@ export class AnnotationChart extends LitElement {
       pointer-events: none;
     }
     .bar {
-      fill: var(--primary-text-color, #333);
-      fill-opacity: 0.55;
+      fill: var(--meter-color, var(--primary-color, #03a9f4));
+      fill-opacity: 0.85;
       pointer-events: none;
+    }
+    .band-edge {
+      pointer-events: none;
+    }
+    .band.flash,
+    .moment.flash line {
+      animation: flash 0.7s ease-in-out 4 alternate;
+    }
+    @keyframes flash {
+      to {
+        fill-opacity: 0.6;
+        stroke-width: 4;
+      }
+    }
+    .leader {
+      stroke-width: 1;
+      pointer-events: none;
+    }
+    .badge-letter {
+      fill: #fff;
+      font-size: 10px;
+      font-weight: 700;
+      pointer-events: none;
+    }
+    .legend {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 2px 14px;
+      margin-left: ${GUTTER}px;
+      font-size: 12px;
+      color: var(--secondary-text-color, #666);
+    }
+    .legend i {
+      display: inline-block;
+      width: 18px;
+      height: 0;
+      margin-right: 6px;
+      vertical-align: middle;
+      border-top: 2px solid var(--meter-color, var(--primary-color));
+    }
+    .legend i.past {
+      border-top-style: dashed;
+      opacity: 0.65;
+    }
+    .drag-tip {
+      position: absolute;
+      top: 0;
+      z-index: 2;
+      padding: 2px 8px;
+      border-radius: 6px;
+      font-size: 12px;
+      white-space: nowrap;
+      color: var(--primary-text-color);
+      background: var(--card-background-color, #fff);
+      border: 1px solid var(--meter-color, var(--primary-color));
+      pointer-events: none;
+      font-variant-numeric: tabular-nums;
     }
     .background-tick {
       stroke: var(--secondary-text-color, #777);
@@ -396,7 +481,7 @@ export class AnnotationChart extends LitElement {
     .change-label,
     .band-label {
       fill: var(--secondary-text-color, #666);
-      font-size: 11px;
+      font-size: 12px;
       pointer-events: none;
       /* A halo keeps labels readable over bands and gridlines. */
       paint-order: stroke;
@@ -407,6 +492,9 @@ export class AnnotationChart extends LitElement {
     .band-label {
       fill: var(--primary-text-color, #222);
       font-weight: 500;
+      /* Tap a label (cut short on a phone) to open it, full text and all. */
+      pointer-events: auto;
+      cursor: pointer;
     }
     .cluster-count {
       fill: #fff;
@@ -494,8 +582,8 @@ export class AnnotationChart extends LitElement {
       pointer-events: none;
     }
     .dot {
-      fill: var(--primary-text-color, #333);
-      fill-opacity: 0.8;
+      fill: var(--meter-color, var(--primary-color, #03a9f4));
+      fill-opacity: 0.9;
       pointer-events: none;
     }
     .readout .zoom-to {
@@ -528,7 +616,7 @@ export class AnnotationChart extends LitElement {
     }
     .readout {
       position: absolute;
-      top: ${STRIP}px;
+      top: 28px;
       z-index: 1;
       box-sizing: border-box;
       max-width: min(320px, 100%);
@@ -595,9 +683,10 @@ export class AnnotationChart extends LitElement {
     this.removeEventListener("gesturechange", this._gestureChange);
   }
 
-  /** The plot's width: the chart less the value labels on its left. */
+  /** The plot's width: the chart less the value labels on its left and
+   * the room on its right for "now". */
   private get _pw(): number {
-    return Math.max(40, this._width - GUTTER);
+    return Math.max(40, this._width - GUTTER - RIGHT);
   }
 
   protected willUpdate(changed: PropertyValues): void {
@@ -625,9 +714,14 @@ export class AnnotationChart extends LitElement {
     if (changed.has("range")) this._asked = null;
   }
 
+  /** The label strip's height, as the labels laid out need. */
+  private get _strip(): number {
+    return this._layout?.strip ?? stripFor(1);
+  }
+
   /** The whole chart's height: label strip, plot and time axis. */
   private get _h(): number {
-    return STRIP + this.plotHeight + AXIS;
+    return this._strip + this.plotHeight + AXIS;
   }
 
   /** Times need their day on a period longer than a day. */
@@ -637,31 +731,10 @@ export class AnnotationChart extends LitElement {
 
   private _makeLayout(): Layout {
     const pw = this._pw;
-    const axis = timeTicks(this.range, pw, this.time, Date.now());
-    const buckets = this._buckets();
-    const values = buckets
-      ? valueAxis(
-          [
-            [this.range.from, 0],
-            ...buckets.map((b): [number, number] => [b.start, b.amount]),
-          ],
-          this.range,
-          STRIP + 4,
-          this.plotHeight - 8,
-          { language: this.time.language }
-        )
-      : valueAxis(
-          this.ghost.length
-            ? [...this.points, ...this.ghost].sort((a, b) => a[0] - b[0])
-            : this.points,
-          this.range,
-          STRIP + 4,
-          this.plotHeight - 8,
-          {
-            cumulative: this.cumulative,
-            language: this.time.language,
-          }
-        );
+    const axis = timeTicks(this.range, pw, this.time, Date.now(), RIGHT);
+    const buckets = this._buckets(this.points);
+    const ghostBuckets =
+      buckets && this.ghost.length ? this._buckets(this.ghost) : null;
     const calm = calmChanges(this.changes, { cap: CAP, all: this._all });
     const { others, clusters } = clusterMoments(
       this.annotations,
@@ -688,9 +761,11 @@ export class AnnotationChart extends LitElement {
       const narrow =
         a.end !== null &&
         xOf(a.end, this.range, pw) - xOf(a.start, this.range, pw) < 16;
-      const variants = labelVariants(
+      const { amount, cost } = this._annotationParts(a);
+      const variants = bandVariants(
         a.label,
-        this._annotationAmount(a),
+        amount,
+        cost,
         narrow && a.end !== null ? duration(a.end - a.start) : null
       );
       return { a, variants, ...this._band(a.start, a.end) };
@@ -717,7 +792,8 @@ export class AnnotationChart extends LitElement {
       };
     });
     // Only your annotations and your own confident guesses are written on
-    // the chart; other changes are quiet marks, read on hover or tap.
+    // the chart; other changes are quiet marks, read on hover or tap. Each
+    // label sits above its band's start, in up to three rows.
     const labelled = changeItems.filter((i) => i.variants.length);
     const placed = layoutLabels(
       [...bandItems, ...labelled].map((i) => ({
@@ -725,8 +801,14 @@ export class AnnotationChart extends LitElement {
         x1: i.x + i.w,
         variants: i.variants,
       })),
-      pw
+      pw + RIGHT,
+      { rows: MAX_ROWS, anchor: "start" }
     );
+    const rows = Math.max(
+      1,
+      ...placed.filter((p) => p.text).map((p) => p.row + 1)
+    );
+    const strip = stripFor(rows);
     const bands = bandItems.map((b, i) => ({ a: b.a, label: placed[i] }));
     const changes = changeItems.map((item) => {
       const k = labelled.indexOf(item);
@@ -737,22 +819,78 @@ export class AnnotationChart extends LitElement {
         full: item.variants[0] ?? "",
       };
     });
+    const values = buckets
+      ? valueAxis(
+          [
+            [this.range.from, 0],
+            ...[...buckets, ...(ghostBuckets ?? [])].map(
+              (b): [number, number] => [
+                Math.max(b.start, this.range.from),
+                b.amount,
+              ]
+            ),
+          ],
+          this.range,
+          strip + 4,
+          this.plotHeight - 8,
+          { language: this.time.language }
+        )
+      : valueAxis(
+          this.ghost.length
+            ? [...this.points, ...this.ghost].sort((a, b) => a[0] - b[0])
+            : this.points,
+          this.range,
+          strip + 4,
+          this.plotHeight - 8,
+          {
+            cumulative: this.cumulative,
+            language: this.time.language,
+          }
+        );
     const inView = buckets
       ? []
       : shownPoints(this.points, this.range).filter(
           ([t]) => t >= this.range.from
         );
     const dots = inView.length <= pw / 8 ? inView : [];
-    return { axis, values, calm, bands, changes, buckets, dots, clusters };
+    return {
+      axis,
+      values,
+      calm,
+      bands,
+      changes,
+      buckets,
+      dots,
+      clusters,
+      ghostBuckets,
+      strip,
+    };
   }
 
-  /** The meter's usage per hour (or day), in the "per hour" view. */
-  private _buckets(): Bucket[] | null {
-    if (!this.rate || !this.cumulative || !this.points.length) return null;
+  /** A meter's usage per hour (or day), in the bars view. */
+  private _buckets(points: HistoryPoint[]): Bucket[] | null {
+    if (!this.rate || !this.cumulative || !points.length) return null;
     const { starts, size } = bucketStarts(this.range, (r) =>
       midnights(r, this.time.timeZone)
     );
-    return usageBuckets(this.points, this.range, starts, size);
+    return usageBuckets(points, this.range, starts, size);
+  }
+
+  /** An annotation's amount ("20 ft³", "≈18 gal", "5.1 kWh") and cost
+   * ("$0.24") on this entity, apart. */
+  private _annotationParts(a: Annotation): {
+    amount: string | null;
+    cost: string | null;
+  } {
+    const whole = this._annotationAmount(a);
+    const suffix = costSuffix(a.costs?.[this.entityId], this.time?.language);
+    if (!whole) return { amount: null, cost: null };
+    if (suffix && whole.endsWith(suffix))
+      return {
+        amount: whole.slice(0, -suffix.length) || null,
+        cost: suffix.slice(3),
+      };
+    return { amount: whole, cost: null };
   }
 
   /** An annotation's amount on this entity, as text. One saved without an
@@ -947,7 +1085,7 @@ export class AnnotationChart extends LitElement {
       window.addEventListener("keydown", this._gripEscape, true);
       return;
     }
-    if (!this.lane && this._y(ev) > STRIP + this.plotHeight) {
+    if (!this.lane && this._y(ev) > this._strip + this.plotHeight) {
       // The time axis: drag it to pan, Shift+drag to zoom to a span.
       (ev.currentTarget as Element).setPointerCapture?.(ev.pointerId);
       const x0 = this._x(ev);
@@ -1097,7 +1235,7 @@ export class AnnotationChart extends LitElement {
     }
     const { start, end } = click
       ? { start: Math.round(this._msAt(drag.x0)), end: null }
-      : selection(drag.x0, drag.x1, this.range, this._pw, 0);
+      : this._dragSpan(drag.x0, drag.x1);
     // A tap inside a dashed change (not only on its top strip) is about
     // that change, not a new moment.
     const tapped = end === null ? this._changeAt(drag.x1) : undefined;
@@ -1456,13 +1594,13 @@ export class AnnotationChart extends LitElement {
 
   private _renderAxes(layout: Layout) {
     const pw = this._pw;
-    const bottom = STRIP + this.plotHeight;
+    const bottom = this._strip + this.plotHeight;
     const { axis, values } = layout;
     const nowX = axis.now ? Math.min(pw - 0.75, axis.now.x) : 0;
     return svg`
       ${axis.days.map((ms) => {
         const x = Math.round(xOf(ms, this.range, pw)) + 0.5;
-        return svg`<line class="day" x1=${x} x2=${x} y1=${STRIP} y2=${bottom}></line>`;
+        return svg`<line class="day" x1=${x} x2=${x} y1=${this._strip} y2=${bottom}></line>`;
       })}
       ${(values?.ticks ?? []).map((t) => {
         const y = Math.round(t.y) + 0.5;
@@ -1484,10 +1622,15 @@ export class AnnotationChart extends LitElement {
           ? svg`
             ${
               axis.now.x < pw - 1
-                ? svg`<rect class="future" x=${axis.now.x} y=${STRIP} width=${pw - axis.now.x} height=${this.plotHeight}></rect>`
+                ? svg`<rect class="future" x=${axis.now.x} y=${this._strip} width=${pw - axis.now.x} height=${this.plotHeight}></rect>`
                 : nothing
             }
-            <line class="now" x1=${nowX} x2=${nowX} y1=${STRIP} y2=${bottom + 4}></line>
+            <line class="now" x1=${nowX} x2=${nowX} y1=${this._strip} y2=${bottom + 4}></line>
+            ${
+              axis.now.x >= pw - RIGHT
+                ? svg`<text class="axis now-label now-top" x=${nowX + 3} y=${this._strip + 10}>now</text>`
+                : nothing
+            }
             <text class="axis now-label" x=${axis.now.x} y=${this._h - 3}
               text-anchor=${axis.now.anchor}>${axis.now.label}</text>`
           : nothing
@@ -1509,6 +1652,21 @@ export class AnnotationChart extends LitElement {
       });
   }
 
+  /** The past interval's usage per hour (or day): a dashed step along
+   * where its bars would reach, over this period's bars. */
+  private _ghostBars(buckets: Bucket[], values: ValueAxis): string {
+    const pw = this._pw;
+    let d = "";
+    for (const b of buckets) {
+      const x0 = Math.max(0, xOf(b.start, this.range, pw));
+      const x1 = Math.min(pw, xOf(b.end, this.range, pw));
+      if (x1 <= x0) continue;
+      const y = Math.round(values.y(b.amount) * 10) / 10;
+      d += d ? `H${x0}V${y}H${x1}` : `M${x0} ${y}H${x1}`;
+    }
+    return d;
+  }
+
   /** Value labels in the gutter, left of the plot. */
   private _renderValues(values: ValueAxis | null) {
     if (!values) return nothing;
@@ -1522,7 +1680,7 @@ export class AnnotationChart extends LitElement {
     return svg`
       ${
         this.unit
-          ? svg`<text class="unit" x=${GUTTER - 6} y=${STRIP - 6} text-anchor="end">${this.unit}${per}</text>`
+          ? svg`<text class="unit" x=${GUTTER - 6} y=${this._strip - 6} text-anchor="end">${this.unit}${per}</text>`
           : nothing
       }
       ${values.ticks.map(
@@ -1539,7 +1697,7 @@ export class AnnotationChart extends LitElement {
       const group = c.group;
       // An appliance's on/off is drawn as its own slab: from the level it
       // sat on to that plus its draw, so stacked ones show apart.
-      let top = STRIP + 1;
+      let top = this._strip + 1;
       let height = this.plotHeight - 2;
       if (
         c.kind === "on_off" &&
@@ -1568,14 +1726,14 @@ export class AnnotationChart extends LitElement {
         @keydown=${(ev: KeyboardEvent) =>
           activate(ev, () => this._annotateChange(c, ev))}>
         <rect class="change ${slab ? "" : "outline"} ${tone}" x=${x} y=${top} width=${Math.max(6, w)} height=${height}></rect>
-        <rect class="hit" x=${hit.x} y=${slab ? top : STRIP} width=${hit.w} height=${slab ? height : 16}>
+        <rect class="hit" x=${hit.x} y=${slab ? top : this._strip} width=${hit.w} height=${slab ? height : 16}>
           <title>${full || described}</title>
         </rect>
         ${
           label?.text
             ? svg`<text class="change-label" x=${label.x} y=${ROW_BASE + ROW * label.row}>${label.text}</text>`
             : label
-              ? svg`<path class="marker" d="M${x + w / 2 - 3} ${STRIP - 5}h6l-3 4z"></path>`
+              ? svg`<path class="marker" d="M${x + w / 2 - 3} ${this._strip - 5}h6l-3 4z"></path>`
               : nothing
         }
       </g>`;
@@ -1587,12 +1745,12 @@ export class AnnotationChart extends LitElement {
   private _renderBackground(layout: Layout) {
     const bg = layout.calm.background;
     if (!bg) return nothing;
-    const y = STRIP + this.plotHeight - 5;
+    const y = this._strip + this.plotHeight - 5;
     const pw = this._pw;
     return svg`<g class="background-strip">
       ${bg.stretches.map((s) => {
         const { x, w } = this._band(s.start, s.end);
-        return svg`<rect class="background-wash" x=${x} y=${STRIP} width=${w} height=${this.plotHeight}></rect>
+        return svg`<rect class="background-wash" x=${x} y=${this._strip} width=${w} height=${this.plotHeight}></rect>
           <rect class="background" x=${x} y=${y} width=${w} height="4" rx="2">
             <title>${s.count} small ${s.count === 1 ? "change" : "changes"}</title>
           </rect>`;
@@ -1628,13 +1786,14 @@ export class AnnotationChart extends LitElement {
     const zoomable = span && cursor.via !== "hover";
     // Beside the cursor, on whichever side has room; updated() then keeps
     // it inside the chart once its width is known (a phone is narrow).
-    const style =
+    const style = `top: ${this._strip}px; ${
       x > pw / 2
         ? `right: ${Math.max(0, this._width - (GUTTER + x) + 8)}px`
-        : `left: ${GUTTER + x + 8}px`;
+        : `left: ${GUTTER + x + 8}px`
+    }`;
     const spoken = cursor.via === "key";
     return {
-      line: svg`<line class="cursor" x1=${x} x2=${x} y1=${STRIP} y2=${STRIP + this.plotHeight}></line>
+      line: svg`<line class="cursor" x1=${x} x2=${x} y1=${this._strip} y2=${this._strip + this.plotHeight}></line>
         ${y !== null ? svg`<circle class="cursor-dot" cx=${x} cy=${y} r="3"></circle>` : nothing}`,
       box: html`<div
         class="readout"
@@ -1686,6 +1845,12 @@ export class AnnotationChart extends LitElement {
     const box = this.renderRoot.querySelector<HTMLElement>(".readout");
     if (box) clampInside(box, this._width);
     // The edge's time, centred on the edge but kept inside the chart.
+    for (const el of this.renderRoot.querySelectorAll<HTMLElement>(
+      ".drag-tip"
+    )) {
+      el.style.left = `${Number(el.dataset.x) - el.offsetWidth / 2}px`;
+      clampInside(el, this._width);
+    }
     const tip = this.renderRoot.querySelector<HTMLElement>(".edge-tip");
     if (tip) {
       const x = Number(tip.dataset.x);
@@ -1728,16 +1893,23 @@ export class AnnotationChart extends LitElement {
         ? linePath(this.points, this.range, pw, this._h, 0, layout.values.y)
         : "";
     const ghost =
-      layout.values && !layout.buckets && this.ghost.length
-        ? linePath(this.ghost, this.range, pw, this._h, 0, layout.values.y)
-        : "";
+      layout.values && layout.ghostBuckets
+        ? this._ghostBars(layout.ghostBuckets, layout.values)
+        : layout.values && !layout.buckets && this.ghost.length
+          ? linePath(this.ghost, this.range, pw, this._h, 0, layout.values.y)
+          : "";
     const drag = this._drag;
     const readout = this._renderReadout();
     const name = this.names?.[this.entityId] ?? this.entityId;
-    const time = this.time;
-    return html`<svg
+    const strip = this._strip;
+    return html`${ghost && this.ghostName
+        ? html`<div class="legend" aria-label="Legend">
+            <span><i></i>This period</span>
+            <span><i class="past"></i>${this.ghostName}</span>
+          </div>`
+        : nothing}<svg
         viewBox="0 0 ${width} ${this._h}"
-        style="height: ${this._h}px"
+        style="height: ${this._h}px; --meter-color: ${this.color}"
         preserveAspectRatio="none"
         role="group"
         tabindex="0"
@@ -1756,75 +1928,141 @@ export class AnnotationChart extends LitElement {
       >
         ${this._renderValues(layout.values)}
         <g transform="translate(${GUTTER} 0)">
-          ${this._general(STRIP, this.plotHeight)} ${this._renderAxes(layout)}
+          ${this._general(strip, this.plotHeight)} ${this._renderAxes(layout)}
           ${layout.clusters.map((cl) =>
-            this._cluster(cl, STRIP, this.plotHeight)
+            this._cluster(cl, strip, this.plotHeight)
           )}
           ${this.annotations.map((a) => {
             if (a.end === null)
               return layout.clusters.some((cl) => cl.items.includes(a))
                 ? nothing
-                : this._moment(a, STRIP, this.plotHeight);
-            const { x, w } = this._band(a.start, a.end);
-            return svg`<rect class="band" data-annotation=${a.id} x=${x} y=${STRIP} width=${w} height=${this.plotHeight}
-            fill=${colorFor(a)} fill-opacity="0.22" stroke=${colorFor(a)} stroke-opacity="0.6"
-            tabindex="0" role="button" aria-label=${`Edit ${a.label}, ${formatSpan(a.start, a.end, time.language, time.timeZone)}`}
-            @click=${(ev: MouseEvent) => notPointer(ev) && this._edit(a, ev)}
-            @keydown=${(ev: KeyboardEvent) => activate(ev, () => this._edit(a, ev))}
-            ><title>${this._describe(a.label, a.start, a.end, this._annotationAmount(a))}</title></rect>`;
+                : this._moment(a, strip, this.plotHeight);
+            return this._bandShape(a, strip);
           })}
           ${this._renderBackground(layout)} ${this._renderChanges(layout)}
-          ${layout.bands.map(({ a, label }) => {
-            if (label.text)
-              return svg`<text class="band-label" x=${label.x} y=${ROW_BASE + ROW * label.row}>${label.text}</text>`;
-            const { x, w } = this._band(a.start, a.end);
-            return a.end === null
-              ? nothing
-              : svg`<path class="marker" d="M${x + w / 2 - 3} ${STRIP - 5}h6l-3 4z"
-              fill=${colorFor(a)}></path>`;
-          })}
-          ${ghost ? svg`<path class="ghost" d=${ghost}></path>` : nothing}
+          ${layout.bands.map(({ a, label }) => this._bandLabel(a, label))}
           ${layout.buckets && layout.values
             ? this._renderBars(layout.buckets, layout.values)
             : path
               ? svg`<path class="line" d=${path}></path>`
-              : svg`<text class="empty" x="8" y=${STRIP + this.plotHeight / 2}>No numeric history in this period</text>`}
+              : svg`<text class="empty" x="8" y=${strip + this.plotHeight / 2}>No numeric history in this period</text>`}
+          ${ghost ? svg`<path class="ghost" d=${ghost}></path>` : nothing}
           ${layout.dots.map(
             ([t, v]) =>
               svg`<circle class="dot" cx=${xOf(t, this.range, pw)} cy=${layout.values?.y(v) ?? 0} r="2.5"></circle>`
           )}
           ${readout.line}
           ${drag
-            ? svg`<rect class="selection" x=${Math.min(drag.x0, drag.x1)} y=${STRIP}
+            ? svg`<rect class="selection" x=${Math.min(drag.x0, drag.x1)} y=${strip}
               width=${Math.max(1, Math.abs(drag.x1 - drag.x0))} height=${this.plotHeight}></rect>`
             : nothing}
-          ${this._renderSelection(STRIP, this.plotHeight)}
+          ${this._renderSelection(strip, this.plotHeight)}
           <rect
             class="axis-hit"
             x="0"
-            y=${STRIP + this.plotHeight}
+            y=${strip + this.plotHeight}
             width=${pw}
             height=${AXIS}
           >
             <title>Drag to pan; Shift+drag to zoom to a span</title>
           </rect>
           ${this._brush
-            ? svg`<rect class="brush" x=${Math.min(this._brush.x0, this._brush.x1)} y=${STRIP}
+            ? svg`<rect class="brush" x=${Math.min(this._brush.x0, this._brush.x1)} y=${strip}
               width=${Math.max(1, Math.abs(this._brush.x1 - this._brush.x0))} height=${this.plotHeight + AXIS}></rect>`
             : nothing}
         </g>
       </svg>
-      ${readout.box} ${this._renderEdgeTip()} ${this._renderSummary(layout)}`;
+      ${readout.box} ${this._renderEdgeTip()} ${this._renderDragTip()}
+      ${this._renderSummary(layout)}`;
+  }
+
+  /** A saved range: a band at least 4 px wide, filled lightly in its
+   * label's colour, with a darker edge at each end (the start's wider), so
+   * it is found at any zoom and on either theme. */
+  private _bandShape(a: Annotation, top: number) {
+    const { x, w } = this._band(a.start, a.end);
+    const color = colorFor(a);
+    const edge = `color-mix(in srgb, ${color} 72%, black)`;
+    const time = this.time;
+    const height = this.plotHeight;
+    return svg`<g>
+      <rect class="band ${this.flash === a.id ? "flash" : ""}" data-annotation=${a.id} x=${x} y=${top} width=${w} height=${height}
+        fill=${color} fill-opacity="0.2" stroke=${edge} stroke-opacity="0" stroke-width="0"
+        tabindex="0" role="button" aria-label=${`Edit ${a.label}, ${formatSpan(a.start, a.end, time.language, time.timeZone)}`}
+        @click=${(ev: MouseEvent) => notPointer(ev) && this._edit(a, ev)}
+        @keydown=${(ev: KeyboardEvent) => activate(ev, () => this._edit(a, ev))}
+        ><title>${this._describe(a.label, a.start, a.end, this._annotationAmount(a))}</title></rect>
+      <line class="band-edge" x1=${x + 1} x2=${x + 1} y1=${top} y2=${top + height} stroke=${edge} stroke-width="2"></line>
+      ${w > 6 ? svg`<line class="band-edge" x1=${x + w - 0.5} x2=${x + w - 0.5} y1=${top} y2=${top + height} stroke=${edge} stroke-width="1"></line>` : nothing}
+    </g>`;
+  }
+
+  /** A band's label above its start, with a short leader down to it; with
+   * no room for any text, a badge with its first letter (not colour
+   * alone). Tapping either opens the annotation, full text and all. */
+  private _bandLabel(a: Annotation, label: PlacedLabel) {
+    const color = colorFor(a);
+    const edge = `color-mix(in srgb, ${color} 72%, black)`;
+    const { x } = this._band(a.start, a.end);
+    const cluster = a.id.startsWith("cluster:");
+    const open = cluster ? undefined : a.id;
+    if (label.text) {
+      const y = ROW_BASE + ROW * label.row;
+      return svg`<g>
+        <line class="leader" x1=${x + 1} x2=${x + 1} y1=${y + 3} y2=${this._strip} stroke=${edge}></line>
+        <text class="band-label" data-annotation=${open ?? nothing} x=${label.x} y=${y}>${label.text}</text>
+      </g>`;
+    }
+    if (a.end === null) return nothing;
+    const cx = Math.min(this._pw + RIGHT - 7, Math.max(7, x + 1));
+    const cy = this._strip - 8;
+    return svg`<g class="badge" data-annotation=${open ?? nothing}>
+      <circle cx=${cx} cy=${cy} r="7" fill=${edge}></circle>
+      <text class="badge-letter" x=${cx} y=${cy + 3.5} text-anchor="middle">${(a.label.trim()[0] ?? "•").toUpperCase()}</text>
+      <title>${a.label}</title>
+    </g>`;
+  }
+
+  /** While dragging across a meter: the span's amount and, at about
+   * today's price, its cost, above the selection. */
+  private _renderDragTip() {
+    const drag = this._drag;
+    if (!drag || !this.cumulative || Math.abs(drag.x1 - drag.x0) < 6)
+      return nothing;
+    const span = this._dragSpan(drag.x0, drag.x1);
+    const amount = amountOver(this.points, span.start, span.end);
+    if (amount === null) return nothing;
+    const price = this.unitPrice;
+    const cost =
+      price && amount > 0
+        ? ` · ≈${formatCost(amount * price.price, price.currency, this.time.language)}`
+        : "";
+    const x = GUTTER + (drag.x0 + drag.x1) / 2;
+    return html`<div class="drag-tip" data-x=${Math.round(x)} role="status">
+      ${formatAmount(amount, this.unit)}${cost} ·
+      ${clockSpan(span.start, span.end, this.time)}
+    </div>`;
+  }
+
+  /** The span a drag from x0 to x1 selects: on bars, moved to the
+   * readings either side (see snapToReadings). */
+  private _dragSpan(x0: number, x1: number): { start: number; end: number } {
+    const { start, end } = selection(x0, x1, this.range, this._pw, 0);
+    const to = end ?? start;
+    return this._layout?.buckets
+      ? snapToReadings(start, to, this.points)
+      : { start, end: to };
   }
 
   /** A saved moment: a thin line in its colour with a diamond at the top,
    * not a box; easy to tap (a wide invisible hit area around it). */
   private _moment(a: Annotation, top: number, height: number) {
     // The diamond is 10 px wide (and its stroke): drawn whole at an edge.
-    const x = markerX(xOf(a.start, this.range, this._pw), this._pw, 6);
+    // Drawn whole even at "now", in the room right of the plot.
+    const x = markerX(xOf(a.start, this.range, this._pw), this._pw + RIGHT, 6);
     const color = colorFor(a);
     const time = this.time;
-    return svg`<g class="moment" data-annotation=${a.id} tabindex="0" role="button"
+    return svg`<g class="moment ${this.flash === a.id ? "flash" : ""}" data-annotation=${a.id} tabindex="0" role="button"
       aria-label=${`Edit ${a.label}, a moment at ${formatSpan(a.start, null, time.language, time.timeZone)}`}
       @click=${(ev: MouseEvent) => notPointer(ev) && this._edit(a, ev)}
       @keydown=${(ev: KeyboardEvent) => activate(ev, () => this._edit(a, ev))}>
