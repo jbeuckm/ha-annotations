@@ -780,10 +780,11 @@ export class AnnotationChart extends LitElement {
     );
     const clusterItems = clusters.map((cl) => {
       const name = clusterName(cl.items);
+      const labels = [...new Set(cl.items.map((m) => m.label))];
       return {
         a: { ...cl.items[0], id: `cluster:${cl.items[0].id}`, label: name },
         variants: [
-          `${name}: ${[...new Set(cl.items.map((m) => m.label))].join(", ")}`,
+          ...(labels.length > 1 ? [`${name}: ${labels.join(", ")}`] : []),
           name,
           `${cl.items.length}`,
         ],

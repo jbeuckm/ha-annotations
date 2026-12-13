@@ -4963,7 +4963,7 @@ var za = (e) => Na + Pa * (Math.max(1, e) - 1) + 8, Ba = 20, Va = 36, Ha = 16, U
 			cap: Wa,
 			all: this._all
 		}), { others: a, clusters: o } = wa(this.annotations, this.range, e, void 0, Ia), s = o.map((e) => {
-			let t = Ra(e.items);
+			let t = Ra(e.items), n = [...new Set(e.items.map((e) => e.label))];
 			return {
 				a: {
 					...e.items[0],
@@ -4971,7 +4971,7 @@ var za = (e) => Na + Pa * (Math.max(1, e) - 1) + 8, Ba = 20, Va = 36, Ha = 16, U
 					label: t
 				},
 				variants: [
-					`${t}: ${[...new Set(e.items.map((e) => e.label))].join(", ")}`,
+					...n.length > 1 ? [`${t}: ${n.join(", ")}`] : [],
 					t,
 					`${e.items.length}`
 				],
