@@ -460,6 +460,15 @@ def it_says_what_each_meter_used_and_cost_in_the_calendar(home):
     assert back["note"] == ""
 
 
+def it_says_at_grid_price_in_the_calendar(home):
+    [a] = priced(home, annotation(["sensor.gateway_power"], [1500]))
+    a = {**a, "note": "", "tags": []}
+    event = to_event(
+        a, UTC, {"sensor.gateway_power": "Gateway"}, {"sensor.gateway_power": "W"}
+    )
+    assert "Used: Gateway 1.5 kWh · $0.18 at grid price" in event["description"]
+
+
 def it_names_entities_as_the_panel_does():
     from custom_components.annotations.model import display_name  # noqa: PLC0415
 

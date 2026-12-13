@@ -345,7 +345,10 @@ def usage_text(annotation: dict, names: dict[str, str], units: dict[str, str]) -
         )
         cost = costs.get(entity_id)
         if cost is not None:
-            text += " · " + money(cost["cost"], cost["currency"])
+            text += " · " + ("≈" if cost.get("approx") else "")
+            text += money(cost["cost"], cost["currency"])
+            if cost.get("grid_price"):
+                text += " at grid price"
         items.append(text)
     total = annotation.get("cost")
     out = ", ".join(items)
