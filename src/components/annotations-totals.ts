@@ -344,6 +344,13 @@ export class AnnotationsTotals extends LitElement {
     return `last ${this._periodWord()}`;
   }
 
+  /** "Today so far", "This week so far". */
+  private _soFarText(): string {
+    return this._period === "day"
+      ? "Today so far"
+      : `This ${this._periodWord()} so far`;
+  }
+
   /** "Yesterday, same time" (the default: as far into the period before
    * as this one has got) or "All of yesterday", for a period in progress. */
   private _compareSwitch(t: Totals | null) {
@@ -711,12 +718,12 @@ export class AnnotationsTotals extends LitElement {
         ? html`<p class="muted">Loading…</p>`
         : html`<p class="note muted">
               ${t.so_far
-                ? `This ${word} so far, compared with ${this._lastText()} to the same time: ${this._rangeText(
+                ? `${this._soFarText()}, compared with ${this._lastText()} to the same time: ${this._rangeText(
                     t.previous_start,
                     t.previous_end
                   )} until ${clockTime(t.previous_end, timeOpts(this.hass))}`
                 : t.end > Date.now()
-                  ? `This ${word} so far, compared with all of last ${word}: ${this._rangeText(
+                  ? `${this._soFarText()}, compared with all of ${this._lastText()}: ${this._rangeText(
                       t.previous_start,
                       t.previous_end
                     )}`

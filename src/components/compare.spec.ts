@@ -357,6 +357,10 @@ describe("Today on the timeline", () => {
       start_ms: midnight.getTime(),
       end_ms: tomorrow.getTime(),
     });
+    await until(() => !!el.shadowRoot!.querySelector(".compare-note"), "note");
+    expect(
+      el.shadowRoot!.querySelector(".compare-note")!.textContent!.trim()
+    ).toMatch(/^vs yesterday: /);
     el.shadowRoot!.querySelector<HTMLButtonElement>(
       "button.day-yesterday"
     )!.click();

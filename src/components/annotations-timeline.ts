@@ -1409,6 +1409,18 @@ export class AnnotationsTimeline extends LitElement {
     </span>`;
   }
 
+  /** "vs last week", or for Today and Yesterday "vs yesterday" and "vs
+   * the day before" rather than "vs before". */
+  private _againstShort(against: Against): string {
+    if (against !== "previous") return againstShort(against);
+    const day = whichDay(this.range, Date.now(), timeOpts(this.hass).timeZone);
+    return day === "today"
+      ? "vs yesterday"
+      : day === "yesterday"
+        ? "vs the day before"
+        : againstShort(against);
+  }
+
   /** "vs last week: +12 ft³ (+18%) · +$0.13" on a row. */
   private _compareNote(id: string) {
     const hass = this.hass;
@@ -1424,7 +1436,7 @@ export class AnnotationsTimeline extends LitElement {
     return html`<span
       class="compare-note"
       title=${sidesText(row, hass.locale?.language)}
-      >${againstShort(this._compare.against)}: ${text}</span
+      >${this._againstShort(this._compare.against)}: ${text}</span
     >`;
   }
 
