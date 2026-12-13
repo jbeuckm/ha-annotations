@@ -357,7 +357,8 @@ def it_prices_amounts_not_saved_yet(home):
     )
     assert found["costs"][0]["cost"] == pytest.approx(0.216)
     assert found["costs"][1] is None
-    assert found["reasons"] == [None, {"reason": "unmatched"}]
+    # A temperature is no use, so it has no cost and no reason for none.
+    assert found["reasons"] == [None, None]
 
 
 def it_prices_increments_at_the_price_then():

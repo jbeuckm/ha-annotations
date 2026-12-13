@@ -237,6 +237,12 @@ class Pricer:
             "entity_id": cost_id,
         }
 
+    def is_usage(self, entity_id: str) -> bool:
+        """A meter or power sensor, whose amount is something used (not a
+        temperature that moved): one that could have a cost."""
+        attrs = self.attributes(entity_id)
+        return is_power(attrs) or detect_mode(attrs) == "counter"
+
     def cost_source(self, entity_id: str) -> dict[str, Any] | None:
         """The source a cost meter totals the cost of, if any."""
         for source in self.sources:
@@ -477,17 +483,19 @@ async def async_costs(
         if key not in cache:
             if len(cache) > MAX_CACHE:
                 cache.clear()
-            found: tuple[str, Any] = ("reason", {"reason": NO_PRICE_THEN})
+            found: tuple[str, Any] = ("none", None)
             with contextlib.suppress(*_ERRORS):
                 cost = await pricer.part(entity_id, amount, start, end)
-                found = (
-                    ("cost", cost)
-                    if cost is not None
-                    else ("reason", await pricer.reason(entity_id, start))
-                )
+                if cost is not None:
+                    found = ("cost", cost)
+                elif pricer.is_usage(entity_id):
+                    found = ("reason", await pricer.reason(entity_id, start))
             cache[key] = found
         kind, value = cache[key]
-        (out if kind == "cost" else missing)[entity_id] = value
+        if kind == "cost":
+            out[entity_id] = value
+        elif kind == "reason":
+            missing[entity_id] = value
     return out, missing
 
 
@@ -546,7 +554,11 @@ async def async_price_items(
                 item["start_ms"],
                 item.get("end_ms"),
             )
-            if found is None and (item.get("amount") or 0) > 0:
+            if (
+                found is None
+                and (item.get("amount") or 0) > 0
+                and pricer.is_usage(item["entity_id"])
+            ):
                 reason = await pricer.reason(item["entity_id"], item["start_ms"])
         costs.append(found)
         reasons.append(reason)

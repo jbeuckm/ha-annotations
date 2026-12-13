@@ -801,6 +801,8 @@ async def _async_typical_costs(hass: HomeAssistant, library: dict[str, Any]) -> 
                 "cost": found["cost"],
                 "currency": found["currency"],
             }
+            if found.get("grid_price"):
+                known["typical_cost"]["grid_price"] = True
 
 
 async def _async_min_power(hass: HomeAssistant) -> dict[str, float]:
