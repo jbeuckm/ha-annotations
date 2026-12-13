@@ -124,6 +124,10 @@ export class EntityPicker extends LitElement {
         cursor: pointer;
         border-bottom: 1px solid var(--divider-color, #f0f0f0);
       }
+      li input {
+        /* The whole row ticks; the box only shows it. */
+        pointer-events: none;
+      }
       li[aria-selected="true"] {
         background: color-mix(
           in srgb,
@@ -433,6 +437,24 @@ export class EntityPicker extends LitElement {
         >
           Close
         </button>
+        ${this._ticked.length
+          ? html`<button
+              class="quiet untick-all"
+              @click=${() => (this._ticked = [])}
+            >
+              Untick all
+            </button>`
+          : nothing}
+        ${this.shown.length
+          ? html`<button
+              class="quiet clear-charts"
+              title="Take every chart away"
+              @click=${() =>
+                this.dispatchEvent(new CustomEvent("clear-charts"))}
+            >
+              Clear charts (${this.shown.length})
+            </button>`
+          : nothing}
         <span class="spacer"></span>
         <span class="muted"
           >${matches.length} of ${usable.length} · ↑ ↓ move, Space ticks, Enter

@@ -839,6 +839,14 @@ export class AnnotationEditor extends LitElement {
             list="annotation-editor-entities"
             placeholder="+ entity"
             aria-label="Attach an entity"
+            @keydown=${(e: KeyboardEvent) => {
+              // Enter attaches the entity; it must not save the annotation.
+              if (e.key !== "Enter") return;
+              e.preventDefault();
+              const input = e.target as HTMLInputElement;
+              this.attach(input.value);
+              input.value = "";
+            }}
             @change=${(e: Event) => {
               const input = e.target as HTMLInputElement;
               this.attach(input.value);
