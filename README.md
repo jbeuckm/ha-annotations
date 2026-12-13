@@ -329,14 +329,18 @@ the annotation a total ("· total $0.47").
   is its own cost. A total counts one cost per source, the cost meter's
   when there is one, so the sauna's power, kWh meter and cost meter are
   not added up three times.
-- **No guesses.** Where no price applies (no Energy prices, a temperature,
-  a price entity with no history then, units that don't convert) nothing
-  is shown.
+- **No guesses.** Before a price entity's history the price comes from
+  the Energy cost statistics then, else its earliest price, marked "≈".
+  Where no price applies (no Energy prices, units that don't convert) a
+  meter's cost is "—", which says why on hover or a tap; a temperature
+  has none.
+- **Power that is no Energy source** (a solar gateway's consumption) is
+  priced at the grid import price, "at grid price".
 - Costs are worked out when read, kept in memory, and never stored in an
   annotation.
 
 Limits: electricity is priced at the grid price, also when solar covered
-it. A fixed price is today's (the Energy preferences keep no history). A
+it. Every meter is measured over the annotation's span. A fixed price is today's (the Energy preferences keep no history). A
 price entity's price is the one at the part's start, also for a span that
 crosses a price change.
 
