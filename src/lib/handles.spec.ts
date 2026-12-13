@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  gripHits,
   MIN_GAP,
   isClick,
   moveGrip,
@@ -86,5 +87,26 @@ describe("edge handles", () => {
     expect(isClick(10, 150)).toBe(true);
     expect(isClick(10, 600)).toBe(false);
     expect(isClick(40, 150)).toBe(false);
+  });
+});
+
+describe("gripHits", () => {
+  it("centres each handle on its edge when they are apart", () => {
+    expect(gripHits(100, 200, 44)).toEqual({
+      start: [78, 122],
+      end: [178, 222],
+    });
+  });
+
+  it("puts close handles side by side, each as wide as before", () => {
+    const { start, end } = gripHits(100, 110, 44);
+    // They meet in the middle and don't overlap.
+    expect(start[1]).toBe(105);
+    expect(end[0]).toBe(105);
+    expect(start[1] - start[0]).toBeGreaterThanOrEqual(44);
+    expect(end[1] - end[0]).toBeGreaterThanOrEqual(44);
+    // Each still covers its own edge.
+    expect(start[0]).toBeLessThan(100);
+    expect(end[1]).toBeGreaterThan(110);
   });
 });

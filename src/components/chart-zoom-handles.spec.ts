@@ -257,6 +257,22 @@ describe("handles on the selection", () => {
     ).toEqual(["at"]);
   });
 
+  it("keeps both handles of a short span within reach, side by side", async () => {
+    const el = chart();
+    // 10 minutes of a day: a few px apart.
+    el.highlight = { start: 7 * H, end: 7 * H + 10 * M };
+    await mount(el);
+    const [start, end] = [
+      ...el.shadowRoot!.querySelectorAll<SVGRectElement>(".grip-hit"),
+    ].map((r) => {
+      const x = Number(r.getAttribute("x"));
+      return [x, x + Number(r.getAttribute("width"))];
+    });
+    expect(start[1]).toBeLessThanOrEqual(end[0]);
+    expect(start[1] - start[0]).toBeGreaterThanOrEqual(24);
+    expect(end[1] - end[0]).toBeGreaterThanOrEqual(24);
+  });
+
   it("drags an edge onto the nearest reading, live and then done", async () => {
     const el = chart();
     el.highlight = { start: 6 * H, end: 8 * H };

@@ -22,6 +22,25 @@ export const CLICK_PX_QUICK = 12;
 /** On touch, a press that moves less than this is a tap, however long. */
 export const CLICK_PX_TOUCH = 16;
 
+/** Each edge handle's hit area, [left, right] in px, `width` wide. Apart,
+ * each is centred on its edge; closer than `width` (a short span, a
+ * finger's 44 px), they meet in the middle and reach outwards instead of
+ * overlapping, so both can still be grabbed. */
+export function gripHits(
+  x0: number,
+  x1: number,
+  width: number
+): { start: [number, number]; end: [number, number] } {
+  const half = width / 2;
+  if (x1 - x0 >= width)
+    return { start: [x0 - half, x0 + half], end: [x1 - half, x1 + half] };
+  const mid = (x0 + x1) / 2;
+  return {
+    start: [Math.min(x0 - half, mid - width), mid],
+    end: [mid, Math.max(x1 + half, mid + width)],
+  };
+}
+
 export function isClick(dx: number, ms: number, touch = false): boolean {
   const moved = Math.abs(dx);
   // A finger wobbles more than a mouse: a tap on a phone is a moment (a

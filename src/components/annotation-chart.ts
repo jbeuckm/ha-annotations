@@ -51,6 +51,7 @@ import {
 import { DEFAULT_PLOT } from "../lib/heights";
 import { clusterMoments, type MomentCluster } from "../lib/moments";
 import {
+  gripHits,
   isClick,
   moveGrip,
   snapEdge,
@@ -1873,11 +1874,17 @@ export class AnnotationChart extends LitElement {
       this._days
         ? `${weekday(ms, this.time)} ${clockTime(ms, this.time)}`
         : clockTime(ms, this.time);
-    const grip = (kind: Grip, x: number, label: string, at: number) =>
+    const grip = (
+      kind: Grip,
+      x: number,
+      label: string,
+      at: number,
+      hit: [number, number] = [x - GRIP_HIT / 2, x + GRIP_HIT / 2]
+    ) =>
       svg`<g class="grip" data-grip=${kind} tabindex="0" role="slider"
         aria-label=${label} aria-valuetext=${t(at)} aria-valuenow=${Math.round(at / 1000)}
         @keydown=${(ev: KeyboardEvent) => this._gripKey(ev, kind)}>
-        <rect class="grip-hit" x=${x - GRIP_HIT / 2} y=${top} width=${GRIP_HIT} height=${height}></rect>
+        <rect class="grip-hit" x=${hit[0]} y=${top} width=${hit[1] - hit[0]} height=${height}></rect>
         <line class="grip-line" x1=${x} x2=${x} y1=${top} y2=${top + height}></line>
         <rect class="grip-knob" x=${x - 4} y=${top + height / 2 - 12} width="8" height="24" rx="4"></rect>
       </g>`;
@@ -1888,6 +1895,9 @@ export class AnnotationChart extends LitElement {
       </g>`;
     }
     const x1 = xOf(span.end, this.range, pw);
+    // Close edges (a short span, a finger's wide handles): side by side,
+    // not one over the other.
+    const hits = gripHits(x0, x1, GRIP_HIT);
     const part = !this._grip ? hl.part : null;
     const p0 = part ? xOf(part.start, this.range, pw) : 0;
     const p1 = part && part.end !== null ? xOf(part.end, this.range, pw) : p0;
@@ -1896,8 +1906,8 @@ export class AnnotationChart extends LitElement {
         <title>Drag to move the selection; drag an edge to change it</title>
       </rect>
       ${part && p1 > p0 ? svg`<rect class="part" x=${p0} y=${top + height - 4} width=${p1 - p0} height="4"><title>This meter's own change</title></rect>` : nothing}
-      ${grip("start", x0, "Start of the selection", span.start)}
-      ${grip("end", x1, "End of the selection", span.end)}`;
+      ${grip("start", x0, "Start of the selection", span.start, hits.start)}
+      ${grip("end", x1, "End of the selection", span.end, hits.end)}`;
   }
 
   /** While an edge is dragged: its time beside it, and (for screen
