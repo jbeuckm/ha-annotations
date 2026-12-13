@@ -7,7 +7,12 @@ import {
   priceItems,
   saveAnnotation,
 } from "../lib/api";
-import { amountText, labelsForEntity } from "../lib/labels";
+import {
+  CHIP_LABEL_MAX,
+  amountText,
+  labelChips,
+  labelsForEntity,
+} from "../lib/labels";
 import {
   costSuffix,
   entityName,
@@ -21,6 +26,7 @@ import {
 import { clockSpan, clockTime, timeOpts } from "../lib/axis";
 import { deepLinkUrl } from "../lib/deeplink";
 import type { HassLike } from "../lib/types";
+import { meterKind } from "../lib/meters";
 import { buttonStyles } from "./shared-styles";
 import { CONTEXT_EVENT, loadContext, rankContext } from "../lib/entity-context";
 import { chartable } from "../lib/picker";
@@ -35,6 +41,9 @@ export interface LastChange {
   amount: number | null;
   text: string;
 }
+
+/** Said under the label field when Save is pressed without one. */
+const NO_LABEL = "Add a label first.";
 
 /** The entity's last change, as the tile shows it ("16 gal · 7:35–7:42
  * PM"): a detected change on a sensor, else the latest move in its
@@ -374,7 +383,13 @@ export class QuickAnnotate extends LitElement {
     ])
       .then(
         ([l, own]) =>
-          (this._labels = labelsForEntity(l.labels, own).slice(0, 8))
+          (this._labels = l.uses.length
+            ? labelChips(l.uses, this.entityId ? [this.entityId] : [], (id) =>
+                meterKind(hass, id)
+              )
+            : labelsForEntity(l.labels, own)
+                .filter((x) => x.length <= CHIP_LABEL_MAX)
+                .slice(0, 6))
       )
       .catch(() => undefined);
     if (this.entityId) {
@@ -428,7 +443,7 @@ export class QuickAnnotate extends LitElement {
     if (!hass) return;
     const label = this.label.trim();
     if (!label) {
-      this._error = "Add a label first.";
+      this._error = NO_LABEL;
       return;
     }
     this._busy = true;
@@ -556,13 +571,20 @@ export class QuickAnnotate extends LitElement {
           <input
             name="label"
             aria-label="What happened?"
+            placeholder="e.g. Shower"
             maxlength="64"
             autocomplete="off"
+            aria-invalid=${this._error === NO_LABEL ? "true" : "false"}
             .value=${this.label}
-            @input=${(e: Event) =>
-              (this.label = (e.target as HTMLInputElement).value)}
+            @input=${(e: Event) => {
+              this.label = (e.target as HTMLInputElement).value;
+              if (this._error === NO_LABEL) this._error = "";
+            }}
           />
         </label>
+        ${this._error === NO_LABEL
+          ? html`<div class="error field-error" role="alert">${NO_LABEL}</div>`
+          : nothing}
         ${this._labels.length
           ? html`<div class="chips">
               ${this._labels.map(
@@ -672,7 +694,7 @@ export class QuickAnnotate extends LitElement {
               (this._tags = (e.target as HTMLInputElement).value)}
           />
         </label>
-        ${this._error
+        ${this._error && this._error !== NO_LABEL
           ? html`<div class="error" role="alert">${this._error}</div>`
           : nothing}
         <div class="actions">

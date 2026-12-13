@@ -386,9 +386,9 @@ export class AnnotationsLibrary extends LitElement {
     const families = [...new Set(library.starters.map((s) => s.family))];
     return html`
       <div class="intro muted">
-        Known changes are learned from your annotations. New changes are
-        compared with them to suggest what they were. Nothing is saved until you
-        choose a label.
+        Each label is learned from your annotations: what it looks like on each
+        meter. An unlabeled change you look at is compared with your labels to
+        guess what it was. Nothing is saved until you choose a label.
       </div>
       ${this._message
         ? html`<div class="message" role="status">${this._message}</div>`
@@ -410,8 +410,7 @@ export class AnnotationsLibrary extends LitElement {
               </section>`
           )
         : html`<section class="muted">
-            No known changes yet. Annotate a change on the timeline and it
-            appears here.
+            No labels yet. Label a change on the timeline and it appears here.
           </section>`}
       ${families.length
         ? html`<details class="starters" ?open=${this._startersOn}>
