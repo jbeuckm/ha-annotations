@@ -86,6 +86,7 @@ def async_register(hass: HomeAssistant) -> None:
         ws_totals,
         ws_compare,
         ws_entities,
+        ws_recall,
         ws_favourites,
         ws_set_favourites,
         ws_views,
@@ -857,6 +858,22 @@ async def ws_entities(hass: HomeAssistant, connection, msg: dict[str, Any]) -> N
         }
 
     await _run(connection, msg, run(), None)
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{DOMAIN}/recall",
+        vol.Optional("entity_ids"): [str],
+    }
+)
+@websocket_api.async_response
+async def ws_recall(hass: HomeAssistant, connection, msg: dict[str, Any]) -> None:
+    """Entities the panel may show that have no state right now (a meter
+    whose integration hasn't loaded yet after a restart), as last known:
+    {entities: {entity_id: {state, attributes, last_changed}}}."""
+    from .known import async_recall  # noqa: PLC0415
+
+    await _run(connection, msg, async_recall(hass, msg.get("entity_ids")), "entities")
 
 
 @websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/favourites"})

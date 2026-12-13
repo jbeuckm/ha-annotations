@@ -244,35 +244,13 @@ async def _async_stat_unit(hass: HomeAssistant, stat_id: str) -> str | None:
 
 
 async def _async_last_attributes(hass: HomeAssistant, entity_id: str) -> dict[str, Any]:
-    """An entity's attributes in its last recorded state; else, from its
-    long-term statistics' metadata, its unit and whether it is a running
-    total. {} when the recorder has neither."""
-    from homeassistant.components.recorder import get_instance  # noqa: PLC0415
-    from homeassistant.components.recorder.history import (  # noqa: PLC0415
-        get_last_state_changes,
-    )
-    from homeassistant.components.recorder.statistics import (  # noqa: PLC0415
-        get_metadata,
-    )
+    """An entity's attributes as last known (`known.async_last_known`):
+    its last recorded state's, else its statistics' metadata, else the
+    entity registry. {} when nothing is known of it."""
+    from .known import async_last_known  # noqa: PLC0415
 
-    instance = get_instance(hass)
-    last = await instance.async_add_executor_job(
-        get_last_state_changes, hass, 1, entity_id
-    )
-    for state in reversed((last or {}).get(entity_id) or []):
-        attrs = dict(getattr(state, "attributes", None) or {})
-        if attrs.get("unit_of_measurement") or attrs.get("state_class"):
-            return attrs
-    meta = await instance.async_add_executor_job(
-        lambda: get_metadata(hass, statistic_ids={entity_id})
-    )
-    info = (meta or {}).get(entity_id, (None, {}))[1]
-    if not info:
-        return {}
-    return {
-        "unit_of_measurement": info.get("statistics_unit_of_measurement"),
-        "state_class": "total_increasing" if info.get("has_sum") else "measurement",
-    }
+    found = await async_last_known(hass, entity_id)
+    return dict(found["attributes"]) if found else {}
 
 
 def _energy_cost_sensor(hass: HomeAssistant, meter: str) -> str | None:
