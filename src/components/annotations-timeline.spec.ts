@@ -352,6 +352,30 @@ describe("annotations-timeline", () => {
     expect(next.el.shadowRoot!.querySelector(".hint")).toBeNull();
   });
 
+  it("says an annotation was saved, with Show and Undo, and highlights it", async () => {
+    const { el } = await mount({
+      "annotations/list": () => ({ annotations: [SHOWER] }),
+    });
+    let undone = 0;
+    const ev = new CustomEvent("saved", {
+      detail: { annotation: SHOWER, undo: () => undone++ },
+      cancelable: true,
+    });
+    el["_onSaved"](ev);
+    await el.updateComplete;
+    // The editor's own (Home Assistant) toast is not shown as well.
+    expect(ev.defaultPrevented).toBe(true);
+    const bar = el.shadowRoot!.querySelector(".snackbar")!;
+    expect(bar.textContent).toMatch(/Saved “shower”/);
+    expect(el["_flash"]).toBe("a1");
+    const [show, undo] = bar.querySelectorAll("button");
+    expect(show.textContent?.trim()).toBe("Show");
+    undo.click();
+    expect(undone).toBe(1);
+    await el.updateComplete;
+    expect(el.shadowRoot!.querySelector(".snackbar")).toBeNull();
+  });
+
   it("adds an entity by its name, and says when there is none", async () => {
     const { hass } = fakeHass();
     expect(findEntity(hass, "sensor.gas")).toBe("sensor.gas");

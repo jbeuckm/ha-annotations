@@ -159,6 +159,7 @@ export class AnnotationsTimeline extends LitElement {
     _totals: { state: true },
     _prices: { state: true },
     _flash: { state: true },
+    _saved: { state: true },
     _hint: { state: true },
     _live: { state: true },
     _confirmClear: { state: true },
@@ -217,6 +218,10 @@ export class AnnotationsTimeline extends LitElement {
   declare _prices: Record<string, { price: number; currency: string } | null>;
   /** An annotation just saved, highlighted for a moment. */
   declare _flash: string | null;
+  /** "Saved “Shower”" with Show and Undo, for a few seconds after a save. */
+  declare _saved: { annotation: Annotation; undo: (() => void) | null } | null;
+  private _savedTimer?: number;
+  private _flashTimer?: number;
   /** The one-line "drag to annotate, hold to read" tip, until dismissed. */
   declare _hint: boolean;
   declare _confirmClear: boolean;
@@ -283,6 +288,7 @@ export class AnnotationsTimeline extends LitElement {
     this._totals = [];
     this._prices = {};
     this._flash = null;
+    this._saved = null;
     this._hint = false;
     this._confirmClear = false;
     this._energy = [];
@@ -578,6 +584,26 @@ export class AnnotationsTimeline extends LitElement {
         border-radius: 6px;
         font-size: 0.9em;
         background: var(--secondary-background-color, #f3f3f3);
+      }
+      .snackbar {
+        position: sticky;
+        bottom: 12px;
+        z-index: 5;
+        display: flex;
+        align-items: center;
+        gap: 4px 8px;
+        width: fit-content;
+        max-width: calc(100% - 32px);
+        margin: 8px auto;
+        padding: 4px 8px 4px 16px;
+        border-radius: 8px;
+        background: var(--inverse-surface-color, #323232);
+        color: var(--inverse-on-surface-color, #f1f1f1);
+        box-shadow: 0 2px 8px rgba(0, 0, 0, 0.3);
+      }
+      .snackbar button.quiet {
+        color: var(--inverse-primary-color, #8ecbff);
+        font-weight: 500;
       }
       .legend {
         flex-basis: 100%;
@@ -1755,6 +1781,61 @@ export class AnnotationsTimeline extends LitElement {
     editor?.setSpan?.(start, end, done);
   }
 
+  /** Saved from the editor here: say so, with Show (zoom to it, and
+   * highlight it) and Undo, and highlight it where it is drawn. */
+  private _onSaved = (ev: CustomEvent) => {
+    ev.preventDefault();
+    const { annotation, undo } = ev.detail as {
+      annotation: Annotation;
+      undo: (() => void) | null;
+    };
+    this._closeEditor();
+    window.clearTimeout(this._savedTimer);
+    this._saved = { annotation, undo };
+    this._savedTimer = window.setTimeout(() => (this._saved = null), 8000);
+    this._flashOn(annotation.id);
+  };
+
+  /** Highlight an annotation for a moment (a few pulses of its band). */
+  private _flashOn(id: string) {
+    window.clearTimeout(this._flashTimer);
+    this._flash = id;
+    this._flashTimer = window.setTimeout(() => (this._flash = null), 3000);
+  }
+
+  /** The annotation just saved: zoomed to (unless already in view) and
+   * highlighted. */
+  private _showSaved() {
+    const a = this._saved?.annotation;
+    if (!a) return;
+    const end = a.end ?? a.start;
+    if (a.start < this.range.from || end > this.range.to)
+      this.go(spanRange(a.start, a.end));
+    this._flashOn(a.id);
+    window.clearTimeout(this._savedTimer);
+    this._saved = null;
+  }
+
+  private _renderSaved() {
+    const saved = this._saved;
+    if (!saved) return nothing;
+    return html`<div class="snackbar" role="status">
+      <span>Saved “${saved.annotation.label}”</span>
+      <button class="quiet" @click=${() => this._showSaved()}>Show</button>
+      ${saved.undo
+        ? html`<button
+            class="quiet"
+            @click=${() => {
+              saved.undo?.();
+              this._saved = null;
+            }}
+          >
+            Undo
+          </button>`
+        : nothing}
+    </div>`;
+  }
+
   private _closeEditor() {
     this._draft = null;
     this._editorAt = null;
@@ -2202,7 +2283,7 @@ export class AnnotationsTimeline extends LitElement {
         };
         this._zoomTo(start, end);
       }}
-      @saved=${this._closeEditor}
+      @saved=${this._onSaved}
       @deleted=${this._closeEditor}
       @cancel=${() => {
         this._draft = null;
@@ -2654,7 +2735,8 @@ export class AnnotationsTimeline extends LitElement {
                     How to annotate
                   </button>`
                 : nothing}
-            </div>`}`;
+            </div>`}
+      ${this._renderSaved()}`;
   }
 }
 

@@ -545,8 +545,17 @@ export class AnnotationEditor extends LitElement {
         // together; the server finds any that are missing.
         parts: this._parts,
       });
-      this._emit("saved", { annotation: saved });
-      this._toastSaved(saved);
+      const undo = this._undoSave(saved);
+      // A timeline says so itself, with Show as well as Undo; elsewhere it
+      // is Home Assistant's toast.
+      const ev = new CustomEvent("saved", {
+        detail: { annotation: saved, undo },
+        bubbles: true,
+        composed: true,
+        cancelable: true,
+      });
+      if (this.dispatchEvent(ev) && undo)
+        toast(this, `Saved “${saved.label}”`, { text: "Undo", action: undo });
     } catch (err) {
       this._error = (err as { message?: string })?.message ?? String(err);
     } finally {
@@ -554,25 +563,23 @@ export class AnnotationEditor extends LitElement {
     }
   }
 
-  /** "Saved Shower", with Undo: a new annotation is deleted again, an
-   * edited one goes back to what it was when the editor opened. */
-  private _toastSaved(saved: { id: string; label: string }) {
+  /** Undo for a save: a new annotation is deleted again, an edited one
+   * goes back to what it was when the editor opened. */
+  private _undoSave(saved: { id: string }): (() => void) | null {
     const hass = this.hass;
     const before = this.draft;
-    if (!hass || !before) return;
-    toast(this, `Saved “${saved.label}”`, {
-      text: "Undo",
-      action: () =>
-        void (
-          before.id
-            ? saveAnnotation(hass, before)
-            : deleteAnnotation(hass, saved.id)
-        )
-          .catch(() => undefined)
-          // "Entities with annotations" and Recent follow the undo.
-          .then(() => loadContext(hass, true))
-          .catch(() => undefined),
-    });
+    if (!hass || !before) return null;
+    return () =>
+      void (
+        before.id
+          ? saveAnnotation(hass, before)
+          : deleteAnnotation(hass, saved.id)
+      )
+        .catch(() => undefined)
+        // "Entities with annotations" and Recent follow the undo.
+        .then(() => loadContext(hass, true))
+        .catch(() => undefined)
+        .then(() => this._emit("undone", { id: saved.id }));
   }
 
   /** Copy a link to this annotation (`/annotations?annotation=<id>`). */
