@@ -92,3 +92,42 @@ annotate_change:
       selector:
         text:
           multiple: true
+add:
+  fields:
+    label:
+      required: true
+      example: guests arrived
+      selector:
+        text:
+    entity_id:
+      required: false
+      selector:
+        entity:
+          multiple: true
+    start:
+      required: false
+      selector:
+        datetime:
+    end:
+      required: false
+      selector:
+        datetime:
+    when:
+      required: false
+      example: 20 minutes ago
+      selector:
+        text:
+    duration:
+      required: false
+      selector:
+        duration:
+    note:
+      required: false
+      selector:
+        text:
+          multiline: true
+    tags:
+      required: false
+      selector:
+        text:
+          multiple: true

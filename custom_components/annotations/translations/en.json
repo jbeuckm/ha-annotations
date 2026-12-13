@@ -111,6 +111,44 @@
           "description": "Extra tags."
         }
       }
+    },
+    "add": {
+      "name": "Add annotation",
+      "description": "Note that something happened, from a script, automation or NFC tag: now, at a time you give (\"20 minutes ago\"), or over a span. A span on a meter is measured.",
+      "fields": {
+        "label": {
+          "name": "Label",
+          "description": "What happened."
+        },
+        "entity_id": {
+          "name": "Entities",
+          "description": "The entities it is about. Leave empty for a general annotation."
+        },
+        "start": {
+          "name": "Start",
+          "description": "When it started. Defaults to now."
+        },
+        "end": {
+          "name": "End",
+          "description": "When it ended. Leave empty for a moment."
+        },
+        "when": {
+          "name": "When",
+          "description": "Instead of a start: \"20 minutes ago\", \"at 3\", \"this morning\"…"
+        },
+        "duration": {
+          "name": "Duration",
+          "description": "How long it lasted: a span ending at the end (or now), or starting at the start when one is given."
+        },
+        "note": {
+          "name": "Note",
+          "description": "Longer note."
+        },
+        "tags": {
+          "name": "Tags",
+          "description": "Extra tags."
+        }
+      }
     }
   },
   "options": {
@@ -129,7 +167,10 @@
           "quiet_start": "Quiet hours start",
           "quiet_end": "Quiet hours end",
           "min_steps": "Smallest change, in meter steps",
-          "min_power": "Smallest appliance to ask about on power sensors"
+          "min_power": "Smallest appliance to ask about on power sensors",
+          "more_info_button": "Annotate button in more-info dialogs (experimental)",
+          "mark_entities": "Entities the \"Mark now\" button notes",
+          "mark_label": "Label for \"Mark now\""
         },
         "data_description": {
           "suggest_starters": "Off: only your own labels are suggested, once you have labelled a change like it. On: also guesses such as \"maybe furnace cycle?\" from a starter library, in the editor and in prompts.",
@@ -141,7 +182,9 @@
           "announce_entity": "Leave empty to stay silent.",
           "min_steps": "A cumulative meter must change by this many of its smallest increments (a gas meter counting in 2 ft³ needs 6 ft³ at 3). Each entity can override it in the panel.",
           "min_power": "On power sensors, an appliance drawing less than this (a fridge, about 120 W) never prompts, and is summarised on the timeline instead of marked on its own. Each entity can override it in the panel.",
-          "sidebar": "Off: use Home Assistant's own screens only (Calendar, To-do, Logbook, History, Assist). Dashboard cards keep working."
+          "sidebar": "Off: use Home Assistant's own screens only (Calendar, To-do, Logbook, History, Assist). Dashboard cards keep working.",
+          "more_info_button": "Adds an Annotate button to the header of every entity's more-info dialog. Home Assistant has no supported way to do this, so it hooks into Home Assistant's own dialog and may stop working (the button just disappears) after a Home Assistant update. Off by default.",
+          "mark_entities": "Pressing button.annotations_mark_now saves a moment now on these entities, or a general annotation when none are chosen."
         }
       }
     }
@@ -166,6 +209,16 @@
             }
           }
         }
+      }
+    },
+    "text": {
+      "quick_note": {
+        "name": "Annotations quick note"
+      }
+    },
+    "button": {
+      "mark_now": {
+        "name": "Annotations mark now"
       }
     }
   }

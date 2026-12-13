@@ -9,6 +9,8 @@ KEY_PROMPTER = "prompter"
 
 # The panel lives at /annotations, so static files need their own prefix.
 FRONTEND_URL = "/annotations_static/annotations.js"
+# The optional more-info "Annotate" button (off by default).
+MORE_INFO_URL = "/annotations_static/annotations-more-info.js"
 PANEL_URL_PATH = "annotations"
 PANEL_COMPONENT = "annotations-panel"
 PANEL_TITLE = "Annotations"
@@ -36,6 +38,12 @@ CONF_SIDEBAR = "sidebar"
 # Guesses from the starter library ("maybe furnace cycle?"), off until asked
 # for: only your own labels are suggested by default.
 CONF_SUGGEST_STARTERS = "suggest_starters"
+# An "Annotate" button in every more-info dialog, by hooking into Home
+# Assistant's dialog (no supported API): off unless turned on.
+CONF_MORE_INFO = "more_info_button"
+# The "Mark now" button: what it labels, and on which entities.
+CONF_MARK_ENTITIES = "mark_entities"
+CONF_MARK_LABEL = "mark_label"
 
 # Prompts are opt-in; an install that saved its options keeps its choice.
 DEFAULT_DETECT = False
@@ -50,6 +58,8 @@ DEFAULT_MIN_STEPS = 3
 DEFAULT_MIN_POWER = 500
 DEFAULT_SIDEBAR = True
 DEFAULT_SUGGEST_STARTERS = False
+DEFAULT_MORE_INFO = False
+DEFAULT_MARK_LABEL = "Something happened"
 
 SCAN_MINUTES = 10
 SCAN_LOOKBACK_HOURS = 6

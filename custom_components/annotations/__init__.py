@@ -13,7 +13,7 @@ from pathlib import Path
 
 import voluptuous as vol
 from homeassistant.components import panel_custom
-from homeassistant.components.frontend import add_extra_js_url
+from homeassistant.components.frontend import add_extra_js_url, remove_extra_js_url
 from homeassistant.components.http import StaticPathConfig
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import EVENT_HOMEASSISTANT_STARTED, Platform
@@ -28,8 +28,10 @@ from homeassistant.helpers import config_validation as cv
 
 from . import websocket_api
 from .const import (
+    CONF_MORE_INFO,
     CONF_SIDEBAR,
     DB_FILENAME,
+    DEFAULT_MORE_INFO,
     DEFAULT_SIDEBAR,
     DOMAIN,
     FRONTEND_URL,
@@ -38,6 +40,7 @@ from .const import (
     KEY_STORE,
     MAX_LABEL,
     MAX_NOTE,
+    MORE_INFO_URL,
     PANEL_COMPONENT,
     PANEL_ICON,
     PANEL_TITLE,
@@ -49,7 +52,13 @@ from .runtime import Prompter
 from .store import AnnotationStore
 
 CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
-PLATFORMS = [Platform.CALENDAR, Platform.EVENT, Platform.TODO]
+PLATFORMS = [
+    Platform.BUTTON,
+    Platform.CALENDAR,
+    Platform.EVENT,
+    Platform.TEXT,
+    Platform.TODO,
+]
 
 _FIELDS = {
     vol.Optional("end"): cv.datetime,
@@ -76,6 +85,22 @@ UPDATE_SCHEMA = vol.Schema(
     }
 )
 DELETE_SCHEMA = vol.Schema({vol.Required("annotation_id"): cv.string})
+ADD_SCHEMA = vol.Schema(
+    {
+        vol.Required("label"): vol.All(cv.string, vol.Length(min=1, max=MAX_LABEL)),
+        # None: a general annotation ("guests arrived").
+        vol.Optional("entity_id", default=list): cv.entity_ids,
+        vol.Optional("start"): cv.datetime,
+        vol.Optional("end"): cv.datetime,
+        # "20 minutes ago", "at 3", "this morning": when it happened.
+        vol.Optional("when"): cv.string,
+        # How long it lasted: a span ending at `end` (or now), or starting
+        # at `start` when that is given.
+        vol.Optional("duration"): cv.time_period,
+        vol.Optional("note"): vol.All(cv.string, vol.Length(max=MAX_NOTE)),
+        vol.Optional("tags"): vol.All(cv.ensure_list, [cv.string]),
+    }
+)
 ANNOTATE_CHANGE_SCHEMA = vol.Schema(
     {
         vol.Required("entity_id"): cv.entity_id,
@@ -91,6 +116,34 @@ def _ms(value) -> int:
     from homeassistant.util import dt as dt_util  # noqa: PLC0415
 
     return int(dt_util.as_utc(value).timestamp() * 1000)
+
+
+def add_span(data: dict, now) -> tuple[int, int | None]:
+    """The span `annotations.add` saves, in ms: `start`/`end`, or `when`
+    ("20 minutes ago"), with `duration`; a moment now when none are given.
+    `now` is a timezone-aware local datetime."""
+    from .when import parse_when  # noqa: PLC0415
+
+    start = data.get("start")
+    end = data.get("end")
+    duration = data.get("duration")
+    if start is None and data.get("when"):
+        start = parse_when(data["when"], now)[2]
+    if duration is not None:
+        if start is not None and end is None:
+            end = start + duration
+        elif start is None:
+            end = end or now
+            start = end - duration
+    if start is None:
+        start = now
+    start_ms = _ms(start)
+    end_ms = _ms(end) if end is not None else None
+    if end_ms is not None and end_ms < start_ms:
+        start_ms, end_ms = end_ms, start_ms
+    if end_ms == start_ms:
+        end_ms = None
+    return start_ms, end_ms
 
 
 def service_fields(data: dict) -> dict:
@@ -121,6 +174,16 @@ async def async_setup(hass: HomeAssistant, config: dict) -> bool:
         ]
     )
     add_extra_js_url(hass, FRONTEND_URL)
+    # Served always, loaded only when the option is on (see setup_entry).
+    await hass.http.async_register_static_paths(
+        [
+            StaticPathConfig(
+                MORE_INFO_URL,
+                str(Path(__file__).parent / "frontend" / "annotations-more-info.js"),
+                cache_headers=False,
+            )
+        ]
+    )
     websocket_api.async_register(hass)
 
     async def handle_create(call: ServiceCall) -> dict:
@@ -166,6 +229,29 @@ async def async_setup(hass: HomeAssistant, config: dict) -> bool:
         supports_response=SupportsResponse.OPTIONAL,
     )
     hass.services.async_register(DOMAIN, "delete", handle_delete, schema=DELETE_SCHEMA)
+
+    async def handle_add(call: ServiceCall) -> dict:
+        from homeassistant.util import dt as dt_util  # noqa: PLC0415
+
+        start_ms, end_ms = add_span(call.data, dt_util.now())
+        fields = {
+            "label": call.data["label"],
+            "entity_ids": call.data.get("entity_id", []),
+            "start_ms": start_ms,
+            "end_ms": end_ms,
+            "note": call.data.get("note", ""),
+            "tags": call.data.get("tags", []),
+        }
+        # A span on meters is measured, as when saved in the panel.
+        return {"annotation": await async_create(hass, fields, measure=True)}
+
+    hass.services.async_register(
+        DOMAIN,
+        "add",
+        handle_add,
+        schema=ADD_SCHEMA,
+        supports_response=SupportsResponse.OPTIONAL,
+    )
     hass.services.async_register(
         DOMAIN,
         "annotate_change",
@@ -221,6 +307,10 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     else:
         hass.bus.async_listen_once(EVENT_HOMEASSISTANT_STARTED, start)
     await _async_sidebar(hass, entry)
+    if entry.options.get(CONF_MORE_INFO, DEFAULT_MORE_INFO):
+        # Opt-in: hooks into Home Assistant's more-info dialog.
+        add_extra_js_url(hass, MORE_INFO_URL)
+        entry.async_on_unload(lambda: remove_extra_js_url(hass, MORE_INFO_URL))
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     entry.async_on_unload(entry.add_update_listener(_async_reload))
     return True

@@ -20,8 +20,11 @@ from homeassistant.helpers import selector
 from .const import (
     CONF_ANNOUNCE_ENTITY,
     CONF_DETECT,
+    CONF_MARK_ENTITIES,
+    CONF_MARK_LABEL,
     CONF_MIN_POWER,
     CONF_MIN_STEPS,
+    CONF_MORE_INFO,
     CONF_NOTIFY_TARGETS,
     CONF_QUICK_LABELS,
     CONF_QUIET_END,
@@ -30,8 +33,10 @@ from .const import (
     CONF_SUGGEST_STARTERS,
     CONF_THROTTLE_MINUTES,
     DEFAULT_DETECT,
+    DEFAULT_MARK_LABEL,
     DEFAULT_MIN_POWER,
     DEFAULT_MIN_STEPS,
+    DEFAULT_MORE_INFO,
     DEFAULT_QUICK_LABELS,
     DEFAULT_QUIET_END,
     DEFAULT_QUIET_START,
@@ -91,6 +96,19 @@ class AnnotationsOptionsFlow(OptionsFlow):
                 vol.Required(
                     CONF_SIDEBAR, default=current.get(CONF_SIDEBAR, DEFAULT_SIDEBAR)
                 ): selector.BooleanSelector(),
+                vol.Required(
+                    CONF_MORE_INFO,
+                    default=current.get(CONF_MORE_INFO, DEFAULT_MORE_INFO),
+                ): selector.BooleanSelector(),
+                vol.Optional(
+                    CONF_MARK_ENTITIES, description=suggested(CONF_MARK_ENTITIES, [])
+                ): selector.EntitySelector(
+                    selector.EntitySelectorConfig(multiple=True)
+                ),
+                vol.Required(
+                    CONF_MARK_LABEL,
+                    default=current.get(CONF_MARK_LABEL, DEFAULT_MARK_LABEL),
+                ): selector.TextSelector(),
                 vol.Required(
                     CONF_SUGGEST_STARTERS,
                     default=current.get(
