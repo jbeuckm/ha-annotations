@@ -272,3 +272,27 @@ function median(values: number[]): number {
   const mid = Math.floor(sorted.length / 2);
   return sorted.length % 2 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
 }
+
+/** Labels to offer for an entity: the ones used on it first, most used
+ * first, then the rest (`all`, most recent first). Case doesn't count. */
+export function labelsForEntity(
+  all: string[],
+  onEntity: { label: string }[]
+): string[] {
+  const counts = new Map<string, { label: string; n: number }>();
+  for (const a of onEntity) {
+    const key = a.label.trim().toLowerCase();
+    if (!key) continue;
+    const seen = counts.get(key);
+    if (seen) seen.n++;
+    else counts.set(key, { label: a.label.trim(), n: 1 });
+  }
+  const own = [...counts.values()]
+    .sort((a, b) => b.n - a.n)
+    .map(
+      (c) =>
+        all.find((l) => l.toLowerCase() === c.label.toLowerCase()) ?? c.label
+    );
+  const ownKeys = new Set(own.map((l) => l.toLowerCase()));
+  return [...own, ...all.filter((l) => !ownKeys.has(l.toLowerCase()))];
+}

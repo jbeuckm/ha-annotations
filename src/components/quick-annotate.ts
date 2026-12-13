@@ -3,10 +3,11 @@ import {
   fetchChanges,
   fetchHistory,
   fetchLabels,
+  listAnnotations,
   priceItems,
   saveAnnotation,
 } from "../lib/api";
-import { amountText } from "../lib/labels";
+import { amountText, labelsForEntity } from "../lib/labels";
 import {
   costSuffix,
   entityName,
@@ -323,8 +324,17 @@ export class QuickAnnotate extends LitElement {
       ?.focus();
     const hass = this.hass;
     if (!hass) return;
-    fetchLabels(hass)
-      .then((l) => (this._labels = l.labels.slice(0, 8)))
+    // This entity's own labels first (most used), then the latest others.
+    Promise.all([
+      fetchLabels(hass),
+      this.entityId
+        ? listAnnotations(hass, { entity_ids: [this.entityId], limit: 200 })
+        : Promise.resolve([]),
+    ])
+      .then(
+        ([l, own]) =>
+          (this._labels = labelsForEntity(l.labels, own).slice(0, 8))
+      )
       .catch(() => undefined);
     if (this.entityId) {
       this._last = await lastChange(hass, this.entityId).catch(() => null);

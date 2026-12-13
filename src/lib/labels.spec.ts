@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  labelsForEntity,
   amountText,
   calmChanges,
   chartGuess,
@@ -231,5 +232,29 @@ describe("calmChanges", () => {
     expect(calm.shown).toEqual([shower]);
     expect(calm.background?.count).toBe(40);
     expect(calm.background?.stretches.map((s) => s.count)).toEqual([30, 10]);
+  });
+});
+
+describe("labelsForEntity", () => {
+  it("offers the entity's own labels first, most used first", () => {
+    const all = ["Plumber", "Shower", "Cold snap", "Laundry", "Dishwasher"];
+    const own = [
+      { label: "laundry" },
+      { label: "Shower" },
+      { label: "Laundry" },
+      { label: "Dishwasher" },
+      { label: "Laundry" },
+    ];
+    expect(labelsForEntity(all, own)).toEqual([
+      "Laundry",
+      "Shower",
+      "Dishwasher",
+      "Plumber",
+      "Cold snap",
+    ]);
+  });
+
+  it("keeps the latest labels when the entity has none", () => {
+    expect(labelsForEntity(["A", "B"], [])).toEqual(["A", "B"]);
   });
 });
