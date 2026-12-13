@@ -138,9 +138,11 @@ class DescribeUsingRuns:
         dryer = propose_spans(SPARSE, POWER, (55 * M, 70 * M), around_ms=60 * M)[0]
         assert (dryer["start_ms"], dryer["end_ms"]) == (60 * M, 110 * M)
 
-    def it_measures_only_the_appliance_a_span_was_drawn_around(self):
-        # The dryer's own energy, without the kettle on top.
-        assert abs(measure(SPARSE, POWER, 60 * M, 110 * M) - 5000 * 50 / 60) < 1
+    def it_measures_all_the_energy_over_a_span_drawn_around_an_appliance(self):
+        # Everything the house drew over the span: the dryer, the kettle on
+        # top and the 300 W floor, not just the dryer's step.
+        energy = measure(SPARSE, POWER, 60 * M, 110 * M)
+        assert energy > 5000 * 50 / 60 + 300 * 50 / 60
 
     def it_asks_about_each_appliance_separately(self):
         found = detect_changes(

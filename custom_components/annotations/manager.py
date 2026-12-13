@@ -38,7 +38,14 @@ from .together import (
     partners,
     suggest_group,
 )
-from .usage import measure, propose_spans, states_to_points
+from .usage import (
+    is_power,
+    is_span_meter,
+    measure,
+    power_energy,
+    propose_spans,
+    states_to_points,
+)
 from .when import parse_when
 
 _LOGGER = logging.getLogger(__name__)
@@ -283,8 +290,7 @@ async def async_measure(
 def _is_usage(attributes: dict[str, Any]) -> bool:
     """A meter or a power sensor: something used, with a change of its own
     to find (not a temperature that moved)."""
-    unit = str(attributes.get("unit_of_measurement") or "").strip().lower()
-    return detect_mode(attributes) == "counter" or unit in ("w", "kw")
+    return detect_mode(attributes) == "counter" or is_power(attributes)
 
 
 async def async_min_steps(hass: HomeAssistant, entity_id: str) -> float:
@@ -298,6 +304,30 @@ async def async_min_steps(hass: HomeAssistant, entity_id: str) -> float:
     return float(default)
 
 
+async def async_power_stats(
+    hass: HomeAssistant, entity_id: str, start_ms: float, end_ms: float
+) -> dict[str, float] | None:
+    """On a power sensor, {energy, average, peak} over a span (energy in the
+    sensor's unit·h, power in its unit), from history."""
+    state = hass.states.get(entity_id)
+    if state is None or end_ms <= start_ms:
+        return None
+    points = await _async_points(
+        hass, entity_id, _dt(start_ms - 3_600_000), _dt(end_ms + 60_000)
+    )
+    return power_energy(points, start_ms, end_ms)
+
+
+def _overlaps(part: dict[str, Any], start_ms: float, end_ms: float) -> bool:
+    """A part's own change may stand for the meter only if it overlaps the
+    annotation's span (a little slack for a meter's reporting lag)."""
+    return part["start_ms"] <= end_ms + OVERLAP_SLACK_MS and part["end_ms"] >= start_ms
+
+
+# A meter that reports every couple of minutes shows a change this late.
+OVERLAP_SLACK_MS = 2 * 60_000
+
+
 async def async_own_parts(
     hass: HomeAssistant,
     entity_ids: list[str],
@@ -308,16 +338,34 @@ async def async_own_parts(
     """Each entity's own part of a change across several entities near a
     span, found the way changes together are and measured the way Snap
     measures (whole seconds and all): {entity_id: {amount, start_ms, end_ms,
-    lag_ms, together}}. A meter that didn't change gets amount 0 and no
-    span; an entity that isn't a meter or power sensor is measured over the
-    span. `together` says it started with the others, as a change together
+    lag_ms, together}}, and on a power sensor its `average` and `peak`.
+
+    - A gas or water meter's own change counts only if it overlaps the
+      span; one that didn't change there gets amount 0 and no span ("no
+      change"). Without a change of its own that overlaps, it is measured
+      over the span.
+    - An energy or cost meter (kWh, a lifetime total, a monetary total) is
+      always measured over the annotation's span, or over the power
+      sensor's part when there is one, never over a "change" of its own.
+    - A power sensor is measured as energy: over the span when it is the
+      only entity, else over its own run.
+    - Anything else (a temperature) is measured over the span.
+
+    `together` says it started with the others, as a change together
     would (and, on a power sensor, drew at least the minimum power)."""
     found: dict[str, list[dict[str, Any]]] = {}
     attributes: dict[str, dict[str, Any]] = {}
+    alone = len(entity_ids) == 1
     for entity_id in entity_ids:
         state = hass.states.get(entity_id)
         attributes[entity_id] = dict(state.attributes) if state else {}
-        if state is None or not _is_usage(attributes[entity_id]):
+        attrs = attributes[entity_id]
+        if (
+            state is None
+            or not _is_usage(attrs)
+            or is_span_meter(attrs)
+            or (alone and is_power(attrs))
+        ):
             continue
         found[entity_id] = await _async_found(
             hass,
@@ -329,46 +377,84 @@ async def async_own_parts(
     picked = await hass.async_add_executor_job(
         partial(own_parts, found, start_ms, end_ms, anchor)
     )
+    for entity_id, part in list(picked.items()):
+        if part is not None and not _overlaps(part, start_ms, end_ms):
+            picked[entity_id] = None
+    power_span = next(
+        (
+            (p["start_ms"], p["end_ms"])
+            for e, p in picked.items()
+            if p is not None and is_power(attributes.get(e, {}))
+        ),
+        None,
+    )
     minimum = await _async_min_power(hass)
     prompter = (getattr(hass, "data", None) or {}).get(DOMAIN, {}).get(KEY_PROMPTER)
     default = prompter.min_power if prompter else DEFAULT_MIN_POWER
+
+    async def over(entity_id: str, start: float, end: float) -> dict[str, Any]:
+        """Measured over a span: {amount} and a power sensor's stats."""
+        out: dict[str, Any] = {"amount": None}
+        with contextlib.suppress(HomeAssistantError, LookupError, ValueError):
+            if is_power(attributes[entity_id]):
+                stats = await async_power_stats(hass, entity_id, start, end)
+                if stats is not None:
+                    out = {
+                        "amount": stats["energy"],
+                        "average": stats["average"],
+                        "peak": stats["peak"],
+                    }
+            else:
+                out["amount"] = await async_measure(hass, entity_id, start, end)
+        return out
+
     out: dict[str, dict[str, Any]] = {}
     for entity_id in entity_ids:
+        attrs = attributes[entity_id]
         if entity_id not in found:
-            amount = None
-            with contextlib.suppress(HomeAssistantError, LookupError, ValueError):
-                amount = await async_measure(hass, entity_id, start_ms, end_ms)
+            span = (start_ms, end_ms)
+            if is_span_meter(attrs) and power_span is not None:
+                span = power_span
             out[entity_id] = {
-                "amount": amount,
-                "start_ms": int(start_ms),
-                "end_ms": int(end_ms),
+                **(await over(entity_id, *span)),
+                "start_ms": int(span[0]),
+                "end_ms": int(span[1]),
                 "together": False,
             }
             continue
         part = picked.get(entity_id)
         if part is None:
-            out[entity_id] = {
-                "amount": 0.0,
-                "start_ms": None,
-                "end_ms": None,
-                "together": False,
-            }
+            measured = await over(entity_id, start_ms, end_ms)
+            if measured.get("amount"):
+                # Nothing of its own overlapping, but it did move over the
+                # span (a slow or steady use): that is its amount.
+                out[entity_id] = {
+                    **measured,
+                    "start_ms": int(start_ms),
+                    "end_ms": int(end_ms),
+                    "together": False,
+                }
+            else:
+                out[entity_id] = {
+                    "amount": 0.0,
+                    "start_ms": None,
+                    "end_ms": None,
+                    "together": False,
+                }
             continue
-        amount = part["amount"]
-        with contextlib.suppress(HomeAssistantError, LookupError, ValueError):
-            measured = await async_measure(
-                hass, entity_id, part["start_ms"], part["end_ms"]
-            )
-            if measured is not None:
-                amount = measured
+        measured = await over(entity_id, part["start_ms"], part["end_ms"])
+        amount = (
+            measured["amount"] if measured.get("amount") is not None else part["amount"]
+        )
         sizable = bool(
             big_enough(
                 [{"kind": part.get("kind"), "step": _draw(part)}],
-                attributes[entity_id],
+                attrs,
                 minimum.get(entity_id, default),
             )
         )
         out[entity_id] = {
+            **measured,
             "amount": amount,
             "start_ms": int(part["start_ms"]),
             "end_ms": int(part["end_ms"]),
@@ -456,7 +542,12 @@ async def _async_with_amounts(
 
     if len(entity_ids) == 1:
         entity_id = entity_ids[0]
-        if parts.get(entity_id, {}).get("amount") is None:
+        state = hass.states.get(entity_id)
+        # A power sensor's amount is the energy over the span, measured from
+        # its history whatever the panel sent (a tapped run's own energy
+        # leaves out what else was running).
+        power = fresh and state is not None and is_power(dict(state.attributes))
+        if power or parts.get(entity_id, {}).get("amount") is None:
             with contextlib.suppress(
                 HomeAssistantError, LookupError, ValueError, TypeError, AttributeError
             ):

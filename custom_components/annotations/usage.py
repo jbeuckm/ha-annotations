@@ -11,7 +11,7 @@ from __future__ import annotations
 from typing import Any
 
 from .bumps import counter_bumps, detect_mode, find_bumps
-from .edges import match_span, near_runs, on_off_runs
+from .edges import near_runs, on_off_runs
 
 _UNUSABLE = {"unknown", "unavailable", "none", ""}
 # Within a rise or drop, a reversal smaller than this fraction of the move
@@ -155,13 +155,38 @@ def propose_spans(
     return _rank(candidates, window, around_ms)[:limit]
 
 
-_POWER_UNITS = {"w", "kw"}
+_POWER_UNITS = {"w", "kw", "mw"}
+_VOLUME_CLASSES = {"gas", "water", "volume"}
+_VOLUME_UNITS = {"ft³", "ft3", "m³", "m3", "l", "gal", "ccf", "mcf", "cf"}
+# Between readings further apart than this, a power sensor is taken to have
+# held its value (it reports on change), not to have ramped.
+HOLD_MS = 5 * 60_000
 
 # Readings carry sub-second times, but a span saved from Snap, the calendar
 # or Data Points is often cut to whole seconds. A reading this close to an
 # edge belongs inside the span, so the first and last increases of a burst
 # are counted however its times were rounded.
 EDGE_MS = 1500
+
+
+def is_power(attributes: dict[str, Any]) -> bool:
+    """A power sensor (W, kW): its amount is energy, W·h."""
+    unit = str(attributes.get("unit_of_measurement") or "").strip().lower()
+    return attributes.get("device_class") == "power" or unit in _POWER_UNITS
+
+
+def is_span_meter(attributes: dict[str, Any]) -> bool:
+    """A cumulative meter that runs all the time, such as energy (kWh, a
+    lifetime total) or cost (a monetary total): it is measured over the
+    annotation's span, never over a change of its own, which on a meter
+    that always ticks up is just whatever burst the finder cut out."""
+    if detect_mode(attributes) != "counter":
+        return False
+    unit = str(attributes.get("unit_of_measurement") or "").strip().lower()
+    return (
+        attributes.get("device_class") not in _VOLUME_CLASSES
+        and unit not in _VOLUME_UNITS
+    )
 
 
 def counter_usage(
@@ -178,7 +203,58 @@ def counter_usage(
         return 0.0 if before else None
     series = before[-1:] + inside
     bumps = counter_bumps(series, gap_minutes=float("inf"))
-    return round(sum(b["amount"] for b in bumps), 3)
+    return round(sum(b["amount"] for b in bumps), 6)
+
+
+def _held(pts: list[tuple[float, float]], ms: float) -> float | None:
+    found = None
+    for t, v in pts:
+        if t > ms:
+            break
+        found = v
+    return found
+
+
+def power_energy(
+    points: list[tuple[float, float | None]], start_ms: float, end_ms: float
+) -> dict[str, float] | None:
+    """Energy over [start, end] on a power sensor, by the trapezoid rule
+    between readings (a value held across a gap of more than HOLD_MS, or
+    across a gap in history), in the sensor's unit·h (W → Wh). With the
+    average and peak power over the span: {energy, average, peak}."""
+    if end_ms <= start_ms:
+        return None
+    pts = [(t, v) for t, v in points if v is not None]
+    gaps = [t for t, v in points if v is None]
+    first = _held(pts, start_ms)
+    inside = [(t, v) for t, v in pts if start_ms < t <= end_ms]
+    if first is None:
+        if not inside:
+            return None
+        start_ms, first = inside[0]
+        inside = inside[1:]
+    series = [(start_ms, first), *inside]
+    held_end = series[-1][0] < end_ms
+    if held_end:
+        series.append((end_ms, series[-1][1]))
+    area = 0.0
+    for i, ((t0, v0), (t1, v1)) in enumerate(zip(series, series[1:], strict=False)):
+        dt = t1 - t0
+        if dt <= 0:
+            continue
+        if any(t0 < g < t1 for g in gaps):
+            continue  # unavailable: unknown, not zero
+        if dt > HOLD_MS or (held_end and i == len(series) - 2):
+            area += v0 * dt  # held until the next reading (or the end)
+        else:
+            area += (v0 + v1) / 2 * dt
+    hours = (end_ms - start_ms) / 3_600_000
+    energy = area / 3_600_000
+    return {
+        "energy": round(energy, 3),
+        "average": round(energy / hours, 3) if hours > 0 else 0.0,
+        "peak": round(max(v for _t, v in series), 3),
+    }
 
 
 def measure(
@@ -188,27 +264,33 @@ def measure(
     end_ms: float | None,
 ) -> float | None:
     """The size of a change over [start, end], in the sensor's terms: the
-    amount used on a cumulative meter, the energy above baseline (value·hours)
-    on a power sensor, or how much the value moved on anything else. None for
-    a moment or when there is no history."""
+    amount used on a cumulative meter (its difference over the span), the
+    energy over the span on a power sensor (value·hours, so W gives Wh), or
+    how much the value moved on anything else. None for a moment or when
+    there is no history."""
     if end_ms is None or end_ms <= start_ms:
         return None
     pts = [(t, v) for t, v in points if v is not None]
     if not pts:
         return None
 
-    def value_at(ms: float) -> float | None:
-        found = None
-        for t, v in pts:
-            if t > ms:
-                break
-            found = v
-        return found
-
     if detect_mode(attributes) == "counter":
+        if attributes.get("state_class") == "total" and is_span_meter(attributes):
+            # A total that may go down (net energy, a cost with credits):
+            # its difference over the span.
+            before = _held(pts, start_ms - EDGE_MS)
+            after = _held(pts, end_ms + EDGE_MS)
+            if after is None:
+                return None
+            if before is None:
+                before = next(v for t, v in pts if t >= start_ms - EDGE_MS)
+            return round(after - before, 6)
         return counter_usage(pts, start_ms, end_ms)
-    before = value_at(start_ms)
-    after = value_at(end_ms)
+    if is_power(attributes):
+        found = power_energy(points, start_ms, end_ms)
+        return None if found is None else found["energy"]
+    before = _held(pts, start_ms)
+    after = _held(pts, end_ms)
     if before is None:
         inside = [v for t, v in pts if start_ms <= t <= end_ms]
         if not inside:
@@ -216,18 +298,4 @@ def measure(
         before = inside[0]
     if after is None:
         return None
-    unit = str(attributes.get("unit_of_measurement") or "").strip().lower()
-    if unit in _POWER_UNITS:
-        # Drawn around one appliance's on and off: its own energy, not
-        # whatever else was running on top.
-        run = match_span(on_off_runs(points, attributes), start_ms, end_ms)
-        if run is not None:
-            return run["amount"]
-        area = 0.0
-        times = [start_ms] + [t for t, _ in pts if start_ms < t < end_ms] + [end_ms]
-        for t0, t1 in zip(times, times[1:], strict=False):
-            v = value_at(t0)
-            if v is not None and v > before:
-                area += (v - before) * (t1 - t0) / 3_600_000
-        return round(area, 3)
     return round(after - before, 3)

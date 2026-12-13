@@ -75,6 +75,16 @@ def _power_unit(attributes: dict[str, Any]) -> str:
     return unit if unit.lower() in ("w", "kw") else ""
 
 
+def _energy_range(stats: dict[str, float] | None, power_unit: str) -> str:
+    """A power sensor's amounts (W·h or kW·h) as energy in kWh."""
+    if not stats:
+        return ""
+    factor = 1 / 1000 if power_unit.lower() == "w" else 1.0
+    lo, hi = stats["low"] * factor, stats["high"] * factor
+    fmt = lambda v: f"{v:.1f}" if abs(v) >= 1 else f"{v:.2f}"  # noqa: E731
+    return f"{fmt(lo) if fmt(lo) == fmt(hi) else f'{fmt(lo)}–{fmt(hi)}'} kWh"
+
+
 def _unit(attributes: dict[str, Any]) -> str:
     """Display unit for amounts: on a power sensor they are energy (W → Wh)."""
     unit = str(attributes.get("unit_of_measurement") or "")
@@ -126,6 +136,9 @@ def summarize(
         )
     when = _when([e["start"] for e in entries], zone)
     size = _draw_range(draw, power_unit) if draw else _range(amount, unit)
+    if draw and amount:
+        # A power sensor: how hard it draws, and the energy it used.
+        size = f"{size} · {_energy_range(amount, power_unit)}"
     parts = [size, _range(length, "min"), when]
     return {
         "count": len(entries),

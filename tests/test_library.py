@@ -162,9 +162,10 @@ class DescribeMeasure:
         points = [(at(1, 1), 100.0), (at(1, 7), 102.0), (at(1, 7, 2), 104.0)]
         assert measure(points, GAS, at(1, 7), at(1, 7, 2)) == 4
 
-    def it_measures_energy_above_baseline_on_power(self):
+    def it_measures_the_energy_over_the_span_on_power(self):
+        # 10 min at 300 W, an hour at 5.3 kW, 10 min at 300 W: 5.4 kWh.
         points = [(at(1, 14), 300.0), (at(1, 15), 5300.0), (at(1, 16), 300.0)]
-        assert measure(points, POWER, at(1, 14, 50), at(1, 16, 10)) == 5000
+        assert measure(points, POWER, at(1, 14, 50), at(1, 16, 10)) == 5400
 
     def it_measures_how_far_a_level_moved(self):
         temp = {"unit_of_measurement": "°C"}
@@ -215,10 +216,10 @@ class DescribeStoreLibrary:
         assert b["updated"] > a["updated"]
 
 
-def it_shows_power_changes_by_their_draw():
+def it_shows_power_changes_by_their_draw_and_energy():
     dryer = [example(i, "dryer", at(i + 1, 18), 50, 4200, "sensor.p") for i in range(2)]
     library = build_library(dryer, {"sensor.p": POWER}, UTC, set())
-    assert library["known"][0]["typical"].startswith("5 kW, 50 min")
+    assert library["known"][0]["typical"].startswith("5 kW · 4.2 kWh, 50 min")
 
 
 def it_still_knows_a_shower_at_lunchtime():
