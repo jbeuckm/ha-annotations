@@ -36,6 +36,33 @@ const kettle = {
 afterEach(() => document.body.replaceChildren());
 
 describe("annotation-chart", () => {
+  it("draws a moment made now whole, inside the plot", async () => {
+    const chart = document.createElement("annotation-chart") as AnnotationChart;
+    chart.setAttribute("lane", "");
+    chart.entityId = "";
+    chart.range = { from: 0, to: 120 * M };
+    chart.annotations = [
+      {
+        id: "now",
+        start: 120 * M,
+        end: null,
+        label: "Furnace filter changed",
+        note: "",
+        tags: [],
+        entity_ids: [],
+        color: null,
+      },
+    ];
+    document.body.appendChild(chart);
+    await chart.updateComplete;
+    const width = chart["_pw"] as number;
+    const line = chart.shadowRoot!.querySelector(".moment line")!;
+    const x = Number(line.getAttribute("x1"));
+    // The 10 px diamond, and its stroke, end inside the plot's right edge.
+    expect(x + 5).toBeLessThanOrEqual(width - 1);
+    expect(x).toBeGreaterThan(width - 10);
+  });
+
   it("draws stacked appliances as separate slabs", async () => {
     const chart = document.createElement("annotation-chart") as AnnotationChart;
     chart.entityId = "sensor.power";

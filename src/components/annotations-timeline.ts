@@ -41,6 +41,7 @@ import {
   pan,
   plottedEntities,
   shownPoints,
+  markerX,
   xOf,
   zoom,
   type Range,
@@ -2001,7 +2002,10 @@ export class AnnotationsTimeline extends LitElement {
         ? svg`<text class="axis now" x=${axis.now.x} y="39" text-anchor=${axis.now.anchor}>now</text>`
         : nothing}
       ${placed.map(({ a, track }) => {
-        const x0 = Math.max(0, xOf(a.start, range, width));
+        const x0 =
+          a.end === null
+            ? markerX(xOf(a.start, range, width), width, 6)
+            : Math.max(0, xOf(a.start, range, width));
         const x1 = Math.min(width, xOf(a.end ?? a.start, range, width));
         const w = Math.max(3, x1 - x0);
         const y = 2 + track * 10;

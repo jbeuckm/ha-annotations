@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  markerX,
   colorFor,
   isRedOrGreen,
   nearestPaletteColor,
@@ -38,6 +39,15 @@ describe("zoom and pan", () => {
 
   it("pans by a fraction of the span", () => {
     expect(pan({ from: 0, to: 10 }, -0.5)).toEqual({ from: -5, to: 5 });
+  });
+});
+
+describe("markerX", () => {
+  it("keeps a marker whole inside the plot", () => {
+    expect(markerX(500, 500, 6)).toBe(494);
+    expect(markerX(0, 500, 6)).toBe(6);
+    expect(markerX(250, 500, 6)).toBe(250);
+    expect(markerX(5, 8, 6)).toBe(4);
   });
 });
 

@@ -8,6 +8,7 @@ import {
   selection,
   shownPoints,
   usageBuckets,
+  markerX,
   xOf,
   zoom,
   type Range,
@@ -1442,7 +1443,7 @@ export class AnnotationChart extends LitElement {
     return this.general.map((a) => {
       const color = colorFor(a);
       if (a.end === null) {
-        const x = xOf(a.start, this.range, this._pw);
+        const x = markerX(xOf(a.start, this.range, this._pw), this._pw, 1);
         return svg`<line class="general" data-general=${a.id} x1=${x} x2=${x} y1=${top} y2=${top + height}
           stroke=${color} stroke-opacity="0.55" stroke-width="1" stroke-dasharray="3 2"><title>${a.label}</title></line>`;
       }
@@ -1818,7 +1819,8 @@ export class AnnotationChart extends LitElement {
   /** A saved moment: a thin line in its colour with a diamond at the top,
    * not a box; easy to tap (a wide invisible hit area around it). */
   private _moment(a: Annotation, top: number, height: number) {
-    const x = xOf(a.start, this.range, this._pw);
+    // The diamond is 10 px wide (and its stroke): drawn whole at an edge.
+    const x = markerX(xOf(a.start, this.range, this._pw), this._pw, 6);
     const color = colorFor(a);
     const time = this.time;
     return svg`<g class="moment" data-annotation=${a.id} tabindex="0" role="button"
@@ -1851,8 +1853,8 @@ export class AnnotationChart extends LitElement {
       @keydown=${(ev: KeyboardEvent) => activate(ev, zoom)}>
       <rect class="moment-hit" x=${cl.x - GRIP_HIT / 2} y=${top} width=${GRIP_HIT} height=${height}></rect>
       <line x1=${cl.x} x2=${cl.x} y1=${top} y2=${top + height} stroke=${color} stroke-width="2" stroke-dasharray="5 3"></line>
-      <circle cx=${cl.x} cy=${top + 2} r="8" fill=${color}></circle>
-      <text class="cluster-count" x=${cl.x} y=${top + 6} text-anchor="middle">${count}</text>
+      <circle cx=${markerX(cl.x, this._pw, 9)} cy=${top + 2} r="8" fill=${color}></circle>
+      <text class="cluster-count" x=${markerX(cl.x, this._pw, 9)} y=${top + 6} text-anchor="middle">${count}</text>
       <title>${cl.items.map((m) => this._describe(m.label, m.start, null, null)).join("\n")}</title>
     </g>`;
   }

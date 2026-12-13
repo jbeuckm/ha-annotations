@@ -38,6 +38,12 @@ export function lastPeriod(ms: number, now: number): Range {
 export const xOf = (ms: number, range: Range, width: number): number =>
   ((ms - range.from) / Math.max(1, range.to - range.from)) * width;
 
+/** Where to draw a marker `half` px wide either side of `x`, kept whole
+ * inside a plot `width` wide: a moment made now sits at the right edge,
+ * and would otherwise be cut in half there. */
+export const markerX = (x: number, width: number, half: number): number =>
+  width <= 2 * half ? width / 2 : Math.min(width - half, Math.max(half, x));
+
 export const msOf = (x: number, range: Range, width: number): number =>
   range.from + (x / Math.max(1, width)) * (range.to - range.from);
 
