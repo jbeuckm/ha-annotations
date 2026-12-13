@@ -73,6 +73,8 @@ export interface DraftPart {
   amount: number | null;
   start_ms: number | null;
   end_ms: number | null;
+  /** On a power sensor: the highest reading over the part. */
+  peak?: number | null;
 }
 
 /** One entity's own change near a span (annotations/parts). */
@@ -264,6 +266,12 @@ export interface SpanProposal {
   /** on_off: how much it drew, and the level it sat on. */
   step?: number;
   base?: number;
+  /** The share of the selection it covers (0–1). */
+  cover?: number;
+  /** It lies wholly inside the selection. */
+  inside?: boolean;
+  /** The biggest change inside the selection. */
+  biggest_inside?: boolean;
 }
 
 /** A Data Points note (event), as Data Points stores it. */

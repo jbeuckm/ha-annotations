@@ -38,7 +38,14 @@ import {
   type CalmChanges,
   type PlacedLabel,
 } from "../lib/labels";
-import { formatAmount, formatSpan, valueAt } from "../lib/format";
+import {
+  energyReadout,
+  formatAmount,
+  formatEnergy,
+  formatSpan,
+  isPowerUnit,
+  valueAt,
+} from "../lib/format";
 import { DEFAULT_PLOT } from "../lib/heights";
 import {
   isClick,
@@ -710,6 +717,8 @@ export class AnnotationChart extends LitElement {
       prefix = "≈";
     }
     if (amount == null) return null;
+    // On a power sensor an annotation's amount is the energy it used.
+    if (isPowerUnit(this.unit)) return prefix + formatEnergy(amount, this.unit);
     const text = amountText(
       {
         kind: "usage",
@@ -720,6 +729,27 @@ export class AnnotationChart extends LitElement {
       this.unit
     );
     return text && prefix + text;
+  }
+
+  /** For the readout over a band on a power sensor: its energy, average
+   * and peak power ("9.2 kWh · avg 6.1 kW · peak 6.8 kW"). */
+  private _powerReadout(a: Annotation): string | null {
+    if (a.end === null || !isPowerUnit(this.unit)) return null;
+    const own = a.parts?.[this.entityId];
+    const start = own?.start ?? a.start;
+    const end = own?.end ?? a.end;
+    const amount =
+      own?.amount ??
+      (a.entity_ids.length <= 1 ? (a.amount ?? null) : null) ??
+      a.estimated?.[this.entityId] ??
+      null;
+    if (amount == null || end <= start) return null;
+    let peak: number | null = valueAt(this.points, start) ?? null;
+    for (const [t, v] of this.points) {
+      if (t > end) break;
+      if (t >= start && (peak === null || v > peak)) peak = v;
+    }
+    return energyReadout(amount, start, end, this.unit, peak);
   }
 
   /** x within the plot, from a pointer event. */
@@ -1256,7 +1286,12 @@ export class AnnotationChart extends LitElement {
         .filter((id) => id !== this.entityId && !this.names?.[id]);
     } else if (bands[0]) {
       const a = bands[0];
-      what = this._describe(a.label, a.start, a.end, this._annotationAmount(a));
+      what = this._describe(
+        a.label,
+        a.start,
+        a.end,
+        this._powerReadout(a) ?? this._annotationAmount(a)
+      );
       span = { start: a.start, end: a.end };
       missing = a.entity_ids.filter(
         (id) => id !== this.entityId && !this.names?.[id]

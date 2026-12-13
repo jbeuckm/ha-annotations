@@ -120,6 +120,38 @@ export function fromLocalInput(value: string): number | null {
   return Number.isFinite(ms) ? ms : null;
 }
 
+/** A power unit (W, kW, MW): its amounts are energy, unit·h. */
+export function isPowerUnit(unit: string): boolean {
+  return /^(k|M)?W$/.test(unit);
+}
+
+/** A power sensor's amount (W·h on a W sensor, kW·h on a kW one) as
+ * energy: "9.2 kWh", "0.35 kWh". */
+export function formatEnergy(amount: number, unit: string): string {
+  const kwh =
+    unit === "W" ? amount / 1000 : unit === "MW" ? amount * 1000 : amount;
+  const abs = Math.abs(kwh);
+  const digits = abs >= 100 ? 0 : abs >= 10 ? 1 : 2;
+  return `${Number(kwh.toFixed(digits))} kWh`;
+}
+
+/** "9.2 kWh · avg 6.1 kW · peak 6.8 kW" for a span on a power sensor;
+ * `peak` when known. */
+export function energyReadout(
+  amount: number,
+  start: number,
+  end: number,
+  unit: string,
+  peak?: number | null
+): string {
+  const hours = (end - start) / 3_600_000;
+  const parts = [formatEnergy(amount, unit)];
+  if (hours > 0) parts.push(`avg ${formatDraw(amount / hours, unit)}`);
+  if (peak != null && Number.isFinite(peak))
+    parts.push(`peak ${formatDraw(peak, unit)}`);
+  return parts.join(" · ");
+}
+
 /** Power draw, in kW from 1000 W: "1.8 kW", "450 W". */
 export function formatDraw(value: number, unit: string): string {
   if (unit === "W" && Math.abs(value) >= 1000)

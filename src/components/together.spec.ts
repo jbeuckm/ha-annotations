@@ -143,7 +143,7 @@ describe("changes together", () => {
     });
   });
 
-  it("keeps a found change's own guesses and shows power by its draw", async () => {
+  it("keeps a found change's own guesses and shows power as energy", async () => {
     const { hass, sendMessagePromise } = fakeHass({});
     withWater(hass);
     hass.states["sensor.power"] = {
@@ -182,7 +182,7 @@ describe("changes together", () => {
     );
     const text = (editor.shadowRoot!.textContent ?? "").replace(/\s+/g, " ");
     expect(text).toContain("dishwasher");
-    expect(text).toContain("Power · 1.2 kW");
+    expect(text).toContain("Power · 1.7 kWh · avg 1.2 kW");
     expect(
       sendMessagePromise.mock.calls.some(
         ([m]) => m.type === "annotations/suggest_together"

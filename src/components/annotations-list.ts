@@ -5,7 +5,8 @@ import {
   entityName,
   entityUnit,
   formatAmount,
-  formatDraw,
+  formatEnergy,
+  isPowerUnit,
 } from "../lib/format";
 import { colorFor } from "../lib/timeline";
 import type { Annotation, HassLike } from "../lib/types";
@@ -191,12 +192,9 @@ export function meterText(hass: HassLike, a: Annotation, id: string): string {
   const amount = saved ?? a.estimated?.[id] ?? null;
   if (amount == null) return name;
   const prefix = saved == null ? "≈" : "";
-  if (/^k?W$/.test(unit)) {
-    // Energy is not what a power sensor shows: its draw, when known.
-    const start = part?.start ?? a.start;
-    const end = part?.end ?? a.end;
-    if (end === null || end <= start) return name;
-    return `${name} ${prefix}${formatDraw(amount / ((end - start) / 3_600_000), unit)}`;
+  if (isPowerUnit(unit)) {
+    // A power sensor's amount is the energy it used over the span.
+    return `${name} ${prefix}${formatEnergy(amount, unit)}`;
   }
   return `${name} ${prefix}${formatAmount(amount, unit)}`;
 }
