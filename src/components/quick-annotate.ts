@@ -1,9 +1,16 @@
 import { LitElement, css, html, nothing } from "lit";
-import { fetchChanges, fetchLabels, saveAnnotation } from "../lib/api";
+import {
+  fetchChanges,
+  fetchHistory,
+  fetchLabels,
+  saveAnnotation,
+} from "../lib/api";
+import { amountText } from "../lib/labels";
 import {
   entityName,
   entityUnit,
   formatAmount,
+  isCumulative,
   fromLocalInput,
   parseTags,
   toLocalInput,
@@ -15,8 +22,6 @@ import { buttonStyles } from "./shared-styles";
 
 type When = "now" | "last" | "range";
 
-/** The entity's last change: a detected change on a sensor (its span and
- * amount), else the time its state last changed. */
 export interface LastChange {
   start: number;
   end: number | null;
@@ -24,14 +29,24 @@ export interface LastChange {
   text: string;
 }
 
-/** The latest change on an entity in the last 6 hours, or when its state
- * last changed (a switch, a door, a sensor with no detectable change). */
+/** The entity's last change, as the tile shows it ("16 gal · 7:35–7:42
+ * PM"): a detected change on a sensor, else the latest move in its
+ * history (a meter's last run of increases, a level's last step), else,
+ * for something that isn't a number (a door, a switch), when its state
+ * last changed. */
 export async function lastChange(
   hass: HassLike,
   entityId: string,
   now = Date.now()
 ): Promise<LastChange | null> {
   const opts = timeOpts(hass);
+  const unit = entityUnit(hass, entityId);
+  const text = (
+    amount: string | null,
+    start: number,
+    end: number | null
+  ): string =>
+    [amount, clockSpan(start, end, opts)].filter((p) => p).join(" · ");
   if (/^(sensor|number|input_number)\./.test(entityId)) {
     try {
       const changes = await fetchChanges(
@@ -44,23 +59,39 @@ export async function lastChange(
       const latest = [...changes].sort((a, b) => b.end_ms - a.end_ms)[0];
       if (latest) {
         const amount = latest.amount ?? latest.change ?? null;
-        const unit = entityUnit(hass, entityId);
         const end = latest.end_ms > latest.start_ms ? latest.end_ms : null;
         return {
           start: latest.start_ms,
           end,
           amount,
-          text: [
-            amount !== null ? formatAmount(Math.abs(amount), unit) : null,
-            clockSpan(latest.start_ms, end, opts),
-          ]
-            .filter((p) => p)
-            .join(" · "),
+          text: text(amountText(latest, unit), latest.start_ms, end),
         };
       }
     } catch {
-      // Fall back to the state's own time.
+      // Measured from history below.
     }
+    try {
+      const history = await fetchHistory(
+        hass,
+        [entityId],
+        now - 6 * 3_600_000,
+        now
+      );
+      const found = changeFromHistory(
+        history[entityId] ?? [],
+        isCumulative(hass, entityId)
+      );
+      if (found) {
+        const shown = isCumulative(hass, entityId)
+          ? formatAmount(found.amount, unit)
+          : `${found.amount > 0 ? "+" : "−"}${formatAmount(Math.abs(found.amount), unit)}`;
+        return { ...found, text: text(shown, found.start, found.end) };
+      }
+    } catch {
+      // No history.
+    }
+    // A number with no change to show: not its raw reading.
+    return null;
   }
   const changed = hass.states[entityId]?.last_changed;
   const ms = changed ? Date.parse(changed) : NaN;
@@ -71,6 +102,53 @@ export async function lastChange(
     end: null,
     amount: null,
     text: `${state ? `${state} since ` : ""}${clockTime(ms, opts)}`,
+  };
+}
+
+/** A meter's runs of increases are split at this pause, and a run is
+ * looked at for at most this long back from its end. */
+const RUN_GAP = 10 * 60_000;
+const RUN_MAX = 60 * 60_000;
+
+/** The latest change in a sensor's history: on a meter, its last run of
+ * increases (at most the last hour of it) and how much it went up; on
+ * anything else, its last step (a moment) and by how much. Exported for
+ * tests. */
+export function changeFromHistory(
+  points: Array<[number, number]>,
+  cumulative: boolean
+): { start: number; end: number | null; amount: number } | null {
+  let i = points.length - 1;
+  if (cumulative) {
+    // Indexes of the readings that went up, latest last.
+    const ups: number[] = [];
+    for (let k = 1; k < points.length; k++)
+      if (points[k][1] > points[k - 1][1]) ups.push(k);
+    if (!ups.length) return null;
+    let j = ups.length - 1;
+    const endIdx = ups[j];
+    const end = points[endIdx][0];
+    while (
+      j > 0 &&
+      points[ups[j]][0] - points[ups[j - 1]][0] <= RUN_GAP &&
+      end - points[ups[j - 1]][0] <= RUN_MAX
+    )
+      j--;
+    const first = ups[j];
+    const before = points[first - 1];
+    // The run starts at the reading before its first increase when that
+    // reading is recent, else at the increase itself.
+    const start =
+      points[first][0] - before[0] <= RUN_GAP ? before[0] : points[first][0];
+    const amount = Math.round((points[endIdx][1] - before[1]) * 1000) / 1000;
+    return amount > 0 ? { start, end, amount } : null;
+  }
+  while (i > 0 && points[i][1] === points[i - 1][1]) i--;
+  if (i <= 0) return null;
+  return {
+    start: points[i][0],
+    end: null,
+    amount: Math.round((points[i][1] - points[i - 1][1]) * 1000) / 1000,
   };
 }
 
@@ -113,7 +191,7 @@ export class QuickAnnotate extends LitElement {
     this.label = "";
     this._when = "now";
     this._last = undefined;
-    const now = Math.round(Date.now() / 60_000) * 60_000;
+    const now = Math.floor(Date.now() / 60_000) * 60_000;
     this._start = now - 30 * 60_000;
     this._end = now;
     this._labels = [];
@@ -221,6 +299,14 @@ export class QuickAnnotate extends LitElement {
       .catch(() => undefined);
     if (this.entityId) {
       this._last = await lastChange(hass, this.entityId).catch(() => null);
+      // A change with its amount that just ended is most likely what this
+      // is about; otherwise it stays "now".
+      if (
+        this._when === "now" &&
+        this._last?.amount != null &&
+        Date.now() - (this._last.end ?? this._last.start) <= 15 * 60_000
+      )
+        this._when = "last";
     } else {
       this._last = null;
     }
@@ -249,7 +335,12 @@ export class QuickAnnotate extends LitElement {
         end: Math.max(this._start, this._end),
         amount: null,
       };
-    return { start: Math.round(now), end: null, amount: null };
+    // To the minute, as the dialog shows it: 12:00 is saved as 12:00:00.
+    return {
+      start: Math.floor(now / 60_000) * 60_000,
+      end: null,
+      amount: null,
+    };
   }
 
   async save(): Promise<void> {
