@@ -1,6 +1,9 @@
 import { energyEntities, keyRegistries, type Registries } from "./picker";
 import type {
   Annotation,
+  Cost,
+  Totals,
+  TotalsPeriod,
   AnnotationDraft,
   ChangeGroup,
   DatapointNote,
@@ -446,4 +449,47 @@ export async function fetchEnergyEntities(
     // No Energy dashboard set up.
     return new Set();
   }
+}
+
+/** What amounts not saved yet would cost at the Energy dashboard's prices
+ * then (annotations/price): a cost, or null where no price applies. */
+export async function priceItems(
+  hass: HassLike,
+  items: {
+    entity_id: string;
+    amount: number | null;
+    start_ms: number;
+    end_ms?: number | null;
+  }[]
+): Promise<(Cost | null)[]> {
+  if (!items.length) return [];
+  const result = await send<{ costs: (Cost | null)[] }>(hass, {
+    type: `${DOMAIN}/price`,
+    items: items.map((i) => ({
+      ...i,
+      start_ms: Math.round(i.start_ms),
+      end_ms: i.end_ms == null ? null : Math.round(i.end_ms),
+    })),
+  });
+  return result.costs ?? [];
+}
+
+export interface TotalsQuery {
+  period: TotalsPeriod;
+  anchor_ms?: number;
+  start_ms?: number;
+  end_ms?: number;
+  include_one_offs?: boolean;
+  label?: string;
+}
+
+/** Totals per label over a period, beside the period before. */
+export function fetchTotals(
+  hass: HassLike,
+  query: TotalsQuery
+): Promise<Totals> {
+  const clean = Object.fromEntries(
+    Object.entries(query).filter(([, v]) => v !== undefined && v !== "")
+  );
+  return send<Totals>(hass, { type: `${DOMAIN}/totals`, ...clean });
 }

@@ -40,6 +40,7 @@ import {
 } from "../lib/labels";
 import {
   energyReadout,
+  costSuffix,
   formatAmount,
   formatEnergy,
   formatSpan,
@@ -746,8 +747,11 @@ export class AnnotationChart extends LitElement {
       prefix = "≈";
     }
     if (amount == null) return null;
+    // What it cost at the Energy prices, where one applies: "· $0.21".
+    const cost = costSuffix(a.costs?.[this.entityId], this.time?.language);
     // On a power sensor an annotation's amount is the energy it used.
-    if (isPowerUnit(this.unit)) return prefix + formatEnergy(amount, this.unit);
+    if (isPowerUnit(this.unit))
+      return prefix + formatEnergy(amount, this.unit) + cost;
     const text = amountText(
       {
         kind: "usage",
@@ -757,7 +761,7 @@ export class AnnotationChart extends LitElement {
       },
       this.unit
     );
-    return text && prefix + text;
+    return text && prefix + text + cost;
   }
 
   /** For the readout over a band on a power sensor: its energy, average
@@ -778,7 +782,10 @@ export class AnnotationChart extends LitElement {
       if (t > end) break;
       if (t >= start && (peak === null || v > peak)) peak = v;
     }
-    return energyReadout(amount, start, end, this.unit, peak);
+    return (
+      energyReadout(amount, start, end, this.unit, peak) +
+      costSuffix(a.costs?.[this.entityId], this.time?.language)
+    );
   }
 
   /** x within the plot, from a pointer event. */

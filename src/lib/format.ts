@@ -179,3 +179,29 @@ export function guessReasons(guesses: Suggestion[]): string[] {
 export function colorScheme(hass?: HassLike): "light" | "dark" {
   return hass?.themes?.darkMode ? "dark" : "light";
 }
+
+/** "$0.21" in the currency, as the browser formats it for `locale`. */
+export function formatCost(
+  value: number,
+  currency: string,
+  locale?: string
+): string {
+  try {
+    return new Intl.NumberFormat(locale, {
+      style: "currency",
+      currency,
+      minimumFractionDigits: 2,
+      maximumFractionDigits: 2,
+    }).format(value);
+  } catch {
+    return `${value.toFixed(2)} ${currency}`;
+  }
+}
+
+/** " · $0.21" after an amount, or "" when no price applies. */
+export function costSuffix(
+  cost: { cost: number; currency: string } | null | undefined,
+  locale?: string
+): string {
+  return cost ? ` · ${formatCost(cost.cost, cost.currency, locale)}` : "";
+}

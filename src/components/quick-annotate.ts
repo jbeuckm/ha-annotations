@@ -3,10 +3,12 @@ import {
   fetchChanges,
   fetchHistory,
   fetchLabels,
+  priceItems,
   saveAnnotation,
 } from "../lib/api";
 import { amountText } from "../lib/labels";
 import {
+  costSuffix,
   entityName,
   entityUnit,
   formatAmount,
@@ -60,11 +62,13 @@ export async function lastChange(
       if (latest) {
         const amount = latest.amount ?? latest.change ?? null;
         const end = latest.end_ms > latest.start_ms ? latest.end_ms : null;
+        const shown = amountText(latest, unit);
+        const cost = await priced(hass, entityId, amount, latest.start_ms, end);
         return {
           start: latest.start_ms,
           end,
           amount,
-          text: text(amountText(latest, unit), latest.start_ms, end),
+          text: text(shown && shown + cost, latest.start_ms, end),
         };
       }
     } catch {
@@ -85,7 +89,13 @@ export async function lastChange(
         const shown = isCumulative(hass, entityId)
           ? formatAmount(found.amount, unit)
           : `${found.amount > 0 ? "+" : "−"}${formatAmount(Math.abs(found.amount), unit)}`;
-        return { ...found, text: text(shown, found.start, found.end) };
+        const cost = isCumulative(hass, entityId)
+          ? await priced(hass, entityId, found.amount, found.start, found.end)
+          : "";
+        return {
+          ...found,
+          text: text(shown + cost, found.start, found.end),
+        };
       }
     } catch {
       // No history.
@@ -103,6 +113,25 @@ export async function lastChange(
     amount: null,
     text: `${state ? `${state} since ` : ""}${clockTime(ms, opts)}`,
   };
+}
+
+/** " · $0.21": what an amount cost at the Energy prices then, or "". */
+async function priced(
+  hass: HassLike,
+  entityId: string,
+  amount: number | null,
+  start: number,
+  end: number | null
+): Promise<string> {
+  if (amount == null || amount <= 0 || end === null) return "";
+  try {
+    const [cost] = await priceItems(hass, [
+      { entity_id: entityId, amount, start_ms: start, end_ms: end },
+    ]);
+    return costSuffix(cost, hass.locale?.language);
+  } catch {
+    return "";
+  }
 }
 
 /** A meter's runs of increases are split at this pause, and a run is

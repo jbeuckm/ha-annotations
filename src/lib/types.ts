@@ -66,8 +66,71 @@ export interface Annotation {
   estimated?: Record<string, number>;
   /** "Don't learn from this": kept out of the Library and guesses. */
   one_off?: boolean;
+  /** What each meter's amount cost at the Energy dashboard's prices then,
+   * where one applies. Computed when listed; not stored. */
+  costs?: Record<string, Cost>;
+  /** Their total, one cost per Energy source. */
+  cost?: { total: number; currency: string };
   created?: number;
   updated?: number;
+}
+
+/** What an amount cost at the Energy dashboard's prices. */
+export interface Cost {
+  cost: number;
+  currency: string;
+  /** The Energy source it is priced from, e.g. "gas:sensor.gas_meter". */
+  source?: string;
+  /** fixed, entity (a price sensor's state then), cost_entity, or
+   * cost_meter (the entity is itself a monetary total). */
+  via?: string;
+  price?: number;
+  per?: string;
+}
+
+/** One label's figures over a period. */
+export interface TotalsFigures {
+  count: number;
+  amounts: Record<string, number>;
+  cost: number | null;
+  currency: string | null;
+}
+
+export interface Change {
+  abs: number;
+  pct: number | null;
+}
+
+export interface TotalsRow extends TotalsFigures {
+  key: string;
+  label: string;
+  one_offs: number;
+  /** Annotations with use but no price: not in the cost. */
+  unpriced: number;
+  entity_ids: string[];
+  /** The meters' use outside any annotation. */
+  unlabeled?: boolean;
+  previous: TotalsFigures;
+  change: {
+    count: Change | null;
+    cost: Change | null;
+    amounts: Record<string, Change | null>;
+  };
+}
+
+export type TotalsPeriod = "day" | "week" | "month" | "custom";
+
+export interface Totals {
+  period: TotalsPeriod;
+  start: number;
+  end: number;
+  previous_start: number;
+  previous_end: number;
+  include_one_offs: boolean;
+  currency: string;
+  /** Whether the Energy dashboard has any prices. */
+  priced: boolean;
+  rows: TotalsRow[];
 }
 
 /** One meter's own part of an annotation on several. */
@@ -145,6 +208,8 @@ export interface KnownChange {
   /** "ask": a change like this prompts; "suggest": it is only suggested. */
   prompt?: "ask" | "suggest";
   prompt_default?: "ask" | "suggest";
+  /** The typical (median) amount at today's Energy price. */
+  typical_cost?: { cost: number; currency: string };
 }
 
 export interface StarterChange {

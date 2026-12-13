@@ -2,6 +2,7 @@ import { LitElement, css, html, nothing } from "lit";
 import {
   deleteAnnotation,
   findParts,
+  priceItems,
   proposeSpans,
   saveAnnotation,
   suggestLabels,
@@ -19,11 +20,14 @@ import {
   parseTags,
   toLocalInput,
   guessReasons,
+  costSuffix,
+  formatCost,
 } from "../lib/format";
 import { clockSpan, dateText, duration, timeOpts } from "../lib/axis";
 import { annotationUrl } from "../lib/deeplink";
 import type {
   AnnotationDraft,
+  Cost,
   DraftPart,
   FoundPart,
   HassLike,
@@ -66,6 +70,7 @@ export class AnnotationEditor extends LitElement {
     _biggest: { state: true },
     _oneOff: { state: true },
     _copied: { state: true },
+    _costs: { state: true },
   };
 
   declare hass?: HassLike;
@@ -97,6 +102,9 @@ export class AnnotationEditor extends LitElement {
   declare _oneOff: boolean;
   /** After "Link to this annotation": what happened ("Link copied"). */
   declare _copied: string;
+  /** Each meter's amount at the Energy dashboard's prices then. */
+  declare _costs: Record<string, Cost>;
+  private _costKey = "";
   private _peak: number | null = null;
   private _parts: AnnotationDraft["parts"] = undefined;
   private _loadedFor: AnnotationDraft | null = null;
@@ -120,6 +128,7 @@ export class AnnotationEditor extends LitElement {
     this._biggest = null;
     this._oneOff = false;
     this._copied = "";
+    this._costs = {};
   }
 
   static styles = [
@@ -274,6 +283,7 @@ export class AnnotationEditor extends LitElement {
 
   protected updated(): void {
     void this._loadGuesses();
+    void this._loadCosts();
     this._sendState();
   }
 
@@ -654,6 +664,84 @@ export class AnnotationEditor extends LitElement {
     void this._remeasure();
   }
 
+  /** Each meter with an amount over the span, to price. */
+  private _priceable() {
+    if (this._end === null) return [];
+    const out: {
+      entity_id: string;
+      amount: number;
+      start_ms: number;
+      end_ms: number | null;
+    }[] = [];
+    for (const id of this._entities) {
+      const part = this._parts?.[id];
+      const amount =
+        part?.amount ??
+        (this._entities.length === 1 ? this._amount : null) ??
+        null;
+      if (amount == null || amount <= 0) continue;
+      out.push({
+        entity_id: id,
+        amount,
+        start_ms: part?.start_ms ?? this._start,
+        end_ms: part?.end_ms ?? this._end,
+      });
+    }
+    return out;
+  }
+
+  /** What each meter's amount cost at the Energy prices then, fetched
+   * again when the amounts or span change. */
+  private async _loadCosts(): Promise<void> {
+    if (!this.hass || !this.draft) return;
+    const items = this._priceable();
+    const key = JSON.stringify(items);
+    if (key === this._costKey) return;
+    this._costKey = key;
+    if (!items.length) {
+      this._costs = {};
+      return;
+    }
+    try {
+      const found = await priceItems(this.hass, items);
+      if (key !== this._costKey) return;
+      const out: Record<string, Cost> = {};
+      items.forEach((item, i) => {
+        const cost = found[i];
+        if (cost) out[item.entity_id] = cost;
+      });
+      this._costs = out;
+    } catch {
+      this._costs = {};
+    }
+  }
+
+  /** " · total $0.47" when more than one meter is priced: one cost per
+   * Energy source, a cost meter's when there is one, as the server
+   * totals it. */
+  private _costTotal(): string {
+    const costs = this._entities
+      .map((id) => this._costs[id])
+      .filter((c): c is Cost => !!c);
+    if (costs.length < 2) return "";
+    const currency = costs[0].currency;
+    if (costs.some((c) => c.currency !== currency)) return "";
+    const bySource = new Map<string, Cost>();
+    costs.forEach((c, i) => {
+      const key = c.source ?? `#${i}`;
+      const best = bySource.get(key);
+      const rank = (x: Cost) => [x.via === "cost_meter" ? 1 : 0, x.cost];
+      if (
+        !best ||
+        rank(c)[0] > rank(best)[0] ||
+        (rank(c)[0] === rank(best)[0] && c.cost > best.cost)
+      )
+        bySource.set(key, c);
+    });
+    const total = [...bySource.values()].reduce((a, c) => a + c.cost, 0);
+    return ` · total ${formatCost(total, currency, this.hass?.locale?.language)}`;
+  }
+
   /** "≈18 ft³" for one meter over the span, once measured. */
   private _measured(): string {
     if (!this.hass || this._end === null || this._entities.length !== 1)
@@ -667,7 +755,9 @@ export class AnnotationEditor extends LitElement {
       peak: this._peak,
     };
     const text = this._partAmount(id, part);
-    return text ? ` · ≈${text}` : "";
+    return text
+      ? ` · ≈${text}${costSuffix(this._costs[id], this.hass.locale?.language)}`
+      : "";
   }
 
   focusLabel(): void {
@@ -700,10 +790,14 @@ export class AnnotationEditor extends LitElement {
     return formatAmount(part.amount, unit);
   }
 
-  /** " · 12 ft³" for a meter with its own part. */
+  /** " · 12 ft³ · $0.14" for a meter with its own part. */
   private _partText(id: string): string {
     const text = this._partAmount(id);
-    return text ? ` · ${text}` : "";
+    if (!text) return "";
+    const cost = this._entities.includes(id)
+      ? costSuffix(this._costs[id], this.hass?.locale?.language)
+      : "";
+    return ` · ${text}${cost}`;
   }
 
   render() {
@@ -731,7 +825,11 @@ export class AnnotationEditor extends LitElement {
           this._start,
           timeOpts(hass)
         )},
-        ${clockSpan(this._start, this._end, timeOpts(hass))}${this._measured()}
+        ${clockSpan(
+          this._start,
+          this._end,
+          timeOpts(hass)
+        )}${this._measured()}${this._costTotal()}
       </div>
       <div class="grid">
         <label class="wide"

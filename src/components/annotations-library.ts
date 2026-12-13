@@ -7,7 +7,7 @@ import {
   renameLabel,
   setPromptMode,
 } from "../lib/api";
-import { entityName } from "../lib/format";
+import { entityName, formatCost } from "../lib/format";
 import type { HassLike, KnownChange, KnownGroup, Library } from "../lib/types";
 import { buttonStyles } from "./shared-styles";
 
@@ -297,8 +297,10 @@ export class AnnotationsLibrary extends LitElement {
             />`
           : html`<span class="label">${k.label}</span>`}
         <div class="muted">
-          ${k.typical || "no measurements yet"} · last
-          ${new Date(k.last).toLocaleDateString(hass.locale?.language)}
+          ${k.typical || "no measurements yet"}${k.typical_cost
+            ? ` · about ${formatCost(k.typical_cost.cost, k.typical_cost.currency, hass.locale?.language)} each at today's price`
+            : ""}
+          · last ${new Date(k.last).toLocaleDateString(hass.locale?.language)}
           ${k.forgotten ? " · not suggested" : ""}
         </div>
       </td>

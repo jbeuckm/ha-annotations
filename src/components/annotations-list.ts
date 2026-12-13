@@ -4,7 +4,9 @@ import { clockSpan, dateText, timeOpts } from "../lib/axis";
 import {
   entityName,
   entityUnit,
+  costSuffix,
   formatAmount,
+  formatCost,
   formatEnergy,
   isPowerUnit,
 } from "../lib/format";
@@ -193,7 +195,7 @@ export class AnnotationsList extends LitElement {
                 const meters = a.entity_ids.length
                   ? a.entity_ids
                       .map((id) => `· ${meterText(hass, a, id)}`)
-                      .join(" ")
+                      .join(" ") + totalText(hass, a)
                   : "· General";
                 return html`<li
                   @click=${() =>
@@ -319,11 +321,19 @@ export function meterText(hass: HassLike, a: Annotation, id: string): string {
   const amount = saved ?? a.estimated?.[id] ?? null;
   if (amount == null) return name;
   const prefix = saved == null ? "≈" : "";
+  // What it cost at the Energy dashboard's prices, where one applies.
+  const cost = costSuffix(a.costs?.[id], hass.locale?.language);
   if (isPowerUnit(unit)) {
     // A power sensor's amount is the energy it used over the span.
-    return `${name} ${prefix}${formatEnergy(amount, unit)}`;
+    return `${name} ${prefix}${formatEnergy(amount, unit)}${cost}`;
   }
-  return `${name} ${prefix}${formatAmount(amount, unit)}`;
+  return `${name} ${prefix}${formatAmount(amount, unit)}${cost}`;
+}
+
+/** " · total $0.47" for an annotation priced on more than one meter. */
+export function totalText(hass: HassLike, a: Annotation): string {
+  if (!a.cost || Object.keys(a.costs ?? {}).length < 2) return "";
+  return ` · total ${formatCost(a.cost.total, a.cost.currency, hass.locale?.language)}`;
 }
 
 if (!customElements.get("annotations-list")) {
