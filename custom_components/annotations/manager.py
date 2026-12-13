@@ -219,6 +219,13 @@ async def async_list(
     return await async_with_estimates(hass, found) if estimate else found
 
 
+async def async_one(hass: HomeAssistant, annotation_id: str) -> list[dict[str, Any]]:
+    """One annotation by id, as a list (empty if there is none), with its
+    estimates as the list gives them."""
+    found = await hass.async_add_executor_job(get_store(hass).get, annotation_id)
+    return await async_with_estimates(hass, [found]) if found else []
+
+
 async def async_propose(
     hass: HomeAssistant,
     entity_id: str,

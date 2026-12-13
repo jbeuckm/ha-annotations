@@ -31,6 +31,7 @@ describe("deep links", () => {
         NOW
       )
     ).toEqual({
+      annotation: null,
       entity: "sensor.gas_meter",
       start: NOW - 60 * MIN,
       end: NOW,

@@ -509,6 +509,7 @@ export class AnnotationsTimeline extends LitElement {
     }
     document.addEventListener("fullscreenchange", this._onFullscreen);
     this.addEventListener("keydown", this._onEscape);
+    this._tick = setInterval(this._roll, 60_000);
   }
 
   /** The panel remembers the rows you added or removed, and their order,
@@ -561,6 +562,8 @@ export class AnnotationsTimeline extends LitElement {
     this._unsubscribe = undefined;
     clearTimeout(this._reloadTimer);
     this._reloadTimer = undefined;
+    clearInterval(this._tick);
+    this._tick = undefined;
     window.removeEventListener("popstate", this._onPopState);
     document.removeEventListener("fullscreenchange", this._onFullscreen);
     this.removeEventListener("keydown", this._onEscape);
@@ -574,12 +577,33 @@ export class AnnotationsTimeline extends LitElement {
     const focusChanged = focus !== this._focus;
     this.range = range;
     this._focus = focus;
+    // A period that ends now keeps ending now (rolling); one paged back or
+    // zoomed away from now stays where it is.
+    this._rolling = isLive(range, Date.now());
     this._writeHash(focusChanged);
   }
 
+  /** The period ends now and moves with it, until paged back. */
+  private _rolling = true;
+  private _tick?: ReturnType<typeof setInterval>;
+
+  /** Keep a rolling period ending now, once a minute, while nothing is
+   * being edited. */
+  private _roll = () => {
+    if (!this._rolling || this._draft) return;
+    const now = Date.now();
+    const shift = now - this.range.to;
+    if (shift < 30_000) return;
+    this.range = { from: this.range.from + shift, to: now };
+  };
+
   private _writeHash(push: boolean) {
     if (!this.syncUrl) return;
-    const hash = viewHash({ range: this.range, focus: this._focus });
+    const hash = viewHash({
+      range: this.range,
+      focus: this._focus,
+      ...(this._rolling ? { last: this.range.to - this.range.from } : {}),
+    });
     if (hash === this._hash) return;
     this._hash = hash;
     const url = `${window.location.pathname}${window.location.search}${hash}`;
@@ -601,8 +625,9 @@ export class AnnotationsTimeline extends LitElement {
     const hash = window.location.hash;
     if (hash === this._hash) return;
     this._hash = hash;
-    const view = parseViewHash(hash);
+    const view = parseViewHash(hash, Date.now());
     if (view.range) this.range = view.range;
+    this._rolling = view.range ? isLive(view.range, Date.now()) : this._rolling;
     this._focus = view.focus;
     if (view.focus) this._plot(view.focus);
   }
@@ -669,7 +694,7 @@ export class AnnotationsTimeline extends LitElement {
     this._editorAt = link.entity;
     this._openedEditor = true;
     this._draft = {
-      start: link.start ?? Math.round(Date.now() / 60_000) * 60_000,
+      start: link.start ?? Math.floor(Date.now() / 60_000) * 60_000,
       end: link.end,
       label: link.label,
       note: link.note,
@@ -1027,7 +1052,7 @@ export class AnnotationsTimeline extends LitElement {
     this._editorAt = entityId;
     this._openedEditor = true;
     this._draft = {
-      start: Math.round(Math.min(Date.now(), this.range.to)),
+      start: newMoment(this.range, Date.now()),
       end: null,
       label: "",
       note: "",
@@ -1042,7 +1067,7 @@ export class AnnotationsTimeline extends LitElement {
     this._editorAt = null;
     this._openedEditor = true;
     this._draft = {
-      start: Math.round(Date.now() / 60_000) * 60_000,
+      start: Math.floor(Date.now() / 60_000) * 60_000,
       end: null,
       label: "",
       note: "",
@@ -1655,8 +1680,11 @@ export class AnnotationsTimeline extends LitElement {
       zoned(range.to, time.timeZone),
     ];
     const sameDay = a.y === b.y && a.mo === b.mo && a.d === b.d;
-    // The period's start and end, in HA's time zone and 12/24 h.
-    const label = `${when(range.from, true)} – ${when(range.to, !sameDay)}`;
+    // The period's start and end, in HA's time zone and 12/24 h: a rolling
+    // "Last 24 h", or the dates of a period paged back.
+    const label = isLive(range, Date.now())
+      ? `Last ${duration(span)} · ${when(range.from, true)} – now`
+      : `${when(range.from, true)} – ${when(range.to, !sameDay)}`;
     const inView = (c: UnlabeledChange) =>
       c.start_ms <= range.to && c.end_ms >= range.from;
     return html`<nav aria-label="Period">
@@ -1958,6 +1986,19 @@ export function withGroups(
     }
   });
   return out;
+}
+
+/** A period that ends now (within 90 s): it rolls with the clock. */
+export function isLive(range: Range, now: number): boolean {
+  return Math.abs(range.to - now) < 90_000;
+}
+
+/** Where "+ New annotation" puts its moment: now when now is in the period
+ * shown (or just past its end), else the period's end; to the minute, as
+ * the editor shows it. */
+export function newMoment(range: Range, now: number): number {
+  const at = now >= range.from && now <= range.to + 5 * 60_000 ? now : range.to;
+  return Math.floor(Math.min(at, now) / 60_000) * 60_000;
 }
 
 if (!customElements.get("annotations-timeline")) {

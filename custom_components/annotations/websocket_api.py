@@ -32,6 +32,7 @@ from .manager import (
     async_import,
     async_library,
     async_list,
+    async_one,
     async_own_parts,
     async_propose,
     async_rename_label,
@@ -122,11 +123,18 @@ async def _run(connection, msg: dict, coro, key: str | None) -> None:
         vol.Optional("include_general"): bool,
         # Only general annotations.
         vol.Optional("general"): bool,
+        # One annotation by id (a link to it): a list of it, or empty.
+        vol.Optional("annotation_id"): str,
         vol.Optional("limit", default=200): vol.All(int, vol.Range(min=1, max=2000)),
     }
 )
 @websocket_api.async_response
 async def ws_list(hass: HomeAssistant, connection, msg: dict[str, Any]) -> None:
+    if "annotation_id" in msg:
+        await _run(
+            connection, msg, async_one(hass, msg["annotation_id"]), "annotations"
+        )
+        return
     filters = {
         key: msg[key]
         for key in (

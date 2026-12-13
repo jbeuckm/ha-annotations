@@ -110,9 +110,12 @@ describe("links and the URL", () => {
       create: true,
       label: "Shower",
       note: "",
+      annotation: null,
     });
     await el.updateComplete;
-    expect(el.range).toEqual({ from: now - 1.5 * H, to: now + 0.5 * H });
+    // A span to now: the period ends now, with no empty future.
+    expect(el.range.from).toBe(now - H - 10 * 60_000);
+    expect(el.range.to - now).toBeLessThan(1000);
     expect(charts(el).map((c) => c.entityId)).toEqual(["sensor.gas"]);
     const editor = el.shadowRoot!.querySelector("annotation-editor") as
       | (HTMLElement & { draft: { label: string; entity_ids: string[] } })

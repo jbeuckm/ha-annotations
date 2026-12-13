@@ -1,5 +1,5 @@
-import { spanRange } from "./zoom";
-import type { Range } from "./timeline";
+import { clampSpan, spanRange } from "./zoom";
+import { lastPeriod, type Range } from "./timeline";
 
 /** What a link to the panel asks for:
  * `/annotations?entity=sensor.gas_meter&start=…&end=…&new=1&label=…`. */
@@ -11,6 +11,8 @@ export interface DeepLink {
   create: boolean;
   label: string;
   note: string;
+  /** `annotation=<id>`: open the panel focused on that annotation. */
+  annotation: string | null;
 }
 
 const UNITS: Record<string, number> = {
@@ -59,16 +61,32 @@ export function parseDeepLink(search: string, now: number): DeepLink | null {
   const create = flag === "1" || flag === "true" || flag === "yes";
   const label = (params.get("label") ?? "").slice(0, 64);
   const note = (params.get("note") ?? "").slice(0, 2000);
-  if (!entity && start === null && !create) return null;
-  return { entity, start, end, create, label, note };
+  const id = (params.get("annotation") ?? "").trim();
+  const annotation = /^[A-Za-z0-9_-]{1,64}$/.test(id) ? id : null;
+  if (!entity && start === null && !create && !annotation) return null;
+  return { entity, start, end, create, label, note, annotation };
 }
 
 /** The period a link opens on: its span with room either side, else the
  * hour around its moment; null to keep the current period. */
-export function deepLinkRange(link: DeepLink): Range | null {
+export function deepLinkRange(
+  link: DeepLink,
+  now: number = Date.now()
+): Range | null {
   if (link.start === null) return null;
   if (link.end === null) return spanRange(link.start, null, 0.5, 60 * 60_000);
+  if (link.end >= now - 60_000) {
+    // A span to "now" (`start=-7d&end=now`): the period ends now, with
+    // no empty future after it.
+    const pad = Math.max(10 * 60_000, (now - link.start) * 0.05);
+    return clampSpan({ from: link.start - pad, to: now });
+  }
   return spanRange(link.start, link.end);
+}
+
+/** A link to one annotation: the panel opens focused on it. */
+export function annotationUrl(id: string, origin = ""): string {
+  return `${origin}/annotations?annotation=${encodeURIComponent(id)}`;
 }
 
 /** A link to the panel. Times are written as ISO 8601. */
@@ -92,11 +110,15 @@ const isoMinute = (ms: number): string =>
 export interface ViewState {
   range: Range | null;
   focus: string | null;
+  /** A rolling period ending now (`#last=86400000`), in ms. */
+  last?: number;
 }
 
 export function viewHash(state: ViewState): string {
   const params = new URLSearchParams();
-  if (state.range) {
+  if (state.last) {
+    params.set("last", String(Math.round(state.last)));
+  } else if (state.range) {
     params.set("from", String(Math.round(state.range.from)));
     params.set("to", String(Math.round(state.range.to)));
   }
@@ -105,8 +127,20 @@ export function viewHash(state: ViewState): string {
   return text ? `#${text}` : "";
 }
 
-export function parseViewHash(hash: string): ViewState {
+export function parseViewHash(
+  hash: string,
+  now: number = Date.now()
+): ViewState {
   const params = new URLSearchParams(hash.replace(/^#/, ""));
+  const last = Number(params.get("last"));
+  if (params.has("last") && Number.isFinite(last) && last > 0) {
+    const focus = params.get("focus");
+    return {
+      range: lastPeriod(last, now),
+      focus: focus && ENTITY.test(focus) ? focus : null,
+      last,
+    };
+  }
   const from = Number(params.get("from"));
   const to = Number(params.get("to"));
   const focus = params.get("focus");

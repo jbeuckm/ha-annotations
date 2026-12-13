@@ -34,6 +34,8 @@ export interface ListFilters {
   /** Only general annotations. */
   general?: boolean;
   limit?: number;
+  /** One annotation by id: a list of it, or empty. */
+  annotation_id?: string;
 }
 
 export async function listAnnotations(

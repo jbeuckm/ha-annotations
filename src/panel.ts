@@ -6,7 +6,7 @@ import "./components/annotations-library";
 import "./components/annotations-timeline";
 import type { AnnotationsTimeline } from "./components/annotations-timeline";
 import { colorScheme } from "./lib/format";
-import { syncDatapoints } from "./lib/api";
+import { listAnnotations, syncDatapoints } from "./lib/api";
 import { HOUR } from "./lib/timeline";
 import { parseDeepLink } from "./lib/deeplink";
 import type { Annotation, HassLike } from "./lib/types";
@@ -150,6 +150,14 @@ export class AnnotationsPanel extends LitElement {
       );
     } catch {
       // The query stays in the address.
+    }
+    if (link.annotation && this.hass) {
+      // `annotation=<id>`: open the panel focused on that annotation.
+      const [found] = await listAnnotations(this.hass, {
+        annotation_id: link.annotation,
+      }).catch(() => []);
+      if (found) await this._show(found);
+      return;
     }
     timeline.openLink(link);
   }

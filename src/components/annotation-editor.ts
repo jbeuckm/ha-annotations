@@ -21,6 +21,7 @@ import {
   guessReasons,
 } from "../lib/format";
 import { clockSpan, dateText, duration, timeOpts } from "../lib/axis";
+import { annotationUrl } from "../lib/deeplink";
 import type {
   AnnotationDraft,
   DraftPart,
@@ -64,6 +65,7 @@ export class AnnotationEditor extends LitElement {
     _hints: { state: true },
     _biggest: { state: true },
     _oneOff: { state: true },
+    _copied: { state: true },
   };
 
   declare hass?: HassLike;
@@ -93,6 +95,8 @@ export class AnnotationEditor extends LitElement {
   declare _biggest: SpanProposal | null;
   /** "Don't learn from this": a one-off. */
   declare _oneOff: boolean;
+  /** After "Link to this annotation": what happened ("Link copied"). */
+  declare _copied: string;
   private _peak: number | null = null;
   private _parts: AnnotationDraft["parts"] = undefined;
   private _loadedFor: AnnotationDraft | null = null;
@@ -115,6 +119,7 @@ export class AnnotationEditor extends LitElement {
     this._hints = [];
     this._biggest = null;
     this._oneOff = false;
+    this._copied = "";
   }
 
   static styles = [
@@ -233,7 +238,18 @@ export class AnnotationEditor extends LitElement {
       this._sentState = "";
       this._hints = [];
       this._hintAnchor = null;
+      this._copied = "";
       void this._loadHints(this.draft);
+      // A new span with no amount yet (a link, a button, a typed time):
+      // measure it, so it shows "≈18 ft³" as a drag does.
+      if (
+        !this.draft.id &&
+        this.draft.end !== null &&
+        this.draft.amount == null &&
+        !this.draft.parts &&
+        this.draft.entity_ids.length
+      )
+        void this._remeasure();
     }
   }
 
@@ -399,6 +415,20 @@ export class AnnotationEditor extends LitElement {
       this._error = (err as { message?: string })?.message ?? String(err);
     } finally {
       this._busy = false;
+    }
+  }
+
+  /** Copy a link to this annotation (`/annotations?annotation=<id>`). */
+  async copyLink(): Promise<void> {
+    const id = this.draft?.id;
+    if (!id) return;
+    const url = annotationUrl(id, window.location.origin);
+    try {
+      await navigator.clipboard.writeText(url);
+      this._copied = "Link copied";
+    } catch {
+      // No clipboard (not a secure page): show it to copy by hand.
+      this._copied = url;
     }
   }
 
@@ -962,6 +992,21 @@ export class AnnotationEditor extends LitElement {
         >
           Cancel
         </button>
+        ${editing
+          ? html`<button
+              type="button"
+              class="quiet copy-link"
+              title="Copy a link that opens the panel on this annotation"
+              @click=${() => this.copyLink()}
+            >
+              Link to this annotation
+            </button>`
+          : nothing}
+        ${this._copied
+          ? html`<span class="muted copied" role="status"
+              >${this._copied}</span
+            >`
+          : nothing}
         <span class="spacer"></span>
         ${editing && this._confirming
           ? html`<span class="confirm" role="alert"
