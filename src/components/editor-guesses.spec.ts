@@ -147,3 +147,46 @@ describe("label chips", () => {
     ).toEqual(["Guests over"]);
   });
 });
+
+describe("before any guess can be made", () => {
+  async function bare(uses: LabelUse[] = []) {
+    const { hass } = fakeHass({
+      "annotations/suggest": () => ({ suggestions: [] }),
+    });
+    const el = document.createElement("annotation-editor") as AnnotationEditor;
+    el.hass = hass;
+    el.uses = uses;
+    el.draft = {
+      start: START,
+      end: START + 15 * 60_000,
+      label: "",
+      note: "",
+      tags: [],
+      entity_ids: ["sensor.gas"],
+    };
+    document.body.appendChild(el);
+    await el.updateComplete;
+    return el;
+  }
+
+  it("says once, quietly, when guesses will start", async () => {
+    window.localStorage.clear();
+    const first = await bare();
+    expect(
+      first.shadowRoot!.querySelector(".no-guesses-yet")?.textContent
+    ).toMatch(/Guesses start after you've labeled the same thing\s+3\s+times/);
+    document.body.replaceChildren();
+    const again = await bare();
+    expect(again.shadowRoot!.querySelector(".no-guesses-yet")).toBeNull();
+    window.localStorage.clear();
+  });
+
+  it("says nothing once a label has its 3 examples", async () => {
+    window.localStorage.clear();
+    const el = await bare([
+      { label: "Shower", count: 3, last_ms: 0, entity_ids: ["sensor.gas"] },
+    ]);
+    expect(el.shadowRoot!.querySelector(".no-guesses-yet")).toBeNull();
+    window.localStorage.clear();
+  });
+});

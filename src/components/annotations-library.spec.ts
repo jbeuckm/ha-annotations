@@ -48,12 +48,12 @@ describe("annotations-library", () => {
     const text = (el.shadowRoot!.textContent ?? "").replace(/\s+/g, " ");
     expect(text).toContain("Gas");
     expect(text).toContain("×6 shower 12–14 ft³, 11–13 min, mornings");
-    expect(text).toContain("Starter guesses");
+    expect(text).toContain("Common appliances");
     expect(text).toContain("furnace cycle 3–15 ft³, 5–25 min");
     // Off by default: folded away, and it says so.
     const starters = el.shadowRoot!.querySelector("details.starters")!;
     expect(starters.hasAttribute("open")).toBe(false);
-    expect(text).toContain("Starter guesses (off)");
+    expect(text).toContain("(a built-in list; not in use)");
   });
 
   it("renames a known change on its entity", async () => {

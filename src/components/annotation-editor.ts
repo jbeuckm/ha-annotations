@@ -25,6 +25,7 @@ import {
   costSuffix,
   formatCost,
   noCostText,
+  isCumulative,
 } from "../lib/format";
 import {
   clockSpan,
@@ -1206,13 +1207,39 @@ export class AnnotationEditor extends LitElement {
   /** "Looks like: Shower?" from your own labels, each with how sure and
    * why, Yes (fills in the label; you still save) and No (not offered for
    * this change again), and a menu to turn guesses off. */
+  /** Guesses are on but no label has the examples for one yet: said once
+   * in this browser, quietly, so their absence isn't a mystery. */
+  private _renderNoGuessesYet() {
+    const meters = this._entities.filter(
+      (id) => this.hass && isCumulative(this.hass, id)
+    );
+    if (!meters.length) return nothing;
+    const ready = (this.uses ?? []).some(
+      (u) =>
+        u.count >= GUESS_EXAMPLES &&
+        u.entity_ids.some((id) => meters.includes(id))
+    );
+    if (ready) return nothing;
+    if (this._noGuessSaid === null) {
+      if (seenNoGuesses()) return nothing;
+      this._noGuessSaid = true;
+      markNoGuesses();
+    }
+    return html`<div class="wide muted small no-guesses-yet" role="note">
+      Guesses start after you've labeled the same thing ${GUESS_EXAMPLES} times
+      on a meter.
+    </div>`;
+  }
+
+  private _noGuessSaid: true | null = null;
+
   private _renderGuesses() {
     if (this._guessesOff)
       return html`<div class="wide muted guesses-off" role="status">
         Guesses are off. Turn them on again in Settings.
       </div>`;
     const guesses = this._guesses;
-    if (!guesses.length) return nothing;
+    if (!guesses.length) return this._renderNoGuessesYet();
     const together = guessReasons(guesses).filter((w) =>
       guesses.some((g) => g.missing?.length && w.startsWith(`${g.label}:`))
     );
@@ -1759,6 +1786,27 @@ export function carrierTotal(costs: Cost[]): number | null {
     if (!best || better(c, best)) byCarrier.set(key, c);
   });
   return [...byCarrier.values()].reduce((a, c) => a + c.cost, 0);
+}
+
+/** A label needs this many examples on a meter to be guessed (the
+ * backend's OWN_MIN_EXAMPLES). */
+const GUESS_EXAMPLES = 3;
+const NO_GUESSES_KEY = "annotations.editor.no-guesses-said";
+
+function seenNoGuesses(): boolean {
+  try {
+    return window.localStorage.getItem(NO_GUESSES_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+
+function markNoGuesses() {
+  try {
+    window.localStorage.setItem(NO_GUESSES_KEY, "1");
+  } catch {
+    // Said again next time.
+  }
 }
 
 if (!customElements.get("annotation-editor")) {

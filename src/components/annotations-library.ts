@@ -416,16 +416,16 @@ export class AnnotationsLibrary extends LitElement {
         ? html`<details class="starters" ?open=${this._startersOn}>
             <summary>
               <h3>
-                Starter
-                guesses${this._startersOn
-                  ? ""
-                  : html` <span class="muted">(off)</span>`}
+                ${this._startersOn
+                  ? "Common appliances, suggested until you have your own"
+                  : html`Common appliances
+                      <span class="muted">(a built-in list; not in use)</span>`}
               </h3>
             </summary>
             <div class="muted">
               ${this._startersOn
-                ? "Typical changes suggested as “maybe …” until you have your own."
-                : "Typical changes that could be suggested as “maybe …” until you have your own. They aren't used: turn on “Suggest common appliances” in Settings to use them."}
+                ? "Typical changes, suggested as “maybe …” until you have labeled your own."
+                : "A built-in list of typical changes. It isn't used, and you don't need it: guesses come from your own labels. To have these suggested as “maybe …” too, turn on “Also suggest common appliances” in Settings."}
             </div>
             ${families.map(
               (fam) =>
