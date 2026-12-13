@@ -131,3 +131,37 @@ add:
       selector:
         text:
           multiple: true
+totals:
+  fields:
+    period:
+      required: false
+      default: week
+      selector:
+        select:
+          options:
+            - day
+            - week
+            - month
+            - custom
+    date:
+      required: false
+      selector:
+        date:
+    start:
+      required: false
+      selector:
+        datetime:
+    end:
+      required: false
+      selector:
+        datetime:
+    label:
+      required: false
+      example: shower
+      selector:
+        text:
+    include_one_offs:
+      required: false
+      default: true
+      selector:
+        boolean:

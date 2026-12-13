@@ -17,6 +17,7 @@ from homeassistant.helpers import llm
 from homeassistant.util import dt as dt_util
 
 from .const import DOMAIN, KEY_PROMPTER, MAX_LABEL, MAX_NOTE
+from .costs import async_totals
 from .detect import describe
 from .entities import resolve_entity
 from .manager import (
@@ -30,6 +31,7 @@ from .manager import (
     async_update,
     get_store,
 )
+from .pricing import money
 from .when import parse_period, parse_when
 
 FIND_CHANGE = p.Schema(
@@ -130,6 +132,23 @@ ANSWER = p.Schema(
     }
 )
 DISMISS = p.Schema({p.Required("pending_id"): str})
+TOTALS = p.Schema(
+    {
+        p.Optional(
+            "when",
+            default="this week",
+            description="The period in the user's words: 'today', 'yesterday', "
+            "'this week', 'last week', 'this month', 'last month', 'last 30 "
+            "days', 'from Friday to Sunday'.",
+        ): str,
+        p.Optional("label", description="Only this label ('showers' → 'shower')."): str,
+        p.Optional(
+            "include_one_offs",
+            default=True,
+            description="Count one-offs ('don't learn from this').",
+        ): bool,
+    }
+)
 KNOWN = p.Schema(
     {
         p.Optional("entity", description="Only this sensor, in the user's words."): str,
@@ -490,6 +509,77 @@ async def _known(hass: HomeAssistant, args: dict) -> dict:
     }
 
 
+def totals_period(phrase: str, now: datetime) -> dict:
+    """async_totals arguments for a period in the user's words: a calendar
+    day, week or month ("last week"), else the period parse_period finds."""
+    text = " ".join((phrase or "this week").lower().split())
+    day_ms = 86_400_000
+    now_ms = int(now.timestamp() * 1000)
+    named = {
+        "today": ("day", 0),
+        "yesterday": ("day", -day_ms),
+        "this week": ("week", 0),
+        "last week": ("week", -7 * day_ms),
+        "this month": ("month", 0),
+    }
+    if text in named:
+        period, shift = named[text]
+        return {"period": period, "anchor_ms": now_ms + shift}
+    if text == "last month":
+        first = now.replace(day=1, hour=12, minute=0, second=0, microsecond=0)
+        return {"period": "month", "anchor_ms": int(first.timestamp() * 1000) - day_ms}
+    start, end = parse_period(phrase, now)
+    if end is None:
+        return {"period": "day", "anchor_ms": int(start.timestamp() * 1000)}
+    return {
+        "period": "custom",
+        "start_ms": int(start.timestamp() * 1000),
+        "end_ms": int(end.timestamp() * 1000),
+    }
+
+
+def _figures(row: dict) -> dict:
+    out: dict = {"count": row["count"]}
+    if row["amounts"]:
+        out["used"] = ", ".join(f"{v:g} {u}" for u, v in row["amounts"].items())
+    if row["cost"] is not None:
+        out["cost"] = money(row["cost"], row["currency"])
+    return out
+
+
+async def _totals(hass: HomeAssistant, args: dict) -> dict:
+    zone = dt_util.get_default_time_zone()
+    found = await async_totals(
+        hass,
+        **totals_period(args["when"], dt_util.now()),
+        include_one_offs=args["include_one_offs"],
+        label=args.get("label"),
+    )
+    rows = []
+    for row in found["rows"]:
+        item = {"label": row["label"], **_figures(row)}
+        before = _figures(row["previous"])
+        item["previous_period"] = before
+        change = row["change"].get("cost")
+        if change is not None and row["cost"] is not None:
+            item["cost_change"] = money(change["abs"], row["currency"]) + (
+                f" ({change['pct']:+g}%)" if change["pct"] is not None else ""
+            )
+        if row.get("unpriced"):
+            item["note"] = f"{row['unpriced']} without a price, not in the cost"
+        rows.append(item)
+    return {
+        "from": iso(found["start"], zone),
+        "to": iso(found["end"], zone),
+        "previous_from": iso(found["previous_start"], zone),
+        "totals": rows,
+        "priced": found["priced"],
+        "note": "Costs are at the Energy dashboard's prices (grid price for "
+        "electricity); 'Unlabeled' is what the meters used outside any "
+        "annotation.",
+    }
+
+
 def create_tools() -> list[llm.Tool]:
     def tool(name, description, schema, handler, read_only):
         return AnnotationsTool(name, description, schema, handler, read_only)
@@ -529,6 +619,15 @@ def create_tools() -> list[llm.Tool]:
             False,
         ),
         tool("list", "List annotations in a period.", LIST, _list, True),
+        tool(
+            "totals",
+            "Totals per label over a period: how many times, how much each "
+            "meter used and what it cost, with the previous period for "
+            "comparison ('how much did showers cost this week?').",
+            TOTALS,
+            _totals,
+            True,
+        ),
         tool("update", "Change an annotation.", UPDATE, _update, False),
         tool("delete", "Delete an annotation.", BY_ID, _delete, False),
         tool(

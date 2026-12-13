@@ -23,6 +23,7 @@ from .const import (
     MAX_LABEL,
     MAX_NOTE,
 )
+from .costs import async_price_items, async_totals
 from .dp_sync import async_export
 from .manager import (
     async_changes,
@@ -74,6 +75,8 @@ def async_register(hass: HomeAssistant) -> None:
         ws_datapoints_status,
         ws_datapoints_sync,
         ws_datapoints_export,
+        ws_price,
+        ws_totals,
     ):
         websocket_api.async_register_command(hass, command)
 
@@ -640,3 +643,55 @@ async def ws_datapoints_export(
         connection.send_error(msg["id"], "not_loaded", str(err))
         return
     connection.send_result(msg["id"], {"events": await async_export(hass, store)})
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{DOMAIN}/price",
+        vol.Required("items"): vol.All(
+            [
+                {
+                    vol.Required("entity_id"): str,
+                    vol.Required("amount"): vol.Any(None, vol.Coerce(float)),
+                    vol.Required("start_ms"): int,
+                    vol.Optional("end_ms"): vol.Any(None, int),
+                }
+            ],
+            vol.Length(max=50),
+        ),
+    }
+)
+@websocket_api.async_response
+async def ws_price(hass: HomeAssistant, connection, msg: dict[str, Any]) -> None:
+    """What amounts not saved yet would cost at the Energy dashboard's
+    prices then (the editor's parts, a tile's last change): a cost or None
+    for each item."""
+    await _run(connection, msg, async_price_items(hass, msg["items"]), "costs")
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{DOMAIN}/totals",
+        vol.Optional("period", default="week"): vol.In(
+            ["day", "week", "month", "custom"]
+        ),
+        # A time in the period (the panel's ‹ ›); now when left out.
+        vol.Optional("anchor_ms"): int,
+        vol.Optional("start_ms"): int,
+        vol.Optional("end_ms"): int,
+        vol.Optional("include_one_offs", default=True): bool,
+        vol.Optional("label"): vol.Any(None, str),
+        vol.Optional("unlabeled", default=True): bool,
+    }
+)
+@websocket_api.async_response
+async def ws_totals(hass: HomeAssistant, connection, msg: dict[str, Any]) -> None:
+    """Per label over a period: count, amounts per unit and cost, beside
+    the period before."""
+    args = {k: v for k, v in msg.items() if k not in ("id", "type")}
+    try:
+        result = await async_totals(hass, **args)
+    except (HomeAssistantError, ValueError) as err:
+        connection.send_error(msg["id"], "invalid", str(err))
+        return
+    connection.send_result(msg["id"], result)

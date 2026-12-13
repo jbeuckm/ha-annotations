@@ -39,7 +39,7 @@ core.HomeAssistant = object
 core.Event = SimpleNamespace
 core.ServiceCall = object
 core.CoreState = SimpleNamespace(running="running")
-core.SupportsResponse = SimpleNamespace(OPTIONAL="optional")
+core.SupportsResponse = SimpleNamespace(OPTIONAL="optional", ONLY="only")
 core.callback = lambda func: func
 
 _stub("homeassistant", ModuleType("homeassistant"))

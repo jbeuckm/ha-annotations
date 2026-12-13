@@ -38,7 +38,12 @@ PROMPT = (
     "- 'What was that at 3 on the gas?' without saying what it was: "
     "annotations__find_change, then offer its looks_like guess and ask.\n"
     "- 'What do you know about my gas meter?' or 'what uses water?': "
-    "annotations__known_changes."
+    "annotations__known_changes.\n"
+    "- 'How much did showers cost this week?', 'what did the sauna use last "
+    "month?': annotations__totals with the period in their words and the "
+    "label; say the cost and how it compares with the period before. No "
+    "cost means no price is set in the Energy dashboard: say so, don't "
+    "estimate one."
 )
 
 

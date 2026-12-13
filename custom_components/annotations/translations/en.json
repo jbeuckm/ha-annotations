@@ -149,6 +149,36 @@
           "description": "Extra tags."
         }
       }
+    },
+    "totals": {
+      "name": "Totals per label",
+      "description": "Per label over a day, week, month or custom period: how many, how much each meter used and what it cost at the Energy dashboard's prices, beside the period before. Returns a response; changes nothing.",
+      "fields": {
+        "period": {
+          "name": "Period",
+          "description": "day, week (from Monday), month, or custom with start and end."
+        },
+        "date": {
+          "name": "Date",
+          "description": "A day in the period; today when left out."
+        },
+        "start": {
+          "name": "Start",
+          "description": "Start of a custom period."
+        },
+        "end": {
+          "name": "End",
+          "description": "End of a custom period."
+        },
+        "label": {
+          "name": "Label",
+          "description": "Only this label (any case)."
+        },
+        "include_one_offs": {
+          "name": "Include one-offs",
+          "description": "Count annotations marked \"Don't learn from this\"."
+        }
+      }
     }
   },
   "options": {

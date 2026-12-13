@@ -46,6 +46,7 @@ from .const import (
     PANEL_TITLE,
     PANEL_URL_PATH,
 )
+from .costs import async_totals
 from .dp_sync import DatapointsSync
 from .manager import async_annotate_change, async_create, async_delete, async_update
 from .runtime import Prompter
@@ -110,6 +111,43 @@ ANNOTATE_CHANGE_SCHEMA = vol.Schema(
         vol.Optional("tags"): vol.All(cv.ensure_list, [cv.string]),
     }
 )
+
+
+TOTALS_SCHEMA = vol.Schema(
+    {
+        vol.Optional("period", default="week"): vol.In(
+            ["day", "week", "month", "custom"]
+        ),
+        vol.Optional("date"): cv.date,
+        vol.Optional("start"): cv.datetime,
+        vol.Optional("end"): cv.datetime,
+        vol.Optional("label"): cv.string,
+        vol.Optional("include_one_offs", default=True): cv.boolean,
+    }
+)
+
+
+def totals_args(data: dict, zone) -> dict:
+    """`annotations.totals` service data as async_totals arguments: `date`
+    (a day in the period) at noon in Home Assistant's zone, and a custom
+    period's `start` and `end` in ms."""
+    from datetime import datetime, time  # noqa: PLC0415
+
+    args: dict = {
+        "period": data.get("period", "week"),
+        "include_one_offs": data.get("include_one_offs", True),
+        "label": data.get("label") or None,
+    }
+    if data.get("date") is not None:
+        noon = datetime.combine(data["date"], time(12), zone)
+        args["anchor_ms"] = int(noon.timestamp() * 1000)
+    for key in ("start", "end"):
+        if data.get(key) is not None:
+            value = data[key]
+            if value.tzinfo is None:
+                value = value.replace(tzinfo=zone)
+            args[f"{key}_ms"] = int(value.timestamp() * 1000)
+    return args
 
 
 def _ms(value) -> int:
@@ -259,6 +297,27 @@ async def async_setup(hass: HomeAssistant, config: dict) -> bool:
         handle_annotate_change,
         schema=ANNOTATE_CHANGE_SCHEMA,
         supports_response=SupportsResponse.OPTIONAL,
+    )
+
+    async def handle_totals(call: ServiceCall) -> dict:
+        from homeassistant.exceptions import (  # noqa: PLC0415
+            ServiceValidationError,
+        )
+        from homeassistant.util import dt as dt_util  # noqa: PLC0415
+
+        try:
+            return await async_totals(
+                hass, **totals_args(call.data, dt_util.get_default_time_zone())
+            )
+        except ValueError as err:
+            raise ServiceValidationError(str(err)) from err
+
+    hass.services.async_register(
+        DOMAIN,
+        "totals",
+        handle_totals,
+        schema=TOTALS_SCHEMA,
+        supports_response=SupportsResponse.ONLY,
     )
     return True
 
