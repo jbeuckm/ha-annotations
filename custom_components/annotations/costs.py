@@ -36,7 +36,8 @@ from .pricing import (
     source_meters,
 )
 from .together import for_entity
-from .totals import UNLABELED_KEY, compare, group, period_bounds, usage_items
+from .totals import UNLABELED_KEY, group, period_bounds, usage_items
+from .totals import compare as compare_rows
 from .usage import counter_usage, is_power
 
 _LOGGER = logging.getLogger(__name__)
@@ -834,9 +835,18 @@ async def async_totals(
     include_one_offs: bool = True,
     label: str | None = None,
     unlabeled: bool = True,
+    compare: str = "previous",
+    now_ms: int | None = None,
 ) -> dict[str, Any]:
     """Totals per label for a day, week, month or custom period, beside the
-    period before: count, amounts per unit, cost, and the change."""
+    period before: count, amounts per unit, cost, and the change.
+
+    `compare` is "previous" (the whole period before) or "elapsed": for a
+    period in progress, only as much of the period before as has passed of
+    this one ("so far vs the same point last week"). A period that is over
+    is compared whole either way."""
+    if compare not in COMPARE:
+        raise ValueError(f"Unknown comparison: {compare}")
     zone = _manager.dt_util.get_default_time_zone()
     as_dt = lambda ms: datetime.fromtimestamp(ms / 1000, zone)  # noqa: E731
     anchor = as_dt(anchor_ms) if anchor_ms is not None else _manager.dt_util.now()
@@ -849,6 +859,10 @@ async def async_totals(
     ms = lambda d: int(d.timestamp() * 1000)  # noqa: E731
     window = (ms(start), ms(end))
     before = (ms(prev_start), ms(prev_end))
+    now = now_ms if now_ms is not None else ms(_manager.dt_util.now())
+    so_far = compare == "elapsed" and window[0] < now < window[1]
+    if so_far:
+        before = (before[0], min(before[1], before[0] + (now - window[0])))
     pricer = Pricer(hass, await async_energy_prefs(hass))
     await pricer.preload(before[0], window[1])
     now_found = await _async_period(hass, pricer, *window, label)
@@ -872,13 +886,18 @@ async def async_totals(
         "end": window[1],
         "previous_start": before[0],
         "previous_end": before[1],
+        "compare": compare,
+        "so_far": so_far,
         "include_one_offs": include_one_offs,
         "label": label,
         "currency": pricer.currency,
         "units": _units(current, previous),
         "priced": bool(pricer.sources),
-        "rows": compare(current, previous),
+        "rows": compare_rows(current, previous),
     }
+
+
+COMPARE = ("previous", "elapsed")
 
 
 def _units(*groups: dict[str, dict[str, Any]]) -> dict[str, str]:

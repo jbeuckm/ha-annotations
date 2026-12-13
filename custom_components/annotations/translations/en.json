@@ -177,6 +177,40 @@
         "include_one_offs": {
           "name": "Include one-offs",
           "description": "Count annotations marked \"One-off (don't learn from it)\"."
+        },
+        "compare": {
+          "name": "Compare with",
+          "description": "previous: the whole period before. elapsed: for a period in progress, only as much of the period before as has passed of this one (so far vs the same point last week)."
+        }
+      }
+    },
+    "compare": {
+      "name": "Compare with the past",
+      "description": "Each entity over an interval beside a past interval of the same length: how much each meter used and what it cost, and the change (a level's mean otherwise). Returns a response; changes nothing.",
+      "fields": {
+        "entity_id": {
+          "name": "Entities",
+          "description": "Meters (or any sensors) to compare."
+        },
+        "start": {
+          "name": "Start",
+          "description": "Start of the interval."
+        },
+        "end": {
+          "name": "End",
+          "description": "End of the interval."
+        },
+        "against": {
+          "name": "Against",
+          "description": "previous: the interval just before; week, month or year: the same time a week, month or year earlier; custom: from compare_start."
+        },
+        "compare_start": {
+          "name": "Compare start",
+          "description": "Start of the past interval, for custom."
+        },
+        "elapsed": {
+          "name": "Only what has passed",
+          "description": "For an interval still in progress, compare only as far as it has got with the same part of the past one."
         }
       }
     }

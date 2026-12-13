@@ -11,6 +11,7 @@ from homeassistant.components import websocket_api
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError
 
+from .compare import AGAINST, async_compare
 from .const import (
     CONF_DETECT,
     CONF_SUGGEST_STARTERS,
@@ -78,6 +79,7 @@ def async_register(hass: HomeAssistant) -> None:
         ws_datapoints_export,
         ws_price,
         ws_totals,
+        ws_compare,
         ws_entities,
         ws_favourites,
         ws_set_favourites,
@@ -689,6 +691,9 @@ async def ws_price(hass: HomeAssistant, connection, msg: dict[str, Any]) -> None
         vol.Optional("include_one_offs", default=True): bool,
         vol.Optional("label"): vol.Any(None, str),
         vol.Optional("unlabeled", default=True): bool,
+        # "elapsed": a period in progress against the same part of the one
+        # before; "previous": the whole period before.
+        vol.Optional("compare", default="previous"): vol.In(["previous", "elapsed"]),
     }
 )
 @websocket_api.async_response
@@ -698,6 +703,37 @@ async def ws_totals(hass: HomeAssistant, connection, msg: dict[str, Any]) -> Non
     args = {k: v for k, v in msg.items() if k not in ("id", "type")}
     try:
         result = await async_totals(hass, **args)
+    except (HomeAssistantError, ValueError) as err:
+        connection.send_error(msg["id"], "invalid", str(err))
+        return
+    connection.send_result(msg["id"], result)
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{DOMAIN}/compare",
+        vol.Required("entity_ids"): [str],
+        vol.Required("start_ms"): int,
+        vol.Required("end_ms"): int,
+        vol.Optional("against", default="previous"): vol.In(list(AGAINST)),
+        vol.Optional("compare_start_ms"): int,
+        vol.Optional("elapsed", default=True): bool,
+    }
+)
+@websocket_api.async_response
+async def ws_compare(hass: HomeAssistant, connection, msg: dict[str, Any]) -> None:
+    """Each entity over an interval beside a past one of the same length:
+    amount (a level's mean) and cost in each, and the change."""
+    try:
+        result = await async_compare(
+            hass,
+            msg["entity_ids"],
+            msg["start_ms"],
+            msg["end_ms"],
+            msg["against"],
+            msg.get("compare_start_ms"),
+            msg["elapsed"],
+        )
     except (HomeAssistantError, ValueError) as err:
         connection.send_error(msg["id"], "invalid", str(err))
         return

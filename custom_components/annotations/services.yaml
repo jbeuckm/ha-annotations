@@ -165,3 +165,46 @@ totals:
       default: true
       selector:
         boolean:
+    compare:
+      required: false
+      default: previous
+      selector:
+        select:
+          options:
+            - previous
+            - elapsed
+compare:
+  fields:
+    entity_id:
+      required: true
+      selector:
+        entity:
+          multiple: true
+    start:
+      required: true
+      selector:
+        datetime:
+    end:
+      required: true
+      selector:
+        datetime:
+    against:
+      required: false
+      default: previous
+      selector:
+        select:
+          options:
+            - previous
+            - week
+            - month
+            - year
+            - custom
+    compare_start:
+      required: false
+      selector:
+        datetime:
+    elapsed:
+      required: false
+      default: true
+      selector:
+        boolean:

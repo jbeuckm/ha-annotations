@@ -123,8 +123,43 @@ TOTALS_SCHEMA = vol.Schema(
         vol.Optional("end"): cv.datetime,
         vol.Optional("label"): cv.string,
         vol.Optional("include_one_offs", default=True): cv.boolean,
+        vol.Optional("compare", default="previous"): vol.In(["previous", "elapsed"]),
     }
 )
+
+COMPARE_SCHEMA = vol.Schema(
+    {
+        vol.Required("entity_id"): cv.entity_ids,
+        vol.Required("start"): cv.datetime,
+        vol.Required("end"): cv.datetime,
+        vol.Optional("against", default="previous"): vol.In(
+            ["previous", "week", "month", "year", "custom"]
+        ),
+        vol.Optional("compare_start"): cv.datetime,
+        vol.Optional("elapsed", default=True): cv.boolean,
+    }
+)
+
+
+def compare_args(data: dict, zone) -> dict:
+    """`annotations.compare` service data as async_compare arguments, times
+    without a zone in Home Assistant's."""
+
+    def ms(value):
+        if value.tzinfo is None:
+            value = value.replace(tzinfo=zone)
+        return int(value.timestamp() * 1000)
+
+    return {
+        "entity_ids": list(data["entity_id"]),
+        "start_ms": ms(data["start"]),
+        "end_ms": ms(data["end"]),
+        "against": data.get("against", "previous"),
+        "custom_start_ms": ms(data["compare_start"])
+        if data.get("compare_start") is not None
+        else None,
+        "elapsed": data.get("elapsed", True),
+    }
 
 
 def totals_args(data: dict, zone) -> dict:
@@ -137,6 +172,7 @@ def totals_args(data: dict, zone) -> dict:
         "period": data.get("period", "week"),
         "include_one_offs": data.get("include_one_offs", True),
         "label": data.get("label") or None,
+        "compare": data.get("compare", "previous"),
     }
     if data.get("date") is not None:
         noon = datetime.combine(data["date"], time(12), zone)
@@ -317,6 +353,29 @@ async def async_setup(hass: HomeAssistant, config: dict) -> bool:
         "totals",
         handle_totals,
         schema=TOTALS_SCHEMA,
+        supports_response=SupportsResponse.ONLY,
+    )
+
+    async def handle_compare(call: ServiceCall) -> dict:
+        from homeassistant.exceptions import (  # noqa: PLC0415
+            ServiceValidationError,
+        )
+        from homeassistant.util import dt as dt_util  # noqa: PLC0415
+
+        from .compare import async_compare  # noqa: PLC0415
+
+        try:
+            return await async_compare(
+                hass, **compare_args(call.data, dt_util.get_default_time_zone())
+            )
+        except ValueError as err:
+            raise ServiceValidationError(str(err)) from err
+
+    hass.services.async_register(
+        DOMAIN,
+        "compare",
+        handle_compare,
+        schema=COMPARE_SCHEMA,
         supports_response=SupportsResponse.ONLY,
     )
     return True

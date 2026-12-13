@@ -16,6 +16,7 @@ from homeassistant.exceptions import HomeAssistantError, Unauthorized
 from homeassistant.helpers import llm
 from homeassistant.util import dt as dt_util
 
+from .compare import async_compare
 from .const import DOMAIN, KEY_PROMPTER, MAX_LABEL, MAX_NOTE
 from .costs import async_totals
 from .detect import describe
@@ -32,7 +33,8 @@ from .manager import (
     get_store,
 )
 from .model import display_name
-from .pricing import money
+from .pricing import amount_text, money
+from .totals import period_bounds
 from .when import parse_period, parse_when
 
 FIND_CHANGE = p.Schema(
@@ -148,6 +150,26 @@ TOTALS = p.Schema(
             default=True,
             description="Count one-offs (marked 'don't learn from it').",
         ): bool,
+    }
+)
+COMPARE = p.Schema(
+    {
+        p.Required(
+            "entities",
+            description="The meters or sensors, in the user's words or as ids.",
+        ): [str],
+        p.Optional(
+            "when",
+            default="this week",
+            description="The interval in the user's words: 'today', 'this "
+            "week', 'last month', 'from Friday to Sunday'.",
+        ): str,
+        p.Optional(
+            "against",
+            default="previous",
+            description="previous (the interval just before), week, month or "
+            "year (the same time a week, month or year earlier).",
+        ): p.In(["previous", "week", "month", "year"]),
     }
 )
 KNOWN = p.Schema(
@@ -596,6 +618,64 @@ async def _totals(hass: HomeAssistant, args: dict) -> dict:
     }
 
 
+def interval(phrase: str, now: datetime) -> tuple[int, int]:
+    """[start, end) in ms of a period in the user's words."""
+    args = totals_period(phrase, now)
+    if args["period"] == "custom":
+        return args["start_ms"], args["end_ms"]
+    zone = now.tzinfo
+    anchor = datetime.fromtimestamp(args["anchor_ms"] / 1000, zone)
+    start, end, _, _ = period_bounds(args["period"], anchor)
+    return int(start.timestamp() * 1000), int(end.timestamp() * 1000)
+
+
+async def _compare(hass: HomeAssistant, args: dict) -> dict:
+    zone = dt_util.get_default_time_zone()
+    start_ms, end_ms = interval(args["when"], dt_util.now())
+    found = await async_compare(
+        hass,
+        _entity_ids(hass, args["entities"]),
+        start_ms,
+        end_ms,
+        args["against"],
+    )
+    rows = []
+    for row in found["rows"]:
+        name = display_name(row["entity_id"], hass.states.get(row["entity_id"]))
+        item: dict = {"entity": name}
+        if row["kind"] == "level":
+            item["mean_now"] = row["now"].get("mean")
+            item["mean_then"] = row["then"].get("mean")
+        else:
+            for when in ("now", "then"):
+                part = row[when]
+                if part.get("amount") is not None:
+                    item[f"used_{when}"] = amount_text(part["amount"], row["unit"])
+                if part.get("cost") is not None:
+                    item[f"cost_{when}"] = money(part["cost"], part["currency"])
+        change = row["change"]["amount"]
+        if change is not None:
+            item["change"] = f"{change['abs']:+g} {row['unit']}".strip() + (
+                f" ({change['pct']:+g}%)" if change["pct"] is not None else ""
+            )
+        cost = row["change"]["cost"]
+        if cost is not None:
+            item["cost_change"] = money(
+                cost["abs"], row["now"].get("currency") or found["currency"]
+            )
+        rows.append(item)
+    return {
+        "from": iso(found["start"], zone),
+        "to": iso(found["end"], zone),
+        "compared_from": iso(found["compare_start"], zone),
+        "compared_to": iso(found["compare_end"], zone),
+        "so_far": found["so_far"],
+        "entities": rows,
+        "note": "An interval still in progress is compared only as far as it "
+        "has got, with the same part of the past one.",
+    }
+
+
 def create_tools() -> list[llm.Tool]:
     def tool(name, description, schema, handler, read_only):
         return AnnotationsTool(name, description, schema, handler, read_only)
@@ -642,6 +722,15 @@ def create_tools() -> list[llm.Tool]:
             "comparison ('how much did showers cost this week?').",
             TOTALS,
             _totals,
+            True,
+        ),
+        tool(
+            "compare",
+            "Compare meters over an interval with a past interval of the same "
+            "length ('did we use more gas this week than last?'): how much "
+            "each used and cost then and now, and the change. Read-only.",
+            COMPARE,
+            _compare,
             True,
         ),
         tool("update", "Change an annotation.", UPDATE, _update, False),
