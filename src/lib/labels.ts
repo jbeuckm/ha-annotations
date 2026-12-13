@@ -274,13 +274,15 @@ function median(values: number[]): number {
 }
 
 /** Labels to offer for an entity: the ones used on it first, most used
- * first, then the rest (`all`, most recent first). Case doesn't count. */
+ * first, then the rest (`all`, most recent first). Case doesn't count.
+ * A one-off ("don't learn from it") is never offered. */
 export function labelsForEntity(
   all: string[],
-  onEntity: { label: string }[]
+  onEntity: { label: string; one_off?: boolean }[]
 ): string[] {
   const counts = new Map<string, { label: string; n: number }>();
   for (const a of onEntity) {
+    if (a.one_off) continue;
     const key = a.label.trim().toLowerCase();
     if (!key) continue;
     const seen = counts.get(key);

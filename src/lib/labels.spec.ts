@@ -254,6 +254,17 @@ describe("labelsForEntity", () => {
     ]);
   });
 
+  it("never offers a one-off's label", () => {
+    const own = [
+      { label: "Plumber fixed the heater", one_off: true },
+      { label: "Shower" },
+    ];
+    expect(labelsForEntity(["Shower", "Laundry"], own)).toEqual([
+      "Shower",
+      "Laundry",
+    ]);
+  });
+
   it("keeps the latest labels when the entity has none", () => {
     expect(labelsForEntity(["A", "B"], [])).toEqual(["A", "B"]);
   });

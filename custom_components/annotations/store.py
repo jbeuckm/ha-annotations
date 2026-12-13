@@ -371,10 +371,12 @@ class AnnotationStore:
 
     def labels(self, limit: int = 30) -> list[str]:
         """Distinct labels, most recently used first, case-insensitive and
-        each as first written."""
+        each as first written. One-offs ("don't learn from it") are left
+        out: they are never offered as suggestions."""
         with closing(self._connect()) as conn:
             rows = conn.execute(
-                "SELECT label, created_ms, updated_ms FROM annotations"
+                "SELECT label, created_ms, updated_ms FROM annotations "
+                "WHERE one_off = 0"
             ).fetchall()
         return _distinct_labels(rows, limit)
 
@@ -527,12 +529,12 @@ class AnnotationStore:
             )
 
     def labels_for(self, entity_id: str, limit: int = 3) -> list[str]:
-        """This entity's labels, most recently used first."""
+        """This entity's labels, most recently used first (no one-offs)."""
         with closing(self._connect()) as conn:
             rows = conn.execute(
                 "SELECT a.label, a.created_ms, a.updated_ms FROM annotations a "
                 "JOIN annotation_entities e ON e.annotation_id = a.id "
-                "WHERE e.entity_id = ?",
+                "WHERE e.entity_id = ? AND a.one_off = 0",
                 (entity_id,),
             ).fetchall()
         return _distinct_labels(rows, limit)

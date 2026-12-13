@@ -54,3 +54,18 @@ def it_never_guesses_a_one_off():
     change = {"start": at(8, 14), "end": at(8, 16), "amount": 30}
     guesses = suggest(change, "sensor.gas", plumbers, GAS, UTC, set(), starters=False)
     assert all(g["label"] != "Plumber" for g in guesses)
+
+
+def it_never_offers_a_one_off_label_as_a_suggestion(tmp_path):
+    store = AnnotationStore(str(tmp_path / "a.db"))
+    store.create({"label": "Shower", "start_ms": 0, "entity_ids": ["sensor.gas"]})
+    store.create(
+        {
+            "label": "Plumber fixed the water heater",
+            "start_ms": 1000,
+            "entity_ids": ["sensor.gas"],
+            "one_off": True,
+        }
+    )
+    assert store.labels() == ["Shower"]
+    assert store.labels_for("sensor.gas") == ["Shower"]

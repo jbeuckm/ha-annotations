@@ -1476,7 +1476,7 @@ export class AnnotationsTimeline extends LitElement {
     if (!entityId) return this._labels;
     const own = new Set(
       this._annotations
-        .filter((a) => a.entity_ids.includes(entityId))
+        .filter((a) => a.entity_ids.includes(entityId) && !a.one_off)
         .map((a) => a.label.toLowerCase())
     );
     const mine = this._labels.filter((l) => own.has(l.toLowerCase()));
