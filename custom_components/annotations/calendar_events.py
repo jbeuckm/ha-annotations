@@ -6,11 +6,18 @@ from __future__ import annotations
 from datetime import date, datetime, time, timedelta, tzinfo
 from typing import Any
 
+from .pricing import usage_text
+
 # Calendar events need an end after the start; a moment shows as one minute.
 POINT_MINUTES = 1
 
 
-def to_event(annotation: dict[str, Any], zone: tzinfo) -> dict[str, Any]:
+def to_event(
+    annotation: dict[str, Any],
+    zone: tzinfo,
+    names: dict[str, str] | None = None,
+    units: dict[str, str] | None = None,
+) -> dict[str, Any]:
     start = datetime.fromtimestamp(annotation["start"] / 1000, zone)
     end = (
         datetime.fromtimestamp(annotation["end"] / 1000, zone)
@@ -22,6 +29,10 @@ def to_event(annotation: dict[str, Any], zone: tzinfo) -> dict[str, Any]:
         lines.append("Tags: " + ", ".join(annotation["tags"]))
     if annotation["entity_ids"]:
         lines.append("Entities: " + ", ".join(annotation["entity_ids"]))
+    used = usage_text(annotation, names or {}, units or {})
+    if used:
+        # What each meter used, and what it cost at the Energy prices.
+        lines.append("Used: " + used)
     return {
         "uid": annotation["id"],
         "summary": annotation["label"],
@@ -42,7 +53,8 @@ def _ms(value: datetime | date, zone: tzinfo) -> int:
 def from_event(event: dict[str, Any], zone: tzinfo) -> dict[str, Any]:
     """Calendar fields (summary, dtstart, dtend, description) to annotation
     fields. 'Tags:' and 'Entities:' lines in the description are read back,
-    so an edit in the Calendar panel keeps them."""
+    so an edit in the Calendar panel keeps them; the 'Used:' line is
+    dropped."""
     fields: dict[str, Any] = {}
     if "summary" in event:
         fields["label"] = event["summary"]
@@ -62,6 +74,8 @@ def from_event(event: dict[str, Any], zone: tzinfo) -> dict[str, Any]:
             lower = line.strip().lower()
             if lower.startswith("tags:"):
                 fields["tags"] = line.split(":", 1)[1]
+            elif lower.startswith("used:"):
+                continue  # computed when read, never saved as a note
             elif lower.startswith("entities:"):
                 fields["entity_ids"] = [
                     e.strip() for e in line.split(":", 1)[1].split(",") if e.strip()

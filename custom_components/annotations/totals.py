@@ -1,0 +1,210 @@
+"""Totals per label over a period, compared with the period before. Pure:
+no Home Assistant imports.
+
+Labels are grouped as everywhere else (case and spacing don't count). An
+annotation counts in the period it starts in. Its usage is each of its
+meters' amounts, with one figure per Energy source: a power sensor and the
+kWh meter it feeds measure the same sauna, so the larger counts, not both;
+and a cost meter on the annotation is that source's cost.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+from datetime import datetime, time, timedelta
+from typing import Any
+
+from .model import first_spelling, label_key
+from .pricing import convert
+
+PERIODS = ("day", "week", "month", "custom")
+UNLABELED_KEY = "__unlabeled__"
+
+
+def _midnight(day: datetime) -> datetime:
+    return datetime.combine(day.date(), time(0), day.tzinfo)
+
+
+def _month(day: datetime, months: int) -> datetime:
+    index = day.year * 12 + day.month - 1 + months
+    return datetime(index // 12, index % 12 + 1, 1, tzinfo=day.tzinfo)
+
+
+def period_bounds(
+    period: str,
+    anchor: datetime,
+    start: datetime | None = None,
+    end: datetime | None = None,
+) -> tuple[datetime, datetime, datetime, datetime]:
+    """(start, end, previous start, previous end) of the day, week (from
+    Monday) or month holding `anchor`, in its time zone, midnight to
+    midnight: a day across a change to or from summer time is 23 or 25
+    hours. A custom period is [start, end), and the one before it is as
+    long, just before."""
+    if period == "custom":
+        if start is None or end is None or end <= start:
+            raise ValueError("A custom period needs a start before its end")
+        return start, end, start - (end - start), start
+    day = _midnight(anchor)
+    if period == "day":
+        first, after, before = day, day + timedelta(days=1), day - timedelta(days=1)
+    elif period == "week":
+        first = day - timedelta(days=day.weekday())
+        after, before = first + timedelta(days=7), first - timedelta(days=7)
+    elif period == "month":
+        first = _month(day, 0)
+        after, before = _month(day, 1), _month(day, -1)
+    else:
+        raise ValueError(f"Unknown period: {period}")
+    # Wall-clock arithmetic keeps midnight; normalise each to its own offset.
+    fix = lambda d: datetime.combine(d.date(), time(0), anchor.tzinfo)  # noqa: E731
+    return fix(first), fix(after), fix(before), fix(first)
+
+
+def usage_items(
+    parts: list[dict[str, Any]],
+) -> list[dict[str, Any]]:
+    """One annotation's usage, one item per source: from its parts, each
+    {entity_id, key (its Energy source, or itself), unit, amount, cost,
+    currency, cost_meter}. Amounts of the same source are the same use
+    measured twice, so the largest is kept; a cost meter gives the source's
+    cost and no amount."""
+    groups: dict[str, list[dict[str, Any]]] = {}
+    for part in parts:
+        groups.setdefault(part["key"], []).append(part)
+    out = []
+    for key, items in groups.items():
+        metered = [i for i in items if not i.get("cost_meter") and i.get("amount")]
+        unit = metered[0]["unit"] if metered else ""
+        amount = None
+        for item in metered:
+            value = convert(item["amount"], item["unit"], unit)
+            if value is not None and (amount is None or value > amount):
+                amount = value
+        money = [i for i in items if i.get("cost_meter") and i.get("cost") is not None]
+        priced = money or [i for i in items if i.get("cost") is not None]
+        best = max(priced, key=lambda i: i["cost"]) if priced else None
+        out.append(
+            {
+                "key": key,
+                "unit": unit,
+                "amount": amount,
+                "cost": best["cost"] if best else None,
+                "currency": best["currency"] if best else None,
+            }
+        )
+    return out
+
+
+def _add(row: dict[str, Any], items: list[dict[str, Any]]) -> None:
+    for item in items:
+        if item["amount"] is not None and item["unit"]:
+            row["amounts"][item["unit"]] = (
+                row["amounts"].get(item["unit"], 0.0) + item["amount"]
+            )
+    costs = [i for i in items if i["cost"] is not None]
+    if any(i["amount"] for i in items) and not costs:
+        row["unpriced"] += 1
+    for item in costs:
+        if row["currency"] in (None, item["currency"]):
+            row["currency"] = item["currency"]
+            row["cost"] = (row["cost"] or 0.0) + item["cost"]
+
+
+def group(
+    annotations: list[dict[str, Any]],
+    usage: Callable[[dict[str, Any]], list[dict[str, Any]]],
+    include_one_offs: bool = True,
+) -> dict[str, dict[str, Any]]:
+    """Rows by label key: {label, count, one_offs, amounts {unit: total},
+    cost, currency, unpriced (annotations with use but no price),
+    entity_ids}."""
+    by_key: dict[str, list[dict[str, Any]]] = {}
+    for annotation in annotations:
+        if annotation.get("one_off") and not include_one_offs:
+            continue
+        by_key.setdefault(label_key(annotation["label"]), []).append(annotation)
+    rows = {}
+    for key, found in by_key.items():
+        row: dict[str, Any] = {
+            "key": key,
+            "label": first_spelling(found),
+            "count": len(found),
+            "one_offs": sum(1 for a in found if a.get("one_off")),
+            "amounts": {},
+            "cost": None,
+            "currency": None,
+            "unpriced": 0,
+            "entity_ids": sorted({e for a in found for e in a.get("entity_ids") or []}),
+        }
+        for annotation in found:
+            _add(row, usage(annotation))
+        rows[key] = row
+    return rows
+
+
+def _change(now: float | None, before: float | None) -> dict[str, Any] | None:
+    if now is None and before is None:
+        return None
+    now, before = now or 0.0, before or 0.0
+    return {
+        "abs": round(now - before, 4),
+        "pct": round((now - before) / before * 100, 1) if before else None,
+    }
+
+
+def _round(row: dict[str, Any]) -> dict[str, Any]:
+    out = dict(row)
+    out["amounts"] = {u: round(v, 3) for u, v in row["amounts"].items()}
+    if row.get("cost") is not None:
+        out["cost"] = round(row["cost"], 2)
+    return out
+
+
+def compare(
+    current: dict[str, dict[str, Any]], previous: dict[str, dict[str, Any]]
+) -> list[dict[str, Any]]:
+    """Each label's row with its previous period's figures and the change,
+    absolute and in % (None when there was nothing before). Labels only in
+    the previous period are kept, with zero now. Costliest first, then
+    most often; Unlabeled last."""
+    out = []
+    for key in list(current) + [k for k in previous if k not in current]:
+        before = previous.get(key)
+        row = current.get(key) or {
+            **before,
+            "count": 0,
+            "one_offs": 0,
+            "amounts": {},
+            "cost": None,
+            "unpriced": 0,
+        }
+        row = _round(row)
+        prev = _round(before) if before else None
+        row["previous"] = (
+            {k: prev[k] for k in ("count", "amounts", "cost", "currency")}
+            if prev
+            else {"count": 0, "amounts": {}, "cost": None, "currency": None}
+        )
+        units = set(row["amounts"]) | set(row["previous"]["amounts"])
+        row["change"] = {
+            "count": _change(row["count"], row["previous"]["count"]),
+            "cost": _change(row["cost"], row["previous"]["cost"])
+            if row["currency"] in (None, row["previous"]["currency"])
+            or row["previous"]["currency"] is None
+            else None,
+            "amounts": {
+                u: _change(row["amounts"].get(u), row["previous"]["amounts"].get(u))
+                for u in sorted(units)
+            },
+        }
+        out.append(row)
+    out.sort(
+        key=lambda r: (
+            r["key"] == UNLABELED_KEY,
+            -(r["cost"] or 0),
+            -r["count"],
+            r["label"].lower(),
+        )
+    )
+    return out

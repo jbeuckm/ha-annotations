@@ -160,11 +160,35 @@ async def _async_logbook(hass: HomeAssistant, annotation: dict[str, Any]) -> Non
     annotation (no entities) gets a line of its own."""
     if not hass.services.has_service("logbook", "log"):
         return
-    data = {"name": "Annotation", "message": annotation["label"], "domain": DOMAIN}
+    message = annotation["label"]
+    used = await _async_usage_text(hass, annotation)
+    if used:
+        message += f" · {used}"
+    data = {"name": "Annotation", "message": message, "domain": DOMAIN}
     if annotation["entity_ids"]:
         data["entity_id"] = annotation["entity_ids"][0]
     with contextlib.suppress(HomeAssistantError):
         await hass.services.async_call("logbook", "log", data, blocking=False)
+
+
+async def _async_usage_text(hass: HomeAssistant, annotation: dict[str, Any]) -> str:
+    """ "Gas meter 18 ft³ · $0.21" for the logbook line: each meter's amount
+    and its cost at the Energy prices, worked out now (not stored)."""
+    from .costs import async_with_costs  # noqa: PLC0415
+    from .pricing import usage_text  # noqa: PLC0415
+
+    if annotation.get("end") is None or not annotation.get("entity_ids"):
+        return ""
+    priced = annotation
+    with contextlib.suppress(HomeAssistantError, LookupError, ValueError, TypeError):
+        priced = (await async_with_costs(hass, [annotation]))[0]
+    names, units = {}, {}
+    for entity_id in annotation["entity_ids"]:
+        state = hass.states.get(entity_id)
+        if state is not None:
+            names[entity_id] = getattr(state, "name", None) or entity_id
+            units[entity_id] = str(state.attributes.get("unit_of_measurement") or "")
+    return usage_text(priced, names, units)
 
 
 async def async_import(hass: HomeAssistant, items: list[dict]) -> dict[str, int]:
@@ -216,14 +240,29 @@ async def async_list(
 ) -> list[dict[str, Any]]:
     store = get_store(hass)
     found = await hass.async_add_executor_job(partial(store.list, **filters))
-    return await async_with_estimates(hass, found) if estimate else found
+    return await _async_estimated_and_priced(hass, found) if estimate else found
+
+
+async def _async_estimated_and_priced(
+    hass: HomeAssistant, found: list[dict[str, Any]]
+) -> list[dict[str, Any]]:
+    """With amounts measured for those saved without one, and what each
+    cost at the Energy dashboard's prices: both computed now, not stored."""
+    from .costs import async_with_costs  # noqa: PLC0415
+
+    found = await async_with_estimates(hass, found)
+    try:
+        return await async_with_costs(hass, found)
+    except (HomeAssistantError, LookupError, ValueError, TypeError) as err:
+        _LOGGER.debug("No costs: %s", err)
+        return found
 
 
 async def async_one(hass: HomeAssistant, annotation_id: str) -> list[dict[str, Any]]:
     """One annotation by id, as a list (empty if there is none), with its
     estimates as the list gives them."""
     found = await hass.async_add_executor_job(get_store(hass).get, annotation_id)
-    return await async_with_estimates(hass, [found]) if found else []
+    return await _async_estimated_and_priced(hass, [found]) if found else []
 
 
 async def async_propose(
@@ -611,7 +650,9 @@ MAX_ESTIMATES_PER_CALL = 60
 
 
 async def async_with_estimates(
-    hass: HomeAssistant, annotations: list[dict[str, Any]]
+    hass: HomeAssistant,
+    annotations: list[dict[str, Any]],
+    budget: int = MAX_ESTIMATES_PER_CALL,
 ) -> list[dict[str, Any]]:
     """Each span with an entity that has no amount gets `estimated`:
     {entity_id: amount} measured from history the way Snap measures it. The
@@ -623,7 +664,6 @@ async def async_with_estimates(
     cache: dict[tuple, float | None] = data.setdefault(DOMAIN, {}).setdefault(
         KEY_ESTIMATES, {}
     )
-    budget = MAX_ESTIMATES_PER_CALL
     out = []
     for annotation in annotations:
         if annotation.get("end") is None or not annotation.get("entity_ids"):
@@ -666,7 +706,7 @@ async def async_library(hass: HomeAssistant) -> dict[str, Any]:
     annotations = await async_with_estimates(hass, annotations)
     forgotten = await hass.async_add_executor_job(store.forgotten)
     modes = await hass.async_add_executor_job(store.prompt_modes)
-    return build_library(
+    library = build_library(
         annotations,
         _attributes(hass),
         dt_util.get_default_time_zone(),
@@ -674,6 +714,30 @@ async def async_library(hass: HomeAssistant) -> dict[str, Any]:
         modes,
         await _async_min_power(hass),
     )
+    await _async_typical_costs(hass, library)
+    return library
+
+
+async def _async_typical_costs(hass: HomeAssistant, library: dict[str, Any]) -> None:
+    """Each known change's typical (median) amount priced at today's
+    Energy price, as `typical_cost` {cost, currency}; none without one."""
+    from .costs import Pricer, async_energy_prefs, async_typical_cost  # noqa: PLC0415
+
+    try:
+        pricer = Pricer(hass, await async_energy_prefs(hass))
+    except (HomeAssistantError, LookupError, ValueError, TypeError) as err:
+        _LOGGER.debug("No prices for the library: %s", err)
+        return
+    for known in library.get("known", []):
+        median = (known.get("amount") or {}).get("median")
+        if median is None:
+            continue
+        found = await async_typical_cost(hass, known["entity_id"], median, pricer)
+        if found is not None:
+            known["typical_cost"] = {
+                "cost": found["cost"],
+                "currency": found["currency"],
+            }
 
 
 async def _async_min_power(hass: HomeAssistant) -> dict[str, float]:
