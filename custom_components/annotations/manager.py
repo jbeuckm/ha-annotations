@@ -372,12 +372,16 @@ async def async_span_points(
     start_ms: float,
     end_ms: float,
     series=None,
+    partial: bool = False,
 ) -> tuple[list[tuple[float, float | None]], bool]:
     """What to measure [start, end] from: state history over its
     `history_window`, or, where that doesn't reach back to the start, the
     hourly long-term statistics. (points, hourly): `hourly` says the
     statistics were used. `series(entity_id, lo, hi)` fetches history (a
-    Pricer's cache), by default straight from the recorder."""
+    Pricer's cache), by default straight from the recorder. With
+    `partial`, statistics that begin inside the span are used too (where
+    history has nothing there): the span is then measured from their
+    first hour."""
     lo, hi = history_window(start_ms, end_ms)
     if series is None:
         points = await _async_points(hass, entity_id, _dt(lo), _dt(hi))
@@ -387,11 +391,20 @@ async def async_span_points(
         return points, False
     first = start_ms // HOUR_MS * HOUR_MS - HOUR_MS
     with contextlib.suppress(
-        ImportError, HomeAssistantError, LookupError, ValueError, TypeError
+        ImportError,
+        HomeAssistantError,
+        LookupError,
+        ValueError,
+        TypeError,
+        AttributeError,
+        RuntimeError,
     ):
         rows = await _async_stat_rows(hass, entity_id, first, end_ms + HOUR_MS)
         stats = stat_points(rows, attributes)
         if covers(stats, start_ms):
+            return stats, True
+        inside = [t for t, _v in stats if start_ms <= t <= end_ms]
+        if partial and inside and not any(start_ms <= t <= end_ms for t, _v in points):
             return stats, True
     return points, False
 

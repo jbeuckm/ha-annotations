@@ -376,12 +376,18 @@ def it_heads_totals_with_each_meters_whole_use(house):
                 "cost": pytest.approx(0.35),
                 "currency": "USD",
                 "partial_since": None,
+                "hourly": False,
+                "from_ms": None,
+                "approx": None,
             },
             "previous": {
                 "amount": pytest.approx(35),
                 "cost": pytest.approx(0.35),
                 "currency": "USD",
                 "partial_since": None,
+                "hourly": False,
+                "from_ms": None,
+                "approx": None,
             },
         }
     ]
@@ -431,12 +437,80 @@ def it_prices_unlabeled_use_where_it_can(house, monkeypatch):
     monkeypatch.setattr(costs, "async_energy_prefs", prefs)
     found = totals(house, period="week")
     rest = found["rows"][-1]
-    # 7 leaks of 5 gal, 5 of them since the price: at least $0.25.
+    # 7 leaks of 5 gal: 5 since the price, 2 before it at the earliest
+    # known price, marked ≈.
     assert rest["amounts"] == {"sensor.water_meter": pytest.approx(35)}
-    assert rest["cost"] == pytest.approx(0.25)
-    assert rest["partial_since"] == since
-    # The week before had no price at all: its cost is a lower bound too.
-    assert rest["previous"]["partial_since"] == since
+    assert rest["cost"] == pytest.approx(0.35)
+    assert rest["partial_since"] is None
+    assert rest["approx"] == "earliest"
+    # The week before had no price at all: the earliest known price, ≈.
+    assert rest["previous"]["cost"] == pytest.approx(0.35)
+    meters = {m["entity_id"]: m for m in found["meters"]}
+    assert meters["sensor.water_meter"]["previous"]["approx"] == "earliest"
+
+
+def it_compares_with_hourly_statistics_where_history_began_later(house, monkeypatch):
+    # State history only from Wednesday, Dec 9; hourly statistics (a
+    # running sum at each hour) go back to before last week.
+    since = ms(DAY0) + 2 * 24 * H
+    full = house.series["sensor.water_meter"]
+    house.series["sensor.water_meter"] = [p for p in full if p[0] >= since]
+
+    def held(t):
+        value = None
+        for at, v in full:
+            if at <= t:
+                value = v
+        return value
+
+    async def stat_rows(_hass, _entity_id, lo, hi):
+        start = int(lo // H * H)
+        return [
+            {"start": t, "sum": held(t + H - 1), "state": None, "mean": None}
+            for t in range(start, int(hi), H)
+            if held(t + H - 1) is not None
+        ]
+
+    monkeypatch.setattr(manager, "_async_stat_rows", stat_rows)
+    found = totals(house, period="week", compare="elapsed")
+    meters = {m["entity_id"]: m for m in found["meters"]}
+    water = meters["sensor.water_meter"]
+    # Last week to the same point (Monday to Sunday noon): 6 days of 35 gal
+    # and Sunday's morning 15, from the statistics, marked hourly.
+    assert water["previous"]["amount"] == pytest.approx(6 * 35 + 15)
+    assert water["previous"]["hourly"] is True
+    assert water["previous"]["cost"] == pytest.approx(2.25)
+    # The Unlabeled row has last week's figure: not "new".
+    rest = next(r for r in found["rows"] if r.get("unlabeled"))
+    assert rest["previous"]["amounts"] == {"sensor.water_meter": pytest.approx(35)}
+
+
+def it_measures_from_where_statistics_begin_inside_the_period(house, monkeypatch):
+    # No state history last week, and statistics only from last Thursday.
+    since = ms(DAY0) + 2 * 24 * H
+    begin = ms(DAY0) - 4 * 24 * H
+    full = house.series["sensor.water_meter"]
+    house.series["sensor.water_meter"] = [p for p in full if p[0] >= since]
+
+    def held(t):
+        value = None
+        for at, v in full:
+            if at <= t:
+                value = v
+        return value
+
+    async def stat_rows(_hass, _entity_id, lo, hi):
+        return [
+            {"start": t, "sum": held(t + H - 1), "state": None, "mean": None}
+            for t in range(max(int(lo // H * H), begin), int(hi), H)
+        ]
+
+    monkeypatch.setattr(manager, "_async_stat_rows", stat_rows)
+    found = totals(house, period="week")
+    water = {m["entity_id"]: m for m in found["meters"]}["sensor.water_meter"]
+    assert water["previous"]["from_ms"] == pytest.approx(begin + H, abs=H)
+    assert water["previous"]["hourly"] is True
+    assert water["previous"]["amount"] > 0
 
 
 def it_points_out_a_jump_in_unlabeled_use(house):

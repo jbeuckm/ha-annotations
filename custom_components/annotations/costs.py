@@ -38,7 +38,7 @@ from .pricing import (
 from .together import for_entity
 from .totals import UNLABELED_KEY, group, period_bounds, usage_items
 from .totals import compare as compare_rows
-from .usage import EDGE_MS, counter_usage, hour_aligned, is_power
+from .usage import EDGE_MS, counter_usage, covers, hour_aligned, is_power
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -703,68 +703,127 @@ async def _async_unlabeled(
         if not attrs or detect_mode(attrs) != "counter" or is_cost_meter(attrs):
             continue
         try:
-            # The shared measure's history, or hourly statistics before it.
-            points, stats = await _manager.async_span_points(
-                hass, meter, attrs, start_ms, end_ms, pricer.series
+            await _async_unlabeled_meter(
+                hass,
+                pricer,
+                row,
+                key,
+                meter,
+                attrs,
+                labeled,
+                labeled_cost,
+                start_ms,
+                end_ms,
             )
-        except _ERRORS:
-            continue
-        if stats and not hour_aligned(start_ms, end_ms):
-            row["hourly"] = True
-        clean = [(t, v) for t, v in points if v is not None]
-        used = counter_usage(clean, start_ms, end_ms) if clean else None
-        if used is None:
-            continue
-        rest = max(0.0, used - labeled.get(key, 0.0))
-        unit = amount_unit(attrs)
-        shown = display_unit(unit)
-        value = convert(rest, unit, shown) if shown != unit else rest
-        if value is None:
-            continue
-        row["amounts"][meter] = value
-        row["units"][meter] = shown
-        row["entity_ids"].append(meter)
-        whole = convert(used, unit, shown) if shown != unit else used
-        source = next((s for s in pricer.sources if s["key"] == key), None)
-        entry: dict[str, Any] = {
-            "kind": meter_kind(source, attrs),
-            "amount": whole,
-            "unit": shown,
-            "cost": None,
-            "currency": None,
-            "partial_since": None,
-        }
-        row["meters"][meter] = entry
-        # An hour's statistics are no single jump.
-        jump = None if stats else biggest_jump(clean, start_ms, end_ms)
-        if jump is not None and rest > 0 and jump[1] > JUMP_SHARE * rest:
-            size = convert(jump[1], unit, shown) if shown != unit else jump[1]
-            row["jumps"].append(
-                {"entity_id": meter, "at": int(jump[0]), "amount": size, "unit": shown}
-            )
-        cost = await _async_meter_cost(pricer, source, clean, start_ms, end_ms)
-        if cost is None:
-            if rest > 0:
-                row["unpriced"] += 1
-                if row["why"] is None:
-                    row["why"] = (
-                        await pricer.reason(meter, start_ms)
-                        if source
-                        else {"reason": UNMATCHED}
-                    )
-            continue
-        money, currency, since = cost
-        entry.update(cost=money, currency=currency, partial_since=since)
-        if since is not None:
-            row["partial_since"] = max(row["partial_since"] or 0, since)
-        # Only what the labels cost where the meter was priced too.
-        spent = sum(
-            c for t, c in labeled_cost.get(key, []) if since is None or t >= since
-        )
-        if row["currency"] in (None, currency):
-            row["currency"] = currency
-            row["cost"] = (row["cost"] or 0.0) + max(0.0, money - spent)
+        except (*_ERRORS, ImportError, RuntimeError) as err:
+            # One meter that can't be read doesn't hide the others.
+            _LOGGER.debug("Unlabeled use of %s not measured: %s", meter, err)
     return row if row["entity_ids"] else None
+
+
+async def _async_unlabeled_meter(
+    hass: HomeAssistant,
+    pricer: Pricer,
+    row: dict[str, Any],
+    key: str,
+    meter: str,
+    attrs: dict[str, Any],
+    labeled: dict[str, float],
+    labeled_cost: dict[str, list[tuple[float, float]]],
+    start_ms: int,
+    end_ms: int,
+) -> None:
+    """One meter's part of the Unlabeled row (see `_async_unlabeled`)."""
+    # The shared measure's history, or hourly statistics before it
+    # (from their first hour, if they begin inside the period).
+    points, stats = await _manager.async_span_points(
+        hass, meter, attrs, start_ms, end_ms, pricer.series, partial=True
+    )
+    clean = [(t, v) for t, v in points if v is not None]
+    used = counter_usage(clean, start_ms, end_ms) if clean else None
+    if used is None:
+        return
+    since = (
+        None
+        if covers(clean, start_ms)
+        else min(t for t, _v in clean if t >= start_ms - EDGE_MS)
+    )
+    if stats and (since is not None or not hour_aligned(start_ms, end_ms)):
+        row["hourly"] = True
+    rest = max(0.0, used - labeled.get(key, 0.0))
+    unit = amount_unit(attrs)
+    shown = display_unit(unit)
+    value = convert(rest, unit, shown) if shown != unit else rest
+    if value is None:
+        return
+    row["amounts"][meter] = value
+    row["units"][meter] = shown
+    row["entity_ids"].append(meter)
+    whole = convert(used, unit, shown) if shown != unit else used
+    source = next((s for s in pricer.sources if s["key"] == key), None)
+    entry: dict[str, Any] = {
+        "kind": meter_kind(source, attrs),
+        "amount": whole,
+        "unit": shown,
+        "cost": None,
+        "currency": None,
+        "partial_since": None,
+        # From hourly statistics: "≈ hourly".
+        "hourly": bool(stats),
+        # Readings begin inside the period: measured from then.
+        "from_ms": None if since is None else int(since),
+    }
+    row["meters"][meter] = entry
+    # An hour's statistics are no single jump.
+    jump = None if stats else biggest_jump(clean, start_ms, end_ms)
+    if jump is not None and rest > 0 and jump[1] > JUMP_SHARE * rest:
+        size = convert(jump[1], unit, shown) if shown != unit else jump[1]
+        row["jumps"].append(
+            {"entity_id": meter, "at": int(jump[0]), "amount": size, "unit": shown}
+        )
+    cost = await _async_meter_cost(pricer, source, clean, start_ms, end_ms)
+    approx = None
+    if (cost is None or cost[2] is not None) and used > 0:
+        # Use before the price's history (all of it, or up to when the
+        # price begins): priced as Compare prices it, from the Energy cost
+        # statistics, else the earliest known price (marked ≈).
+        upto = end_ms if cost is None else min(end_ms, int(cost[2]))
+        head = counter_usage(clean, start_ms, upto) if upto > start_ms else 0.0
+        with contextlib.suppress(*_ERRORS):
+            found = await pricer.part(meter, head, start_ms, upto) if head else None
+            if found is not None and (cost is None or found["currency"] == cost[1]):
+                cost = (
+                    found["cost"] + (cost[0] if cost else 0.0),
+                    found["currency"],
+                    None,
+                )
+                approx = found.get("approx")
+    if cost is None:
+        if rest > 0:
+            row["unpriced"] += 1
+            if row["why"] is None:
+                row["why"] = (
+                    await pricer.reason(meter, start_ms)
+                    if source
+                    else {"reason": UNMATCHED}
+                )
+        return
+    money, currency, unpriced_before = cost
+    entry.update(cost=money, currency=currency, partial_since=unpriced_before)
+    if approx:
+        entry["approx"] = approx
+        row["approx"] = approx
+    if unpriced_before is not None:
+        row["partial_since"] = max(row["partial_since"] or 0, unpriced_before)
+    # Only what the labels cost where the meter was priced too.
+    spent = sum(
+        c
+        for t, c in labeled_cost.get(key, [])
+        if unpriced_before is None or t >= unpriced_before
+    )
+    if row["currency"] in (None, currency):
+        row["currency"] = currency
+        row["cost"] = (row["cost"] or 0.0) + max(0.0, money - spent)
 
 
 async def _async_meter_cost(
@@ -959,6 +1018,9 @@ def headline(
                 "cost": None if f.get("cost") is None else round(f["cost"], 2),
                 "currency": f.get("currency"),
                 "partial_since": f.get("partial_since"),
+                "hourly": bool(f.get("hourly")),
+                "from_ms": f.get("from_ms"),
+                "approx": f.get("approx"),
             }
 
         out.append(
