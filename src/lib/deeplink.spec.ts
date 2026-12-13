@@ -33,12 +33,25 @@ describe("deep links", () => {
     ).toEqual({
       annotation: null,
       entity: "sensor.gas_meter",
+      entities: ["sensor.gas_meter"],
       start: NOW - 60 * MIN,
       end: NOW,
       create: true,
       label: "Shower",
       note: "",
     });
+  });
+
+  it("ticks every entity of a comma-separated entity=", () => {
+    const link = parseDeepLink(
+      "?entity=sensor.gas_meter_reading,%20sensor.grid_import,bad!&new=1",
+      NOW
+    )!;
+    expect(link.entities).toEqual([
+      "sensor.gas_meter_reading",
+      "sensor.grid_import",
+    ]);
+    expect(link.entity).toBe("sensor.gas_meter_reading");
   });
 
   it("puts a reversed span right and treats an equal end as a moment", () => {

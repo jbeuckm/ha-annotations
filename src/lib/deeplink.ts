@@ -4,7 +4,10 @@ import { lastPeriod, type Range } from "./timeline";
 /** What a link to the panel asks for:
  * `/annotations?entity=sensor.gas_meter&start=…&end=…&new=1&label=…`. */
 export interface DeepLink {
+  /** The first entity, for focus. */
   entity: string | null;
+  /** Every entity, `entity=a,b` (or the parameter repeated). */
+  entities?: string[];
   start: number | null;
   end: number | null;
   /** Open the editor with a new annotation, filled in from the link. */
@@ -49,8 +52,12 @@ const ENTITY = /^[a-z_]+\.[a-z0-9_]+$/;
 /** The link's request, or null when the query string asks for nothing. */
 export function parseDeepLink(search: string, now: number): DeepLink | null {
   const params = new URLSearchParams(search);
-  const raw = params.get("entity") ?? params.get("entity_id");
-  const entity = raw && ENTITY.test(raw.trim()) ? raw.trim() : null;
+  const raw = [...params.getAll("entity"), ...params.getAll("entity_id")]
+    .flatMap((v) => v.split(","))
+    .map((v) => v.trim())
+    .filter((v) => ENTITY.test(v));
+  const entities = [...new Set(raw)].slice(0, 20);
+  const entity = entities[0] ?? null;
   let start = parseTime(params.get("start"), now);
   let end = parseTime(params.get("end"), now);
   if (start !== null && end !== null && end < start)
@@ -64,7 +71,7 @@ export function parseDeepLink(search: string, now: number): DeepLink | null {
   const id = (params.get("annotation") ?? "").trim();
   const annotation = /^[A-Za-z0-9_-]{1,64}$/.test(id) ? id : null;
   if (!entity && start === null && !create && !annotation) return null;
-  return { entity, start, end, create, label, note, annotation };
+  return { entity, entities, start, end, create, label, note, annotation };
 }
 
 /** The period a link opens on: its span with room either side, else the
