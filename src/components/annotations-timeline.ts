@@ -7,7 +7,9 @@ import {
   fetchLabels,
   listAnnotations,
   priceWithReasons,
+  rejectGuess,
 } from "../lib/api";
+import { amountText } from "../lib/labels";
 import { meterColor, meterKind } from "../lib/meters";
 import {
   amountOver,
@@ -589,6 +591,43 @@ export class AnnotationsTimeline extends LitElement {
         border-radius: 6px;
         font-size: 0.9em;
         background: var(--secondary-background-color, #f3f3f3);
+      }
+      .guess-list {
+        flex-basis: 100%;
+      }
+      .guess-list h3 {
+        margin: 8px 0 4px;
+        font-size: 1em;
+        font-weight: 500;
+      }
+      .guess-list ul {
+        list-style: none;
+        margin: 0;
+        padding: 0;
+      }
+      .guess-list li {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: 4px 12px;
+        padding: 6px 0;
+        border-top: 1px solid var(--divider-color, #ddd);
+      }
+      .guess-list .what {
+        display: flex;
+        flex-direction: column;
+        gap: 2px;
+      }
+      .guess-list .what > span:last-child {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 2px 8px;
+        align-items: baseline;
+      }
+      .guess-list .actions {
+        display: flex;
+        gap: 4px;
       }
       .snackbar {
         position: sticky;
@@ -1658,6 +1697,129 @@ export class AnnotationsTimeline extends LitElement {
       entity_ids: [entityId],
       amount,
     };
+  }
+
+  /** Unlabeled changes in view that look like one of your labels, newest
+   * first (at most 8): each with its guess, Yes (opens the editor with it
+   * filled in; you still save) and No (not offered for it again). */
+  private _renderGuessList(rows: string[]) {
+    const hass = this.hass;
+    if (!hass || !this._showChanges) return nothing;
+    const seen = new Set<string>();
+    const items = rows
+      .flatMap((id) =>
+        (this._changes[id] ?? [])
+          .filter(
+            (c) =>
+              !c.background &&
+              c.start_ms >= this.range.from &&
+              c.start_ms <= this.range.to &&
+              c.suggestions.some((g) => g.source === "yours")
+          )
+          .map((c) => ({ id, c }))
+      )
+      .filter(({ c }) => {
+        // A change together is listed once, not once per meter.
+        const key = c.group ? `g${c.group.start_ms}` : `${c.start_ms}`;
+        if (seen.has(key)) return false;
+        seen.add(key);
+        return true;
+      })
+      .sort((a, b) => b.c.start_ms - a.c.start_ms)
+      .slice(0, 8);
+    if (!items.length) return nothing;
+    const time = timeOpts(hass);
+    return html`<section
+      class="guess-list"
+      aria-label="Unlabeled changes that look like your labels"
+    >
+      <h3>Unlabeled, and looks like…</h3>
+      <ul>
+        ${items.map(({ id, c }) => {
+          const g = c.suggestions.find((s) => s.source === "yours")!;
+          const sure =
+            g.likelihood ?? (g.confidence >= 0.6 ? "likely" : "maybe");
+          const names = c.group
+            ? c.group.parts
+                .map((p) => entityName(hass, p.entity_id))
+                .join(" + ")
+            : entityName(hass, id);
+          return html`<li>
+            <span class="what"
+              ><span class="muted"
+                >${dateText(c.start_ms, time)},
+                ${clockSpan(
+                  c.start_ms,
+                  c.end_ms > c.start_ms ? c.end_ms : null,
+                  time
+                )}
+                · ${names} · ${amountText(c, entityUnit(hass, id))}</span
+              >
+              <span
+                ><b>${g.label}?</b>
+                <span class="muted"
+                  >${sure} · ${Math.round(g.confidence * 100)}%</span
+                >
+                ${g.reason
+                  ? html`<span class="muted">${g.reason}</span>`
+                  : nothing}</span
+              ></span
+            >
+            <span class="actions">
+              <button
+                class="yes"
+                aria-label="Yes, ${g.label}: open it to save"
+                @click=${() => this._acceptListed(id, c, g.label)}
+              >
+                Yes
+              </button>
+              <button
+                class="quiet no"
+                aria-label="No, not ${g.label}"
+                @click=${() => void this._rejectListed(id, c, g.label)}
+              >
+                No
+              </button>
+            </span>
+          </li>`;
+        })}
+      </ul>
+    </section>`;
+  }
+
+  private _acceptListed(id: string, c: UnlabeledChange, label: string) {
+    this._onAnnotate(
+      new CustomEvent("annotate", {
+        detail: {
+          entityId: id,
+          start: c.start_ms,
+          end: c.end_ms > c.start_ms ? c.end_ms : null,
+          amount: c.amount ?? null,
+          group: c.group,
+          suggestions: c.suggestions,
+        },
+      })
+    );
+    if (this._draft) this._draft = { ...this._draft, label };
+  }
+
+  private async _rejectListed(id: string, c: UnlabeledChange, label: string) {
+    const hass = this.hass;
+    if (!hass) return;
+    const ids = c.group ? c.group.parts.map((p) => p.entity_id) : [id];
+    const drop = (x: UnlabeledChange) =>
+      (c.group ? x.group?.start_ms === c.group.start_ms : x === c)
+        ? {
+            ...x,
+            suggestions: x.suggestions.filter((s) => s.label !== label),
+          }
+        : x;
+    this._changes = Object.fromEntries(
+      Object.entries(this._changes).map(([k, list]) => [k, list.map(drop)])
+    );
+    await rejectGuess(hass, ids, c.group?.start_ms ?? c.start_ms, label).catch(
+      () => undefined
+    );
   }
 
   /** A new annotation without dragging (keyboard, screen readers): a
@@ -2735,6 +2897,7 @@ export class AnnotationsTimeline extends LitElement {
                 Show unlabeled changes
               </label>
               ${this._showChanges ? this._legend() : nothing}
+              ${this._renderGuessList(rows)}
               ${rows.length && !this._hint
                 ? html`<button
                     class="quiet how-to"

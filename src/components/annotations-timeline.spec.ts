@@ -500,6 +500,57 @@ describe("unlabeled changes", () => {
     ).toMatch(/^What was this\? 12 ft³ · .+ · 10 min$/);
   });
 
+  it("lists unlabeled changes that look like your labels, with Yes and No", async () => {
+    const change = {
+      start_ms: NOW - 2_400_000,
+      end_ms: NOW - 1_800_000,
+      kind: "usage",
+      amount: 12,
+      suggestions: [
+        {
+          label: "shower",
+          confidence: 0.52,
+          examples: ["a1"],
+          source: "yours" as const,
+          count: 3,
+          likelihood: "maybe" as const,
+          reason: "like your 3 showers: ~12 ft³, mornings",
+        },
+      ],
+    };
+    const { el, sendMessagePromise } = await mount({
+      "annotations/list": () => ({ annotations: [SHOWER] }),
+      "annotations/changes": () => ({ changes: [change] }),
+    });
+    el["_showChanges"] = true;
+    await until(() => el.rows().length === 1, "row");
+    await el["_loadChanges"]();
+    await el.updateComplete;
+    const item = el.shadowRoot!.querySelector(".guess-list li")!;
+    expect(item.textContent!.replace(/\s+/g, " ")).toMatch(
+      /shower\? maybe · 52% like your 3 showers/
+    );
+    // Yes opens the editor with it filled in; nothing is saved yet.
+    item.querySelector<HTMLButtonElement>("button.yes")!.click();
+    await el.updateComplete;
+    expect(el["_draft"]).toMatchObject({
+      label: "shower",
+      start: change.start_ms,
+      entity_ids: ["sensor.gas"],
+    });
+    item.querySelector<HTMLButtonElement>("button.no")!.click();
+    await until(
+      () => !el.shadowRoot!.querySelector(".guess-list"),
+      "gone from the list"
+    );
+    expect(sendMessagePromise).toHaveBeenCalledWith({
+      type: "annotations/reject_guess",
+      entity_ids: ["sensor.gas"],
+      start_ms: change.start_ms,
+      label: "shower",
+    });
+  });
+
   it("draws them dashed and opens the editor with a guess when tapped", async () => {
     const change = {
       start_ms: NOW - 2_400_000,
