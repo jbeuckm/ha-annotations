@@ -95,6 +95,12 @@ class AnnotationStore:
             columns = {r[1] for r in conn.execute("PRAGMA table_info(pending)")}
             if "parts" not in columns:
                 conn.execute("ALTER TABLE pending ADD COLUMN parts TEXT")
+            # Added in 0.3.2; existing annotations keep learning (0).
+            columns = {r[1] for r in conn.execute("PRAGMA table_info(annotations)")}
+            if "one_off" not in columns:
+                conn.execute(
+                    "ALTER TABLE annotations ADD COLUMN one_off INTEGER NOT NULL DEFAULT 0"
+                )
 
     def _connect(self) -> sqlite3.Connection:
         conn = sqlite3.connect(self._path)
@@ -138,6 +144,7 @@ class AnnotationStore:
                 "source_id": row["source_id"],
                 "amount": row["amount"],
                 "parts": parts[row["id"]],
+                "one_off": bool(row["one_off"]),
                 "created": row["created_ms"],
                 "updated": row["updated_ms"],
             }
@@ -169,7 +176,9 @@ class AnnotationStore:
         now = _now_ms()
         with closing(self._connect()) as conn, conn:
             conn.execute(
-                "INSERT INTO annotations VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                "INSERT INTO annotations (id, start_ms, end_ms, label, note, tags, "
+                "color, source_id, amount, created_ms, updated_ms, one_off) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (
                     annotation_id,
                     clean["start_ms"],
@@ -182,6 +191,7 @@ class AnnotationStore:
                     clean["amount"],
                     now,
                     now,
+                    int(clean["one_off"]),
                 ),
             )
             self._write(conn, annotation_id, clean)
@@ -232,6 +242,7 @@ class AnnotationStore:
                 "entity_ids": current["entity_ids"],
                 "color": current["color"],
                 "amount": current["amount"],
+                "one_off": current.get("one_off", False),
                 "parts": {
                     e: {
                         "amount": p["amount"],
@@ -264,7 +275,8 @@ class AnnotationStore:
         with closing(self._connect()) as conn, conn:
             conn.execute(
                 "UPDATE annotations SET start_ms = ?, end_ms = ?, label = ?, note = ?, "
-                "tags = ?, color = ?, amount = ?, updated_ms = ? WHERE id = ?",
+                "tags = ?, color = ?, amount = ?, one_off = ?, updated_ms = ? "
+                "WHERE id = ?",
                 (
                     clean["start_ms"],
                     clean["end_ms"],
@@ -273,6 +285,7 @@ class AnnotationStore:
                     json.dumps(clean["tags"]),
                     clean["color"],
                     clean["amount"],
+                    int(clean["one_off"]),
                     _now_ms(),
                     annotation_id,
                 ),

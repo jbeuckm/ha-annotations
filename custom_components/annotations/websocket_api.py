@@ -96,6 +96,8 @@ _FIELDS = {
     vol.Optional("amount"): vol.Any(None, vol.Coerce(float)),
     # Per-entity amounts when several meters changed together.
     vol.Optional("parts"): vol.Any(None, dict),
+    # "Don't learn from this": kept out of the Library and guesses.
+    vol.Optional("one_off"): bool,
 }
 
 

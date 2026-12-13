@@ -1077,6 +1077,7 @@ export class AnnotationsTimeline extends LitElement {
       tags: a.tags,
       entity_ids: a.entity_ids,
       amount: a.amount ?? null,
+      one_off: a.one_off ?? false,
       parts: a.parts
         ? Object.fromEntries(
             Object.entries(a.parts).map(([id, p]) => [

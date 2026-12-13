@@ -63,6 +63,7 @@ export class AnnotationEditor extends LitElement {
     _confirming: { state: true },
     _hints: { state: true },
     _biggest: { state: true },
+    _oneOff: { state: true },
   };
 
   declare hass?: HassLike;
@@ -90,6 +91,8 @@ export class AnnotationEditor extends LitElement {
   private _amount: number | null = null;
   /** After a long selection was kept: the biggest change inside it. */
   declare _biggest: SpanProposal | null;
+  /** "Don't learn from this": a one-off. */
+  declare _oneOff: boolean;
   private _peak: number | null = null;
   private _parts: AnnotationDraft["parts"] = undefined;
   private _loadedFor: AnnotationDraft | null = null;
@@ -111,6 +114,7 @@ export class AnnotationEditor extends LitElement {
     this._confirming = false;
     this._hints = [];
     this._biggest = null;
+    this._oneOff = false;
   }
 
   static styles = [
@@ -222,6 +226,7 @@ export class AnnotationEditor extends LitElement {
       this._error = "";
       this._snapped = "";
       this._biggest = null;
+      this._oneOff = this.draft.one_off ?? false;
       this._guesses = [];
       this._guessFor = "";
       this._confirming = false;
@@ -384,6 +389,7 @@ export class AnnotationEditor extends LitElement {
         tags: parseTags(this._tags),
         entity_ids: this._entities,
         amount: this._amount,
+        one_off: this._oneOff,
         // Each meter's own part, found by Snap, a tick or the change
         // together; the server finds any that are missing.
         parts: this._parts,
@@ -878,6 +884,20 @@ export class AnnotationEditor extends LitElement {
                 </button>
               </div>`
           )}
+        ${this._entities.length
+          ? html`<label
+              class="check wide one-off"
+              title="Kept out of the Library and its guesses, and never offered for merging"
+            >
+              <input
+                type="checkbox"
+                .checked=${this._oneOff}
+                @change=${(e: Event) =>
+                  (this._oneOff = (e.target as HTMLInputElement).checked)}
+              />
+              Don't learn from this (a one-off, like the plumber's visit)
+            </label>`
+          : nothing}
         <label class="wide"
           >Note
           <textarea

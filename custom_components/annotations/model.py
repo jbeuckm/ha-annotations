@@ -24,6 +24,7 @@ FIELDS = (
     "source_id",
     "amount",
     "parts",
+    "one_off",
 )
 
 
@@ -48,6 +49,13 @@ def first_spelling(annotations: list[dict[str, Any]]) -> str:
         annotations, key=lambda a: (a.get("created") or a.get("start") or 0, a["start"])
     )
     return first["label"]
+
+
+def learnable(annotations: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Annotations the library learns from: not one-offs ("Don't learn from
+    this": the plumber's visit, a broken pipe), which stay out of the
+    Library, guesses and merges."""
+    return [a for a in annotations if not a.get("one_off")]
 
 
 def clean_tags(tags: Any) -> list[str]:
@@ -153,6 +161,7 @@ def validate(data: dict[str, Any], current: dict[str, Any] | None = None) -> dic
     if amount is None and entity_ids and entity_ids[0] in parts:
         amount = parts[entity_ids[0]]["amount"]
     return {
+        "one_off": bool(merged.get("one_off")),
         "parts": parts,
         "amount": amount,
         "source_id": None if source_id is None else str(source_id),

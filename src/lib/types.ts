@@ -64,6 +64,8 @@ export interface Annotation {
   /** For a span saved without an amount: what history measures on each
    * entity, the way Snap measures it. Shown as "≈18 ft³"; not stored. */
   estimated?: Record<string, number>;
+  /** "Don't learn from this": kept out of the Library and guesses. */
+  one_off?: boolean;
   created?: number;
   updated?: number;
 }
@@ -95,6 +97,8 @@ export interface AnnotationDraft {
   tags: string[];
   entity_ids: string[];
   amount?: number | null;
+  /** "Don't learn from this": a one-off (the plumber's visit). */
+  one_off?: boolean;
   /** On several meters: each one's own amount and span. A meter that
    * didn't change has amount 0 and no span ("no change"). */
   parts?: Record<string, DraftPart>;

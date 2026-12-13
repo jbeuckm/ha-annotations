@@ -62,6 +62,7 @@ function fields(draft: AnnotationDraft): Record<string, unknown> {
   if (draft.amount !== undefined && draft.amount !== null) {
     out.amount = draft.amount;
   }
+  if (draft.one_off !== undefined) out.one_off = draft.one_off;
   if (draft.parts) {
     // Only the parts for entities still on the annotation.
     const parts = Object.fromEntries(

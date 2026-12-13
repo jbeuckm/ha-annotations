@@ -14,7 +14,7 @@ from datetime import datetime
 from statistics import median
 from typing import Any
 
-from .model import first_spelling, label_key
+from .model import first_spelling, label_key, learnable
 from .priors import confident_own, family, rank, starter_guesses, starters_for
 from .suggest import rank_labels
 from .together import for_entity, known_groups, no_change, starter_groups_for
@@ -165,7 +165,7 @@ def build_library(
     change says whether it prompts ("ask") or is only suggested
     ("suggest"); `min_power` is each power sensor's minimum in W."""
     groups: dict[tuple[str, str], list[dict]] = defaultdict(list)
-    for annotation in annotations:
+    for annotation in learnable(annotations):
         for entity_id in annotation["entity_ids"]:
             if no_change(annotation, entity_id):
                 continue  # ticked, but this meter didn't change
@@ -235,6 +235,7 @@ def suggest(
     [{label, confidence, source: "yours" | "typical", why, examples}].
     With `starters` off, only your own labels. A change of nothing (a flat
     span) looks like nothing: no guesses at all."""
+    examples = learnable(examples)
     amount = change.get("amount")
     if amount is not None and abs(amount) < 1e-9:
         return []

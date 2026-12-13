@@ -20,7 +20,7 @@ from collections import defaultdict
 from statistics import median
 from typing import Any
 
-from .model import first_spelling, label_key
+from .model import first_spelling, label_key, learnable
 from .priors import PRIOR_CAP, _away, describe_starter, family, part_value, rank
 
 LAG_MS = 4 * 60_000  # Starts this close belong together.
@@ -396,11 +396,12 @@ def known_groups(
     forgotten: set[str],
 ) -> list[dict[str, Any]]:
     """Labels annotated on several entities with at least two of them
-    measured, as one known change across those entities:
+    measured, as one known change across those entities (one-offs left
+    out):
     {label, entity_ids, count, parts: [{entity_id, amount, minutes, lag}],
     typical, examples, forgotten}."""
     by_label: dict[tuple[str, frozenset], list[dict]] = defaultdict(list)
-    for annotation in annotations:
+    for annotation in learnable(annotations):
         parts = parts_of(annotation)
         if len(parts) < 2:
             continue
