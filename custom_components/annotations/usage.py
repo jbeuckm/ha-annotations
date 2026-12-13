@@ -187,11 +187,28 @@ _VOLUME_UNITS = {"ft³", "ft3", "m³", "m3", "l", "gal", "ccf", "mcf", "cf"}
 # held its value (it reports on change), not to have ramped.
 HOLD_MS = 5 * 60_000
 
-# Readings carry sub-second times, but a span saved from Snap, the calendar
-# or Data Points is often cut to whole seconds. A reading this close to an
-# edge belongs inside the span, so the first and last increases of a burst
-# are counted however its times were rounded.
+# The boundary rule every measurement uses (the editor, List, Totals and
+# Compare): a span [start, end] takes in readings up to EDGE_MS either side
+# of its edges. Readings carry sub-second times, but a span saved from Snap,
+# the calendar or Data Points is often cut to whole seconds: a gas reading
+# 0.2 s after an end saved as 11:12:00 is the last step of that burst, and
+# counts, however its times were rounded.
 EDGE_MS = 1500
+# The history read to measure a span: from an hour before it (the reading
+# in force at its start) to a minute after it (so the readings EDGE_MS past
+# its end are there to count). Every measurement fetches this window.
+LEAD_MS = 3_600_000
+TAIL_MS = 60_000
+
+
+def history_window(start_ms: float, end_ms: float) -> tuple[float, float]:
+    """The history to fetch to measure [start, end]."""
+    return start_ms - LEAD_MS, end_ms + TAIL_MS
+
+
+def in_span(t: float, start_ms: float, end_ms: float) -> bool:
+    """Whether a reading at `t` counts in the span [start, end]."""
+    return start_ms - EDGE_MS <= t <= end_ms + EDGE_MS
 
 
 def is_power(attributes: dict[str, Any]) -> bool:
@@ -223,7 +240,7 @@ def counter_usage(
     span Snap found measures the same here, and a 2 ft³-step meter that
     reports every few minutes gives the whole burst."""
     before = [(t, v) for t, v in points if t < start_ms - EDGE_MS]
-    inside = [(t, v) for t, v in points if start_ms - EDGE_MS <= t <= end_ms + EDGE_MS]
+    inside = [(t, v) for t, v in points if in_span(t, start_ms, end_ms)]
     if not inside:
         return 0.0 if before else None
     series = before[-1:] + inside
@@ -282,17 +299,19 @@ def power_energy(
     }
 
 
-def measure(
+def measure_span(
     points: list[tuple[float, float | None]],
     attributes: dict[str, Any],
     start_ms: float,
     end_ms: float | None,
-) -> float | None:
-    """The size of a change over [start, end], in the sensor's terms: the
-    amount used on a cumulative meter (its difference over the span), the
-    energy over the span on a power sensor (value·hours, so W gives Wh), or
-    how much the value moved on anything else. None for a moment or when
-    there is no history."""
+) -> dict[str, Any] | None:
+    """The one way a span is measured, by the editor, the List, Totals and
+    Compare alike, from points read over `history_window` (or hourly
+    statistics made into points). {amount}: on a cumulative meter what it
+    used (increases only; a `total` that may go down, its difference), on
+    a power sensor the energy (value·hours, W gives Wh) with its `average`
+    and `peak`, on anything else how much the value moved, with its time-
+    weighted `mean`. None for a moment or when there is no history."""
     if end_ms is None or end_ms <= start_ms:
         return None
     pts = [(t, v) for t, v in points if v is not None]
@@ -309,11 +328,12 @@ def measure(
                 return None
             if before is None:
                 before = next(v for t, v in pts if t >= start_ms - EDGE_MS)
-            return round(after - before, 6)
-        return counter_usage(pts, start_ms, end_ms)
+            return {"amount": round(after - before, 6)}
+        used = counter_usage(pts, start_ms, end_ms)
+        return None if used is None else {"amount": used}
     if is_power(attributes):
         found = power_energy(points, start_ms, end_ms)
-        return None if found is None else found["energy"]
+        return None if found is None else {"amount": found["energy"], **found}
     before = _held(pts, start_ms)
     after = _held(pts, end_ms)
     if before is None:
@@ -323,4 +343,96 @@ def measure(
         before = inside[0]
     if after is None:
         return None
-    return round(after - before, 3)
+    return {
+        "amount": round(after - before, 3),
+        "mean": level_mean(points, start_ms, end_ms),
+    }
+
+
+def measure(
+    points: list[tuple[float, float | None]],
+    attributes: dict[str, Any],
+    start_ms: float,
+    end_ms: float | None,
+) -> float | None:
+    """A span's amount by `measure_span`: a meter's use, a power sensor's
+    energy, or how much a level moved."""
+    found = measure_span(points, attributes, start_ms, end_ms)
+    return None if found is None else found["amount"]
+
+
+def level_mean(
+    points: list[tuple[float, float | None]], start_ms: float, end_ms: float
+) -> float | None:
+    """A level's (temperature, humidity) mean over [start, end], weighting
+    each reading by how long it held; None without readings."""
+    pts = [(t, v) for t, v in points if v is not None]
+    if not pts:
+        return None
+    total = weight = 0.0
+    value = None
+    for t, v in pts:
+        if t <= start_ms:
+            value = v
+    cursor = start_ms
+    for t, v in pts:
+        if t <= start_ms:
+            continue
+        if t >= end_ms:
+            break
+        if value is not None:
+            total += value * (t - cursor)
+            weight += t - cursor
+        value, cursor = v, t
+    if value is not None and end_ms > cursor:
+        total += value * (end_ms - cursor)
+        weight += end_ms - cursor
+    return round(total / weight, 3) if weight else None
+
+
+# ── hourly long-term statistics, where state history doesn't reach ────────
+
+HOUR_MS = 3_600_000
+
+
+def covers(points: list[tuple[float, float | None]], start_ms: float) -> bool:
+    """Whether a series has a reading in force at `start` (one at or before
+    it): state history the recorder has purged, or that only began later,
+    doesn't, and measured from it a span would come up short or empty."""
+    return any(t <= start_ms for t, _v in points)
+
+
+def stat_points(
+    rows: list[dict[str, Any]], attributes: dict[str, Any]
+) -> list[tuple[float, float | None]]:
+    """Hourly long-term statistics as points for `measure_span`: a meter's
+    running `sum` (else its `state`) just inside the end of each hour, where
+    the boundary rule puts the hour's use in that hour and no other; a power
+    sensor's or a level's `mean` at the start of its hour, held through it.
+    Rows are {start (ms), sum, state, mean}."""
+    counter = detect_mode(attributes) == "counter"
+    out: list[tuple[float, float | None]] = []
+    for row in rows:
+        begin = row.get("start")
+        if not isinstance(begin, (int, float)):
+            continue
+        if counter:
+            value = row.get("sum")
+            if value is None:
+                value = row.get("state")
+            at = begin + HOUR_MS - 2 * EDGE_MS
+        else:
+            value = row.get("mean")
+            at = begin
+        if isinstance(value, (int, float)):
+            out.append((float(at), float(value)))
+    out.sort()
+    if not counter and out:
+        # Held to the end of the last hour, not beyond.
+        out.append((out[-1][0] + HOUR_MS, None))
+    return out
+
+
+def hour_aligned(start_ms: float, end_ms: float) -> bool:
+    """Whether hourly statistics measure [start, end] exactly."""
+    return start_ms % HOUR_MS == 0 and end_ms % HOUR_MS == 0

@@ -206,7 +206,14 @@ def compare(
         row["previous"] = (
             {
                 k: prev.get(k)
-                for k in ("count", "amounts", "cost", "currency", "partial_since")
+                for k in (
+                    "count",
+                    "amounts",
+                    "cost",
+                    "currency",
+                    "partial_since",
+                    "hourly",
+                )
             }
             if prev
             else {
@@ -215,6 +222,7 @@ def compare(
                 "cost": None,
                 "currency": None,
                 "partial_since": None,
+                "hourly": None,
             }
         )
         row["units"] = {**(before or {}).get("units", {}), **row.get("units", {})}

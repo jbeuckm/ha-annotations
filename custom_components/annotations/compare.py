@@ -13,10 +13,9 @@ import contextlib
 from datetime import datetime, timedelta
 from typing import Any
 
-AGAINST = ("previous", "week", "month", "year", "custom")
+from .usage import level_mean  # noqa: F401  (re-exported)
 
-# History read before a window, for the reading in force at its start.
-LEAD_MS = 3_600_000
+AGAINST = ("previous", "week", "month", "year", "custom")
 
 
 def _shift_months(day: datetime, months: int) -> datetime:
@@ -74,35 +73,6 @@ def change(now: float | None, before: float | None) -> dict[str, Any] | None:
     }
 
 
-def level_mean(
-    points: list[tuple[float, float | None]], start_ms: float, end_ms: float
-):
-    """A level's (temperature, humidity) mean over [start, end], weighting
-    each reading by how long it held; None without readings."""
-    pts = [(t, v) for t, v in points if v is not None]
-    if not pts:
-        return None
-    total = weight = 0.0
-    value = None
-    for t, v in pts:
-        if t <= start_ms:
-            value = v
-    cursor = start_ms
-    for t, v in pts:
-        if t <= start_ms:
-            continue
-        if t >= end_ms:
-            break
-        if value is not None:
-            total += value * (t - cursor)
-            weight += t - cursor
-        value, cursor = v, t
-    if value is not None and end_ms > cursor:
-        total += value * (end_ms - cursor)
-        weight += end_ms - cursor
-    return round(total / weight, 3) if weight else None
-
-
 def row(
     entity_id: str,
     kind: str,
@@ -150,7 +120,7 @@ async def async_compare(
     from . import manager as _manager  # noqa: PLC0415
     from .bumps import detect_mode  # noqa: PLC0415
     from .pricing import amount_unit, is_cost_meter  # noqa: PLC0415
-    from .usage import counter_usage, is_power, power_energy  # noqa: PLC0415
+    from .usage import hour_aligned, is_power, measure_span  # noqa: PLC0415
 
     zone = _manager.dt_util.get_default_time_zone()
     as_dt = lambda ms: datetime.fromtimestamp(ms / 1000, zone)  # noqa: E731
@@ -171,31 +141,40 @@ async def async_compare(
     pricer = _costs.Pricer(hass, await _costs.async_energy_prefs(hass))
 
     async def measure(entity_id: str, attrs: dict, lo: int, hi: int):
-        points = await pricer.series(entity_id, lo - LEAD_MS, hi)
+        # The one measure the editor, List and Totals use, from history or,
+        # where that doesn't reach back, hourly statistics.
+        points, stats = await _manager.async_span_points(
+            hass, entity_id, attrs, lo, hi, pricer.series
+        )
+        hourly = stats and not hour_aligned(lo, hi)
+        found = measure_span(points, attrs, lo, hi) or {}
+        clean = [(t, v) for t, v in points if v is not None]
         if detect_mode(attrs) == "counter":
-            clean = [(t, v) for t, v in points if v is not None]
-            amount = counter_usage(clean, lo, hi) if clean else None
             kind = "money" if is_cost_meter(attrs) else "meter"
         elif is_power(attrs):
-            found = power_energy(points, lo, hi)
-            amount = found["energy"] if found else None
             kind = "power"
         else:
-            return "level", {"mean": level_mean(points, lo, hi)}
+            out = {"mean": found.get("mean")}
+            if hourly and out["mean"] is not None:
+                out["hourly"] = True
+            return "level", out
+        amount = found.get("amount")
         out: dict[str, Any] = {"amount": None if amount is None else round(amount, 4)}
+        if hourly and amount is not None:
+            out["hourly"] = True
         cost = None
         source = pricer.source_for(entity_id)
         if amount:
             if kind == "meter" and source and source.get("meter") == entity_id:
                 with contextlib.suppress(*_costs._ERRORS):  # noqa: SLF001
-                    found = await _costs._async_meter_cost(  # noqa: SLF001
+                    priced = await _costs._async_meter_cost(  # noqa: SLF001
                         pricer, source, clean, lo, hi
                     )
                     # Priced reading by reading; one with use before its
                     # price's history is only a lower bound: priced whole
                     # below instead.
-                    if found is not None and found[2] is None:
-                        cost = {"cost": found[0], "currency": found[1]}
+                    if priced is not None and priced[2] is None:
+                        cost = {"cost": priced[0], "currency": priced[1]}
             if cost is None:
                 with contextlib.suppress(*_costs._ERRORS):  # noqa: SLF001
                     cost = await pricer.part(entity_id, amount, lo, hi)

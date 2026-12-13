@@ -38,7 +38,7 @@ from .pricing import (
 from .together import for_entity
 from .totals import UNLABELED_KEY, group, period_bounds, usage_items
 from .totals import compare as compare_rows
-from .usage import counter_usage, is_power
+from .usage import EDGE_MS, counter_usage, hour_aligned, is_power
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -693,15 +693,21 @@ async def _async_unlabeled(
         "partial_since": None,
         "jumps": [],
         "entity_ids": [],
+        "hourly": False,
     }
     for key, meter in meters.items():
         attrs = pricer.attributes(meter)
         if not attrs or detect_mode(attrs) != "counter" or is_cost_meter(attrs):
             continue
         try:
-            points = await pricer.series(meter, start_ms, end_ms)
+            # The shared measure's history, or hourly statistics before it.
+            points, stats = await _manager.async_span_points(
+                hass, meter, attrs, start_ms, end_ms, pricer.series
+            )
         except _ERRORS:
             continue
+        if stats and not hour_aligned(start_ms, end_ms):
+            row["hourly"] = True
         clean = [(t, v) for t, v in points if v is not None]
         used = counter_usage(clean, start_ms, end_ms) if clean else None
         if used is None:
@@ -715,7 +721,8 @@ async def _async_unlabeled(
         row["amounts"][meter] = value
         row["units"][meter] = shown
         row["entity_ids"].append(meter)
-        jump = biggest_jump(clean, start_ms, end_ms)
+        # An hour's statistics are no single jump.
+        jump = None if stats else biggest_jump(clean, start_ms, end_ms)
         if jump is not None and rest > 0 and jump[1] > JUMP_SHARE * rest:
             size = convert(jump[1], unit, shown) if shown != unit else jump[1]
             row["jumps"].append(
@@ -762,7 +769,8 @@ async def _async_meter_cost(
     meter_unit = amount_unit(pricer.attributes(source["meter"]))
     if source.get("price") is None and source.get("cost_entity"):
         cost = await pricer.series(source["cost_entity"], start_ms, end_ms)
-        before, after = held(cost, start_ms), held(cost, end_ms)
+        before = held(cost, start_ms - EDGE_MS)
+        after = held(cost, end_ms + EDGE_MS)
         if before is None or after is None:
             found = await pricer.stat_price(source, start_ms, end_ms)
             used = counter_usage(points, start_ms, end_ms)

@@ -41,11 +41,16 @@ from .together import (
     suggest_group,
 )
 from .usage import (
+    HOUR_MS,
+    covers,
+    history_window,
+    hour_aligned,
     is_power,
     is_span_meter,
-    measure,
+    measure_span,
     power_energy,
     propose_spans,
+    stat_points,
     states_to_points,
 )
 from .when import parse_when
@@ -322,17 +327,105 @@ def _dt(ms: float) -> datetime:
     return dt_util.utc_from_timestamp(ms / 1000)
 
 
+async def _async_stat_rows(
+    hass: HomeAssistant, entity_id: str, start_ms: float, end_ms: float
+) -> list[dict[str, Any]]:
+    """An entity's hourly long-term statistics over [start, end] (the
+    recorder keeps them long after it purges state history): rows of
+    {start (ms), sum, state, mean}."""
+    from homeassistant.components.recorder import get_instance  # noqa: PLC0415
+    from homeassistant.components.recorder.statistics import (  # noqa: PLC0415
+        statistics_during_period,
+    )
+
+    found = await get_instance(hass).async_add_executor_job(
+        statistics_during_period,
+        hass,
+        _dt(start_ms),
+        _dt(end_ms),
+        {entity_id},
+        "hour",
+        None,
+        {"sum", "state", "mean"},
+    )
+    rows = []
+    for row in (found or {}).get(entity_id, []):
+        begin = row.get("start")
+        rows.append(
+            {
+                "start": begin.timestamp() * 1000
+                if isinstance(begin, datetime)
+                else float(begin) * 1000,
+                "sum": row.get("sum"),
+                "state": row.get("state"),
+                "mean": row.get("mean"),
+            }
+        )
+    return rows
+
+
+async def async_span_points(
+    hass: HomeAssistant,
+    entity_id: str,
+    attributes: dict[str, Any],
+    start_ms: float,
+    end_ms: float,
+    series=None,
+) -> tuple[list[tuple[float, float | None]], bool]:
+    """What to measure [start, end] from: state history over its
+    `history_window`, or, where that doesn't reach back to the start, the
+    hourly long-term statistics. (points, hourly): `hourly` says the
+    statistics were used. `series(entity_id, lo, hi)` fetches history (a
+    Pricer's cache), by default straight from the recorder."""
+    lo, hi = history_window(start_ms, end_ms)
+    if series is None:
+        points = await _async_points(hass, entity_id, _dt(lo), _dt(hi))
+    else:
+        points = await series(entity_id, lo, hi)
+    if covers(points, start_ms):
+        return points, False
+    first = start_ms // HOUR_MS * HOUR_MS - HOUR_MS
+    with contextlib.suppress(
+        ImportError, HomeAssistantError, LookupError, ValueError, TypeError
+    ):
+        rows = await _async_stat_rows(hass, entity_id, first, end_ms + HOUR_MS)
+        stats = stat_points(rows, attributes)
+        if covers(stats, start_ms):
+            return stats, True
+    return points, False
+
+
+async def async_measure_span(
+    hass: HomeAssistant,
+    entity_id: str,
+    start_ms: float,
+    end_ms: float | None,
+    series=None,
+) -> dict[str, Any] | None:
+    """An entity measured over a span by `measure_span`, from history or,
+    before it, hourly statistics: {amount, ...}, with `hourly` when the
+    statistics gave it and the span isn't whole hours (so it is ≈)."""
+    state = hass.states.get(entity_id)
+    if state is None or end_ms is None or end_ms <= start_ms:
+        return None
+    attributes = dict(state.attributes)
+    points, hourly = await async_span_points(
+        hass, entity_id, attributes, start_ms, end_ms, series
+    )
+    found = measure_span(points, attributes, start_ms, end_ms)
+    if found is not None and hourly:
+        found["statistics"] = True
+        if not hour_aligned(start_ms, end_ms):
+            found["hourly"] = True
+    return found
+
+
 async def async_measure(
     hass: HomeAssistant, entity_id: str, start_ms: float, end_ms: float | None
 ) -> float | None:
-    """The size of the change on an entity over a span, from history."""
-    state = hass.states.get(entity_id)
-    if state is None or end_ms is None:
-        return None
-    points = await _async_points(
-        hass, entity_id, _dt(start_ms - 3_600_000), _dt(end_ms + 60_000)
-    )
-    return measure(points, dict(state.attributes), start_ms, end_ms)
+    """The size of the change on an entity over a span (async_measure_span)."""
+    found = await async_measure_span(hass, entity_id, start_ms, end_ms)
+    return None if found is None else found["amount"]
 
 
 def _is_usage(attributes: dict[str, Any]) -> bool:
@@ -360,8 +453,8 @@ async def async_power_stats(
     state = hass.states.get(entity_id)
     if state is None or end_ms <= start_ms:
         return None
-    points = await _async_points(
-        hass, entity_id, _dt(start_ms - 3_600_000), _dt(end_ms + 60_000)
+    points, _hourly = await async_span_points(
+        hass, entity_id, dict(state.attributes), start_ms, end_ms
     )
     return power_energy(points, start_ms, end_ms)
 

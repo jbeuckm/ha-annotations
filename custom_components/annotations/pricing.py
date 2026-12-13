@@ -30,6 +30,8 @@ from __future__ import annotations
 from collections.abc import Callable
 from typing import Any
 
+from .usage import EDGE_MS, in_span
+
 # Units an amount can be in, as (dimension, factor to the base unit):
 # energy in kWh, volume in ft³.
 _UNITS: dict[str, tuple[str, float]] = {
@@ -259,11 +261,12 @@ def part_cost(
 def increments(
     meter: list[tuple[float, float | None]], start_ms: float, end_ms: float
 ) -> list[tuple[float, float]]:
-    """A meter's increases over [start, end] as (time, size). Decreases (a
-    reset) are not use."""
+    """A meter's increases over [start, end] as (time, size), with the
+    boundary rule every measurement uses (usage.in_span), so its total is
+    the span's amount. Decreases (a reset) are not use."""
     pts = [(t, v) for t, v in meter if v is not None]
-    before = [p for p in pts if p[0] <= start_ms][-1:]
-    series = before + [p for p in pts if start_ms < p[0] <= end_ms]
+    before = [p for p in pts if p[0] < start_ms - EDGE_MS][-1:]
+    series = before + [p for p in pts if in_span(p[0], start_ms, end_ms)]
     return [
         (t1, v1 - v0)
         for (_t0, v0), (t1, v1) in zip(series, series[1:], strict=False)

@@ -69,7 +69,7 @@ from .together import (
     partners,
     suggest_group,
 )
-from .usage import measure, states_to_points
+from .usage import history_window, measure, states_to_points
 
 _LOGGER = logging.getLogger(__name__)
 META_STEP = "step:"
@@ -463,8 +463,9 @@ class Prompter:
         if not mates or item.get("end") is None:
             return out
         changed: dict[str, float | None] = {}
-        start = datetime.fromtimestamp(item["start"] / 1000 - 3600, UTC)
-        end = datetime.fromtimestamp(item["end"] / 1000 + 60, UTC)
+        lo, hi = history_window(item["start"], item["end"])
+        start = datetime.fromtimestamp(lo / 1000, UTC)
+        end = datetime.fromtimestamp(hi / 1000, UTC)
         for other in mates:
             state = self.hass.states.get(other)
             if state is None:
