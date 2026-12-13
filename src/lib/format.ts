@@ -247,3 +247,13 @@ export function noCostText(
       return "no price";
   }
 }
+
+/** "just now", "5 min ago", "3 h ago", "2 d ago"; "earlier" without a time. */
+export function agoText(at: number, now = Date.now()): string {
+  if (!at) return "earlier";
+  const s = Math.max(0, now - at) / 1000;
+  if (s < 60) return "just now";
+  if (s < 3600) return `${Math.floor(s / 60)} min ago`;
+  if (s < 86_400) return `${Math.floor(s / 3600)} h ago`;
+  return `${Math.floor(s / 86_400)} d ago`;
+}

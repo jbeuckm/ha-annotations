@@ -527,3 +527,78 @@ export function fetchTotals(
   );
   return send<Totals>(hass, { type: `${DOMAIN}/totals`, ...clean });
 }
+
+// ── entities with annotations, favourites and saved views ──────────────
+
+export interface EntityActivity {
+  entity_id: string;
+  /** How many annotations it is on. */
+  count: number;
+  /** When one of them was last made or changed. */
+  updated_ms: number;
+}
+
+/** Every entity with annotations (latest first) and the favourites. */
+export async function fetchEntities(
+  hass: HassLike
+): Promise<{ entities: EntityActivity[]; favourites: string[] }> {
+  const result = await send<{
+    entities?: EntityActivity[];
+    favourites?: string[];
+  }>(hass, { type: `${DOMAIN}/entities` });
+  return {
+    entities: result.entities ?? [],
+    favourites: result.favourites ?? [],
+  };
+}
+
+/** Star or unstar an entity (admin); returns every favourite. */
+export async function setFavourite(
+  hass: HassLike,
+  entityId: string,
+  favourite: boolean
+): Promise<string[]> {
+  const result = await send<{ favourites?: string[] }>(hass, {
+    type: `${DOMAIN}/set_favourites`,
+    entity_id: entityId,
+    favourite,
+  });
+  return result.favourites ?? [];
+}
+
+export interface StoredViews {
+  views: Array<{ name: string; rows: string[] }>;
+  /** False until a view was ever saved on the server. */
+  stored: boolean;
+}
+
+export async function fetchViews(hass: HassLike): Promise<StoredViews> {
+  const result = await send<Partial<StoredViews>>(hass, {
+    type: `${DOMAIN}/views`,
+  });
+  return { views: result.views ?? [], stored: Boolean(result.stored) };
+}
+
+/** Replace the saved views on the server (admin). */
+export async function storeViews(
+  hass: HassLike,
+  views: Array<{ name: string; rows: string[] }>
+): Promise<StoredViews> {
+  const result = await send<Partial<StoredViews>>(hass, {
+    type: `${DOMAIN}/set_views`,
+    views,
+  });
+  return { views: result.views ?? views, stored: true };
+}
+
+/** The Energy dashboard's settings (energy/get_prefs, read only), or null
+ * without one. */
+export async function fetchEnergyPrefs(hass: HassLike): Promise<unknown> {
+  try {
+    return await hass.connection.sendMessagePromise({
+      type: "energy/get_prefs",
+    });
+  } catch {
+    return null;
+  }
+}

@@ -8,11 +8,14 @@ import {
   facets,
   filterItems,
   keyRegistries,
+  labelGroups,
   lastView,
   loadViews,
+  mergeViews,
   noteRecent,
   presets,
   recentEntities,
+  recentViewed,
   saveView,
   setLastView,
 } from "./picker";
@@ -117,12 +120,39 @@ describe("entity picker", () => {
     expect(by["sensor.house_power"].kind).toBe("power");
   });
 
-  it("sorts annotated first, then the Energy dashboard's, then recent", () => {
-    const ids = items(["sensor.basement_temp"]).map((i) => i.id);
-    expect(ids.slice(0, 3)).toEqual([
-      "sensor.gas_meter",
-      "sensor.house_power",
+  it("sorts meters first (counting meters before power), then annotated, then recent", () => {
+    const list = items(["sensor.basement_temp"]);
+    expect(list.slice(0, 4).map((i) => [i.id, i.group])).toEqual([
+      ["sensor.gas_meter", "meter"],
+      ["sensor.water_meter", "meter"],
+      ["sensor.house_power", "meter"],
+      ["sensor.basement_temp", "recent"],
+    ]);
+  });
+
+  it("puts favourites above everything, in the order starred", () => {
+    const list = buildItems(hass, registries, {
+      annotated: new Set(["sensor.gas_meter"]),
+      energy: new Set(),
+      watched: new Set(),
+      recent: [],
+      favourites: ["input_number.setpoint", "sensor.basement_temp"],
+    });
+    expect(list.slice(0, 3).map((i) => i.id)).toEqual([
+      "input_number.setpoint",
       "sensor.basement_temp",
+      "sensor.gas_meter",
+    ]);
+    expect(list[0]).toMatchObject({ favourite: true, group: "favourite" });
+    expect(presets(list)[0]).toMatchObject({
+      id: "favourites",
+      ids: ["input_number.setpoint", "sensor.basement_temp"],
+    });
+  });
+
+  it("lists Home Assistant's labels with their entities, to open all", () => {
+    expect(labelGroups(items())).toEqual([
+      { id: "meters", name: "Meters", ids: ["sensor.gas_meter"] },
     ]);
   });
 
@@ -166,13 +196,18 @@ describe("entity picker", () => {
     expect(f.labels).toEqual([{ id: "meters", name: "Meters", count: 1 }]);
   });
 
-  it("makes presets for energy, annotated, meters and watched", () => {
-    expect(
-      Object.fromEntries(presets(items()).map((p) => [p.id, p.ids]))
-    ).toEqual({
-      energy: ["sensor.house_power"],
+  it("makes presets for meters, annotated, energy and watched", () => {
+    const list = presets(items());
+    expect(list.map((p) => p.id)).toEqual([
+      "meters",
+      "annotated",
+      "energy",
+      "watched",
+    ]);
+    expect(Object.fromEntries(list.map((p) => [p.id, p.ids]))).toEqual({
+      meters: ["sensor.gas_meter", "sensor.water_meter", "sensor.house_power"],
       annotated: ["sensor.gas_meter"],
-      meters: ["sensor.gas_meter", "sensor.water_meter"],
+      energy: ["sensor.house_power"],
       watched: ["sensor.gas_meter"],
     });
   });
@@ -223,6 +258,31 @@ describe("recent entities and saved views", () => {
       s
     );
     expect(recentEntities(s)).toHaveLength(30);
+  });
+
+  it("keeps when each was viewed, and reads the older list without times", () => {
+    const s = memory();
+    s.setItem("annotations.picker.recent", JSON.stringify(["sensor.old"]));
+    noteRecent(["sensor.new"], s, 5000);
+    expect(recentViewed(s)).toEqual([
+      { id: "sensor.new", at: 5000 },
+      { id: "sensor.old", at: 0 },
+    ]);
+  });
+
+  it("merges this browser's views into the server's, the server's winning", () => {
+    expect(
+      mergeViews(
+        [{ name: "Utilities", rows: ["sensor.gas"] }],
+        [
+          { name: "utilities", rows: ["sensor.x"] },
+          { name: "Basement", rows: ["sensor.t"] },
+        ]
+      )
+    ).toEqual([
+      { name: "Basement", rows: ["sensor.t"] },
+      { name: "Utilities", rows: ["sensor.gas"] },
+    ]);
   });
 
   it("saves, replaces (any case), lists and deletes views", () => {

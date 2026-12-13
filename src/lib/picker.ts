@@ -1,3 +1,12 @@
+import {
+  GROUP_ORDER,
+  GROUP_TITLES,
+  compareIn,
+  groupOf,
+  isUsageMeter,
+  type EntityGroup,
+  type RankContext,
+} from "./rank";
 import type { HassEntityState, HassLike } from "./types";
 
 /** Home Assistant's registries as the frontend holds them (hass.areas,
@@ -40,6 +49,12 @@ export interface PickContext {
   watched: Set<string>;
   /** Most recently viewed first. */
   recent: string[];
+  /** Starred entities, in the order starred. */
+  favourites?: string[];
+  /** The Energy dashboard's consumption meters, in its order. */
+  consumers?: string[];
+  /** Its export, solar and battery sensors. */
+  producers?: Set<string>;
 }
 
 export interface PickItem {
@@ -62,6 +77,13 @@ export interface PickItem {
   watched: boolean;
   /** Its place among recently viewed entities, or -1. */
   recent: number;
+  favourite: boolean;
+  /** A meter of what the household uses (energy, power, gas, water; not
+   * export or production). */
+  usage: boolean;
+  /** Which group it is listed in: favourites, meters, with annotations,
+   * recent, other. */
+  group: EntityGroup;
 }
 
 const CHART_DOMAINS = /^(sensor|number|input_number|counter)\./;
@@ -130,6 +152,7 @@ export function buildItems(
   context: PickContext
 ): PickItem[] {
   const items: PickItem[] = [];
+  const rank = toRank(context);
   for (const state of Object.values(hass.states)) {
     if (!chartable(state)) continue;
     const id = state.entity_id;
@@ -160,23 +183,50 @@ export function buildItems(
       energy: context.energy.has(id),
       watched: context.watched.has(id),
       recent: context.recent.indexOf(id),
+      favourite: rank.favourites.includes(id),
+      usage: isUsageMeter(state, rank),
+      group: groupOf(hass, id, rank),
     });
   }
-  return sortItems(items);
+  return sortItems(items, hass, rank);
 }
 
-/** Entities with annotations first, then those in the Energy dashboard,
- * then the recently viewed (latest first), then by name. */
-export function sortItems(items: PickItem[]): PickItem[] {
-  const rank = (i: PickItem) => (i.annotated ? 0 : i.energy ? 1 : 2);
+function toRank(context: PickContext): RankContext {
+  return {
+    favourites: context.favourites ?? [],
+    consumers: context.consumers ?? [],
+    producers: context.producers ?? new Set(),
+    annotated: [...context.annotated],
+    recent: context.recent,
+  };
+}
+
+/** In their groups: favourites, usage meters (energy, power, gas, water;
+ * the Energy dashboard's first), entities with annotations, recently
+ * viewed, the rest; by name inside each unless the group has its own
+ * order. */
+export function sortItems(
+  items: PickItem[],
+  hass?: HassLike,
+  rank?: RankContext
+): PickItem[] {
+  const g = (i: PickItem) => GROUP_ORDER.indexOf(i.group);
   const recent = (i: PickItem) => (i.recent < 0 ? Infinity : i.recent);
   return [...items].sort(
     (a, b) =>
-      rank(a) - rank(b) ||
+      g(a) - g(b) ||
+      (hass && rank && a.group === b.group
+        ? compareIn(hass, a.group, rank)(a.id, b.id)
+        : 0) ||
       recent(a) - recent(b) ||
       a.name.localeCompare(b.name) ||
       a.id.localeCompare(b.id)
   );
+}
+
+/** The heading for a group in a list. */
+export function groupTitle(group: EntityGroup): string {
+  return GROUP_TITLES[group];
 }
 
 export interface Filters {
@@ -260,17 +310,23 @@ export interface Preset {
   ids: string[];
 }
 
-/** Ready-made sets: the Energy dashboard's sensors, everything with
- * annotations, meters (gas, water, energy), and the watched entities.
- * Only those with something in them. */
+/** Ready-made sets: favourites, usage meters (energy, power, gas, water;
+ * not export or production), everything with annotations, the Energy
+ * dashboard's sensors, and the watched entities. Only those with something
+ * in them. */
 export function presets(items: PickItem[]): Preset[] {
   const ids = (pick: (i: PickItem) => boolean) =>
     items.filter((i) => i.available && pick(i)).map((i) => i.id);
   return [
     {
-      id: "energy",
-      name: "Energy dashboard sensors",
-      ids: ids((i) => i.energy),
+      id: "favourites",
+      name: "★ Favourites",
+      ids: ids((i) => i.favourite),
+    },
+    {
+      id: "meters",
+      name: "Meters (energy, power, gas, water)",
+      ids: ids((i) => i.usage),
     },
     {
       id: "annotated",
@@ -278,12 +334,29 @@ export function presets(items: PickItem[]): Preset[] {
       ids: ids((i) => i.annotated),
     },
     {
-      id: "meters",
-      name: "Meters (gas, water, energy)",
-      ids: ids((i) => i.meter && ["gas", "water", "energy"].includes(i.kind)),
+      id: "energy",
+      name: "Energy dashboard sensors",
+      ids: ids((i) => i.energy),
     },
     { id: "watched", name: "Watched entities", ids: ids((i) => i.watched) },
   ].filter((p) => p.ids.length);
+}
+
+/** Home Assistant's own labels on these entities, each with the entities
+ * that carry it (available ones), for "Open all". Read only. */
+export function labelGroups(
+  items: PickItem[]
+): Array<{ id: string; name: string; ids: string[] }> {
+  const map = new Map<string, { id: string; name: string; ids: string[] }>();
+  for (const item of items) {
+    if (!item.available) continue;
+    for (const l of item.labels) {
+      const g = map.get(l.id) ?? { id: l.id, name: l.name, ids: [] };
+      g.ids.push(item.id);
+      map.set(l.id, g);
+    }
+  }
+  return [...map.values()].sort((a, b) => a.name.localeCompare(b.name));
 }
 
 const ENTITY_ID = /^[a-z_]+\.[a-z0-9_]+$/;
@@ -340,6 +413,35 @@ export function energyConsumers(prefs: unknown): string[] {
   return out;
 }
 
+/** What the Energy dashboard counts as given back or made, not used: grid
+ * export (any `stat_energy_to`), and every sensor of a solar or battery
+ * source. Never offered as a meter to annotate by default. */
+export function energyProducers(prefs: unknown): Set<string> {
+  const out = new Set<string>();
+  const all = (node: unknown) =>
+    energyEntities(node).forEach((id) => out.add(id));
+  const walk = (node: unknown) => {
+    if (Array.isArray(node)) node.forEach(walk);
+    else if (node && typeof node === "object") {
+      for (const [key, value] of Object.entries(node)) {
+        if (
+          key === "stat_energy_to" &&
+          typeof value === "string" &&
+          ENTITY_ID.test(value)
+        )
+          out.add(value);
+        else walk(value);
+      }
+    }
+  };
+  const p = (prefs ?? {}) as { energy_sources?: Array<{ type?: string }> };
+  for (const source of p.energy_sources ?? []) {
+    if (["solar", "battery"].includes(source.type ?? "")) all(source);
+    else walk(source);
+  }
+  return out;
+}
+
 /** Registries from websocket lists (config/*_registry/list), keyed. */
 export function keyRegistries(lists: {
   areas?: Array<{ area_id: string; name: string }>;
@@ -388,19 +490,43 @@ function write(key: string, value: unknown, s?: StorageLike) {
   }
 }
 
-export function recentEntities(s?: StorageLike): string[] {
+/** Recently viewed entities in this browser, latest first, with when (0
+ * for those noted before times were kept). */
+export function recentViewed(
+  s?: StorageLike
+): Array<{ id: string; at: number }> {
   const list = read<unknown>(RECENT_KEY, [], s);
-  return Array.isArray(list)
-    ? list.filter((id): id is string => typeof id === "string")
-    : [];
+  if (!Array.isArray(list)) return [];
+  const out: Array<{ id: string; at: number }> = [];
+  for (const item of list) {
+    if (typeof item === "string") out.push({ id: item, at: 0 });
+    else if (
+      item &&
+      typeof (item as { id?: unknown }).id === "string" &&
+      typeof (item as { at?: unknown }).at === "number"
+    )
+      out.push(item as { id: string; at: number });
+  }
+  return out;
 }
 
-/** Note entities as just viewed: latest first, at most 30. */
-export function noteRecent(ids: string[], s?: StorageLike): string[] {
-  const list = [...ids, ...recentEntities(s).filter((id) => !ids.includes(id))];
+export function recentEntities(s?: StorageLike): string[] {
+  return recentViewed(s).map((r) => r.id);
+}
+
+/** Note entities as just viewed (or annotated): latest first, at most 30. */
+export function noteRecent(
+  ids: string[],
+  s?: StorageLike,
+  now = Date.now()
+): string[] {
+  const list = [
+    ...ids.map((id) => ({ id, at: now })),
+    ...recentViewed(s).filter((r) => !ids.includes(r.id)),
+  ];
   const kept = list.slice(0, 30);
   write(RECENT_KEY, kept, s);
-  return kept;
+  return kept.map((r) => r.id);
 }
 
 /** A named set of charts ("Utilities", "Basement"). */
@@ -431,6 +557,35 @@ export function saveView(view: SavedView, s?: StorageLike): SavedView[] {
   views.sort((a, b) => a.name.localeCompare(b.name));
   write(VIEWS_KEY, views, s);
   return views;
+}
+
+/** Keep a copy of the server's views in this browser, as a fallback. */
+export function replaceViews(views: SavedView[], s?: StorageLike): void {
+  write(VIEWS_KEY, views, s);
+}
+
+const VIEWS_IMPORTED_KEY = "annotations.views.imported";
+
+/** Whether this browser's views were already brought to the server. */
+export function viewsImported(s?: StorageLike): boolean {
+  return read<unknown>(VIEWS_IMPORTED_KEY, false, s) === true;
+}
+
+export function setViewsImported(s?: StorageLike): void {
+  write(VIEWS_IMPORTED_KEY, true, s);
+}
+
+/** Views from the server with this browser's added (the server's win on a
+ * name, any case). */
+export function mergeViews(
+  server: SavedView[],
+  local: SavedView[]
+): SavedView[] {
+  const names = new Set(server.map((v) => v.name.toLowerCase()));
+  return [
+    ...server,
+    ...local.filter((v) => !names.has(v.name.toLowerCase())),
+  ].sort((a, b) => a.name.localeCompare(b.name));
 }
 
 export function deleteView(name: string, s?: StorageLike): SavedView[] {
