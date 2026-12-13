@@ -3,6 +3,7 @@ import {
   CHANGED_EVENT,
   fetchChanges,
   fetchChangesTogether,
+  fetchEnergyEntities,
   fetchHistory,
   fetchLabels,
   listAnnotations,
@@ -114,6 +115,8 @@ export class AnnotationsTimeline extends LitElement {
     _rate: { state: true },
     _hint: { state: true },
     _live: { state: true },
+    _confirmClear: { state: true },
+    _energy: { state: true },
   };
 
   declare hass?: HassLike;
@@ -160,6 +163,9 @@ export class AnnotationsTimeline extends LitElement {
   declare _rate: string[];
   /** The one-line "drag to annotate, hold to read" tip, until dismissed. */
   declare _hint: boolean;
+  declare _confirmClear: boolean;
+  /** The Energy dashboard's entities, offered when there is no chart. */
+  declare _energy: string[];
   /** What the open editor holds now (after Snap, a tick): its span, meters
    * and each meter's own part, for the highlight on each chart. */
   declare _live: EditorState | null;
@@ -214,6 +220,8 @@ export class AnnotationsTimeline extends LitElement {
     this._addError = "";
     this._rate = [];
     this._hint = false;
+    this._confirmClear = false;
+    this._energy = [];
   }
 
   static styles = [
@@ -386,8 +394,41 @@ export class AnnotationsTimeline extends LitElement {
         flex: none;
         font-weight: 500;
       }
-      .general-row header .hint {
+      .general-row header .lane-note {
         flex: 1;
+        font-size: 0.9em;
+      }
+      .general-row annotation-chart[lane] {
+        display: block;
+        border-radius: 6px;
+        background: var(--secondary-background-color, #f3f3f3);
+        outline: 1px dashed var(--divider-color, #ccc);
+        margin-top: 2px;
+      }
+      .first-run {
+        padding: 24px 16px;
+      }
+      .first-run p {
+        margin: 0 0 8px;
+        max-width: 40em;
+      }
+      .first-run .lead {
+        font-size: 1.15em;
+        font-weight: 500;
+      }
+      .first-run .small {
+        font-size: 0.85em;
+      }
+      .first-actions {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+        margin: 12px 0 8px;
+      }
+      .confirm {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
       }
       .add {
         display: flex;
@@ -499,6 +540,7 @@ export class AnnotationsTimeline extends LitElement {
       this._laneObserver.observe(this);
     }
     if (!this.entities) {
+      this._loadEnergy();
       this._loadRows();
       this._views = loadViews();
       const last = lastView();
@@ -512,6 +554,53 @@ export class AnnotationsTimeline extends LitElement {
     document.addEventListener("fullscreenchange", this._onFullscreen);
     this.addEventListener("keydown", this._onEscape);
     this._tick = setInterval(this._roll, 60_000);
+  }
+
+  private _energyLoaded = false;
+  private _loadEnergy() {
+    const hass = this.hass;
+    if (!hass || this._energyLoaded) return;
+    this._energyLoaded = true;
+    fetchEnergyEntities(hass)
+      .then((ids) => (this._energy = firstRunEntities(hass, ids)))
+      .catch(() => undefined);
+  }
+
+  /** No chart yet (a first visit, or after Clear charts): say what the
+   * panel is for and offer the Energy dashboard's meters. */
+  private _renderEmpty() {
+    const hass = this.hass;
+    if (!hass) return nothing;
+    if (!this.entities && !this._energyLoaded) this._loadEnergy();
+    const energy = this._energy.filter((id) => hass.states[id]);
+    const names = energy.map((id) => entityName(hass, id)).join(", ");
+    return html`<div class="empty first-run">
+      <p class="lead">Pick what to look at.</p>
+      <p class="muted">
+        Each entity gets a chart of its history. Drag across a chart to note
+        what happened then ("that was the shower"), or tap for a moment.
+      </p>
+      <div class="first-actions">
+        ${energy.length
+          ? html`<button
+              class="primary show-energy"
+              title=${names}
+              @click=${() => this.addEntities(energy)}
+            >
+              Show my Energy meters (${energy.length})
+            </button>`
+          : nothing}
+        <button
+          class=${energy.length ? "choose" : "primary choose"}
+          @click=${() => this._openPicker()}
+        >
+          Choose entities…
+        </button>
+      </div>
+      ${energy.length
+        ? html`<p class="muted small">${names}, from the Energy dashboard.</p>`
+        : nothing}
+    </div>`;
   }
 
   /** The panel remembers the rows you added or removed, and their order,
@@ -1802,7 +1891,11 @@ export class AnnotationsTimeline extends LitElement {
         : html`<div class="row general-row">
             <header>
               <span class="name">General</span>
-              <span class="muted hint">not on an entity</span>
+              <span class="muted lane-note"
+                >${general.length
+                  ? "on no entity"
+                  : "drag or tap here for something on no entity, like a holiday"}</span
+              >
               <button class="add-general" @click=${() => this.addGeneral()}>
                 + Add annotation
               </button>
@@ -1819,12 +1912,13 @@ export class AnnotationsTimeline extends LitElement {
               @edge-change=${this._onEdge}
             ></annotation-chart>
           </div>`}
-      ${this._hint && !this.entities
+      ${this._hint && !this.entities && rows.length
         ? html`<div class="hint" role="note">
             <span
-              >Drag across a chart to annotate. Hover, or press and hold on a
-              phone, to read the values. Ctrl/⌘ + scroll or pinch to zoom; drag
-              the time axis to pan.</span
+              ><b>Drag across a chart</b> to annotate a range, or <b>tap</b> for
+              a moment; tap an annotation to edit it. Hover, or press and hold
+              on a phone, to read a value. Ctrl/⌘ + scroll or pinch to zoom;
+              drag the time axis to pan.</span
             >
             <button class="quiet" @click=${() => this._dismissHint()}>
               Got it
@@ -1886,11 +1980,9 @@ export class AnnotationsTimeline extends LitElement {
                 ${this._resizeBar(id, name)}
               </div>`;
             })
-          : html`<div class="empty muted">
-              ${this._loading
-                ? "Loading…"
-                : "No annotations in this period. Add an entity below, then drag across its chart to annotate."}
-            </div>`}
+          : this._loading
+            ? html`<div class="empty muted">Loading…</div>`
+            : this._renderEmpty()}
         ${focus
           ? all
               .filter((id) => id !== focus)
@@ -1934,23 +2026,37 @@ export class AnnotationsTimeline extends LitElement {
                   </button>`}
               ${this._renderViews()}
               ${rows.length
-                ? html`<button
-                    class="quiet clear-charts"
-                    title="Take every chart away"
-                    @click=${() => this.clearCharts()}
-                  >
-                    Clear charts
-                  </button>`
+                ? this._confirmClear
+                  ? html`<span class="confirm" role="alert"
+                      >Remove all ${rows.length} charts?
+                      <button
+                        class="confirm-clear"
+                        @click=${() => {
+                          this._confirmClear = false;
+                          this.clearCharts();
+                        }}
+                      >
+                        Remove
+                      </button>
+                      <button
+                        class="quiet"
+                        @click=${() => (this._confirmClear = false)}
+                      >
+                        Keep
+                      </button></span
+                    >`
+                  : html`<button
+                      class="quiet clear-charts"
+                      title="Take every chart away (annotations are kept)"
+                      @click=${() => (this._confirmClear = true)}
+                    >
+                      Clear charts
+                    </button>`
                 : nothing}
               ${this._addError
                 ? html`<span class="error" role="alert"
                     >${this._addError}</span
                   >`
-                : nothing}
-              ${rows.length
-                ? html`<button @click=${() => this._newAnnotation(rows[0])}>
-                    + New annotation
-                  </button>`
                 : nothing}
               <label class="muted toggle">
                 <input
@@ -1965,11 +2071,14 @@ export class AnnotationsTimeline extends LitElement {
                 Show unlabeled changes
               </label>
               ${this._showChanges ? this._legend() : nothing}
-              <span class="muted"
-                >Drag across a chart to annotate a span; tap for a moment; tap a
-                dashed change to say what it was. Use the General lane for
-                things on no entity, like a holiday.</span
-              >
+              ${rows.length && !this._hint
+                ? html`<button
+                    class="quiet how-to"
+                    @click=${() => (this._hint = true)}
+                  >
+                    How to annotate
+                  </button>`
+                : nothing}
             </div>`}`;
   }
 }
@@ -1990,6 +2099,22 @@ export function findEntity(hass: HassLike, text: string): string | null {
       entityName(hass, id).toLowerCase().includes(wanted)
   );
   return partial.length === 1 ? partial[0] : null;
+}
+
+/** The Energy dashboard's entities worth a chart on a first visit: those
+ * with a number to plot, not money (a cost meter), meters first, at most
+ * four. Exported for tests. */
+export function firstRunEntities(
+  hass: HassLike,
+  energy: Iterable<string>
+): string[] {
+  const numeric = new Set(numericEntities(hass));
+  const ids = [...energy].filter(
+    (id) =>
+      numeric.has(id) && hass.states[id]?.attributes.device_class !== "monetary"
+  );
+  const meters = ids.filter((id) => isCumulative(hass, id));
+  return [...meters, ...ids.filter((id) => !meters.includes(id))].slice(0, 4);
 }
 
 const GROUP_COLORS = 6;

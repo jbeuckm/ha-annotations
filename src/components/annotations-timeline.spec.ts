@@ -1,6 +1,10 @@
 import { afterEach, describe, expect, it } from "vitest";
 import "./annotations-timeline";
-import { findEntity, type AnnotationsTimeline } from "./annotations-timeline";
+import {
+  findEntity,
+  firstRunEntities,
+  type AnnotationsTimeline,
+} from "./annotations-timeline";
 import type { AnnotationEditor } from "./annotation-editor";
 import type { Annotation } from "../lib/types";
 import { fakeHass, until } from "./test-hass";
@@ -58,6 +62,42 @@ describe("annotations-timeline", () => {
         entity_ids: ["sensor.gas"],
       })
     );
+  });
+
+  it("offers the Energy dashboard's meters when there is no chart", async () => {
+    const { el } = await mount({
+      "energy/get_prefs": () => ({
+        energy_sources: [
+          { type: "gas", stat_energy_from: "sensor.gas" },
+          { type: "water", stat_energy_from: "sensor.water" },
+        ],
+      }),
+    });
+    await until(
+      () => !!el.shadowRoot?.querySelector("button.show-energy"),
+      "Show my Energy meters"
+    );
+    const show =
+      el.shadowRoot!.querySelector<HTMLButtonElement>("button.show-energy")!;
+    expect(show.textContent).toContain("Show my Energy meters (2)");
+    // No tip about charts while there are none.
+    expect(el.shadowRoot!.querySelector(".hint")).toBeNull();
+    show.click();
+    await el.updateComplete;
+    expect(el.rows().sort()).toEqual(["sensor.gas", "sensor.water"]);
+    window.localStorage.clear();
+  });
+
+  it("picks meters, not money, for a first visit", () => {
+    const { hass } = fakeHass();
+    hass.states["sensor.cost"] = {
+      entity_id: "sensor.cost",
+      state: "3.2",
+      attributes: { device_class: "monetary", state_class: "total" },
+    } as never;
+    expect(
+      firstRunEntities(hass, ["sensor.cost", "sensor.gas", "sensor.nope"])
+    ).toEqual(["sensor.gas"]);
   });
 
   it("keeps a chart when the period moves to a time with no annotations", async () => {
@@ -183,15 +223,17 @@ describe("annotations-timeline", () => {
     );
     await until(() => el["_draft"]?.id === "a1", "editing the shower");
     el["_draft"] = null;
-    const add = [...el.shadowRoot!.querySelectorAll("button")].find((b) =>
-      b.textContent?.includes("New annotation")
-    )!;
-    add.click();
+    // Without a pointer: + Add annotation, a moment now; the charted
+    // entities are offered in the editor.
+    el.shadowRoot!.querySelector<HTMLButtonElement>(
+      "button.add-general"
+    )!.click();
     await el.updateComplete;
-    expect(el["_draft"]).toMatchObject({
-      entity_ids: ["sensor.gas"],
-      end: null,
-    });
+    expect(el["_draft"]).toMatchObject({ entity_ids: [], end: null });
+    const editor = el.shadowRoot!.querySelector(
+      "annotation-editor"
+    ) as AnnotationEditor;
+    expect(editor.candidates).toContain("sensor.gas");
   });
 
   it("lets you remove an automatic row and add another entity", async () => {

@@ -257,6 +257,12 @@ describe("adding entities and views", () => {
       el.shadowRoot!.querySelector("button.clear-charts") as HTMLButtonElement
     ).click();
     await el.updateComplete;
+    // It asks first.
+    expect(el.rows()).toHaveLength(2);
+    (
+      el.shadowRoot!.querySelector("button.confirm-clear") as HTMLButtonElement
+    ).click();
+    await el.updateComplete;
     expect(el.rows()).toEqual([]);
   });
 
