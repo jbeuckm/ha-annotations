@@ -8,6 +8,7 @@ import {
   chartMetric,
   chartScale,
   costText,
+  headline,
   type ChartMetric,
 } from "../lib/totals";
 import type { HassLike, Totals, TotalsPeriod, TotalsRow } from "../lib/types";
@@ -268,6 +269,76 @@ export class AnnotationsTotals extends LitElement {
       }
       .used-inline {
         display: none;
+      }
+      .headline {
+        margin: 12px 0 4px;
+        padding: 12px 16px;
+        border-radius: var(--ha-card-border-radius, 12px);
+        border: 1px solid var(--divider-color, #ddd);
+        background: var(--card-background-color, #fff);
+      }
+      .headline .lead {
+        margin: 0 0 8px;
+        display: flex;
+        flex-wrap: wrap;
+        align-items: baseline;
+        gap: 4px 8px;
+        font-size: 1.05em;
+      }
+      .headline .figure {
+        font-size: 1.35em;
+        font-variant-numeric: tabular-nums;
+      }
+      .headline .figure.before {
+        font-size: 1.1em;
+        font-weight: 500;
+      }
+      .kinds {
+        list-style: none;
+        margin: 0;
+        padding: 0;
+        display: grid;
+        gap: 4px;
+      }
+      .kind {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: baseline;
+        gap: 2px 8px;
+        font-variant-numeric: tabular-nums;
+      }
+      .kind .dot {
+        width: 10px;
+        height: 10px;
+        border-radius: 50%;
+        align-self: center;
+        background: var(--secondary-text-color, #888);
+      }
+      .kind.electricity .dot {
+        background: var(--energy-grid-consumption-color, #488fc2);
+      }
+      .kind.gas .dot {
+        background: var(--energy-gas-color, #8e021b);
+      }
+      .kind.water .dot {
+        background: var(--energy-water-color, #00bcd4);
+      }
+      .kind-name {
+        font-weight: 500;
+        min-width: 6.5em;
+      }
+      .headline .small {
+        margin: 6px 0 0;
+        font-size: 0.8em;
+      }
+      .new-chip {
+        display: inline-block;
+        padding: 0 8px;
+        border-radius: 10px;
+        font-size: 0.8em;
+        font-style: normal;
+        border: 1px solid var(--divider-color, #ccc);
+        color: var(--secondary-text-color);
       }
       .up {
         color: var(--error-color, #db4437);
@@ -610,18 +681,24 @@ export class AnnotationsTotals extends LitElement {
       r.previous.count > 0 ||
       r.previous.cost != null ||
       Object.values(r.previous.amounts ?? {}).some((v) => v > 0);
+    const has =
+      r.count > 0 ||
+      r.cost != null ||
+      Object.values(r.amounts ?? {}).some((v) => v > 0);
     const cost = costText(r, locale);
-    const change =
-      r.change.cost && (r.previous.cost != null || !had)
+    // A delta only beside a figure before; otherwise a small "new" chip.
+    const change = !had
+      ? ""
+      : r.change.cost && r.previous.cost != null
         ? changeText(
             r.change.cost,
             (n) =>
               formatCost(n, r.currency ?? r.previous.currency ?? "USD", locale),
-            r.previous.cost != null
+            true
           )
         : r.unlabeled
           ? ""
-          : changeText(r.change.count, (n) => `${n}×`, had);
+          : changeText(r.change.count, (n) => `${n}×`, true);
     const direction =
       (r.change.cost?.abs ?? r.change.count?.abs ?? 0) > 0 ? "up" : "down";
     const units = this._totals?.units ?? {};
@@ -630,13 +707,19 @@ export class AnnotationsTotals extends LitElement {
       text && f.hourly ? `${text} (≈ hourly)` : text;
     const used = hourly(r, amountsText(r.amounts, units, name, locale));
     const opts = timeOpts(this.hass);
-    const before = [
-      r.unlabeled ? "" : `${r.previous.count}×`,
-      hourly(r.previous, amountsText(r.previous.amounts, units, name, locale)),
-      costText(r.previous, locale),
-    ]
-      .filter((p) => p)
-      .join(" · ");
+    // What it was before, only when there was something: no "0×" rows.
+    const before = had
+      ? [
+          r.unlabeled || !r.previous.count ? "" : `${r.previous.count}×`,
+          hourly(
+            r.previous,
+            amountsText(r.previous.amounts, units, name, locale)
+          ),
+          costText(r.previous, locale),
+        ]
+          .filter((p) => p)
+          .join(" · ")
+      : "";
     return html`<tr class=${r.unlabeled ? "unlabeled" : ""}>
       <td>
         ${r.label}
@@ -700,16 +783,18 @@ export class AnnotationsTotals extends LitElement {
           : nothing}
       </td>
       <td class="num change">
-        ${change
-          ? html`<span
-              class=${r.change.cost &&
-              change !== "no change" &&
-              change !== "new"
-                ? direction
-                : "new-or-same"}
-              >${change}</span
+        ${!had && has
+          ? html`<span class="new-chip" title="Nothing ${this._lastText()}"
+              >new</span
             >`
-          : nothing}
+          : change
+            ? html`<span
+                class=${r.change.cost && change !== "no change"
+                  ? direction
+                  : "new-or-same"}
+                >${change}</span
+              >`
+            : nothing}
         ${before
           ? html`<span class="sub"
               >${this._lastText()}${this._totals?.so_far ? ", same time" : ""}:
@@ -718,6 +803,69 @@ export class AnnotationsTotals extends LitElement {
           : nothing}
       </td>
     </tr>`;
+  }
+
+  /** "This week so far $12.30 vs last week, same time $10.95 (+12%)",
+   * then each meter type's use and cost, labelled or not. */
+  private _headline(t: Totals) {
+    const hass = this.hass!;
+    const locale = hass.locale?.language;
+    const found = headline(
+      t.meters ?? [],
+      (id) => entityName(hass, id),
+      locale
+    );
+    if (!found) return nothing;
+    const inProgress = t.end > Date.now();
+    const word = this._periodWord();
+    const thisText =
+      this._period === "day"
+        ? inProgress
+          ? "Today so far"
+          : this._rangeText(t.start, t.end)
+        : inProgress
+          ? this._soFarText()
+          : this._period === "custom"
+            ? "This period"
+            : `This ${word}`;
+    const lastText = `${this._lastText()}${t.so_far ? ", same time" : ""}`;
+    const tone = (d: number) => (d > 0 ? "up" : d < 0 ? "down" : "");
+    return html`<section class="headline" aria-label="Totals headline">
+      <p class="lead">
+        <span class="this">${thisText}</span>
+        <strong class="figure">${found.now || "—"}</strong>
+        ${found.before
+          ? html`<span class="muted">vs ${lastText}</span>
+              <strong class="figure before">${found.before}</strong>
+              ${found.change
+                ? html`<span class="pct ${tone(found.direction)}"
+                    >(${found.change})</span
+                  >`
+                : nothing}`
+          : nothing}
+      </p>
+      <ul class="kinds">
+        ${found.lines.map(
+          (l) =>
+            html`<li class="kind ${l.kind ?? "other"}">
+              <span class="dot" aria-hidden="true"></span>
+              <span class="kind-name">${l.name}</span>
+              <span class="kind-now">${l.now}</span>
+              ${l.before
+                ? html`<span class="muted kind-before"
+                    >vs
+                    ${l.before}${l.change
+                      ? html` <span class="pct ${tone(l.direction)}"
+                          >(${l.change})</span
+                        >`
+                      : nothing}</span
+                  >`
+                : nothing}
+            </li>`
+        )}
+      </ul>
+      <p class="muted small">Labelled and unlabeled use together.</p>
+    </section>`;
   }
 
   render() {
@@ -749,6 +897,7 @@ export class AnnotationsTotals extends LitElement {
                 ? "Costs are at the Energy dashboard's prices when each happened (grid price for electricity)."
                 : "Set prices in the Energy dashboard to see costs."}
             </p>
+            ${this._headline(t)}
             ${t.rows.length
               ? html`${this._chart(t, chartMetric(t, locale))}
                   <table>

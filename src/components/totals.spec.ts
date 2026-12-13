@@ -2,7 +2,13 @@ import { afterEach, describe, expect, it } from "vitest";
 import "./annotations-totals";
 import type { AnnotationsTotals } from "./annotations-totals";
 import { fakeHass, until } from "./test-hass";
-import { amountsText, changeText, chartMetric } from "../lib/totals";
+import {
+  amountsText,
+  changeText,
+  chartMetric,
+  headline,
+  pctText,
+} from "../lib/totals";
 import type { Totals, TotalsRow } from "../lib/types";
 
 const DAY = 86_400_000;
@@ -126,6 +132,12 @@ describe("annotations-totals", () => {
     expect(rows[0]).toContain("last week: 5× · 100 gal · 90 ft³ · $2.18");
     expect(rows[1]).toContain("1 one-off");
     expect(rows[1]).toContain("new");
+    // Nothing before: a "new" chip only, no "last week: 0×" line.
+    expect(rows[1]).not.toContain("0×");
+    expect(rows[1]).not.toContain("last week");
+    expect(
+      el.shadowRoot!.querySelectorAll("tbody tr")[1].querySelector(".new-chip")
+    ).not.toBeNull();
     // Nothing before is not a rise: "new" is neutral, not red.
     const fresh = el.shadowRoot!.querySelectorAll("tbody tr")[1];
     expect(fresh.querySelector(".change .up")).toBeNull();
@@ -327,6 +339,73 @@ describe("annotations-totals", () => {
       "Times annotated"
     );
     expect(text(el)).toContain("+2× (+40%)");
+  });
+});
+
+describe("Totals headline", () => {
+  const meters = [
+    {
+      entity_id: "sensor.grid",
+      kind: "electricity",
+      unit: "kWh",
+      now: { amount: 120, cost: 30, currency: "USD" },
+      previous: { amount: 100, cost: 25, currency: "USD" },
+    },
+    {
+      entity_id: "sensor.gas",
+      kind: "gas",
+      unit: "ft³",
+      now: { amount: 412, cost: 4.94, currency: "USD" },
+      previous: { amount: 500, cost: 6, currency: "USD" },
+    },
+    {
+      entity_id: "sensor.water",
+      kind: "water",
+      unit: "gal",
+      now: { amount: 35, cost: null, currency: null },
+      previous: null,
+    },
+  ];
+
+  it("adds up the cost, and gives a line per meter type", () => {
+    const h = headline(meters, (id) => id, "en-US")!;
+    expect(h.now).toBe("$34.94");
+    expect(h.before).toBe("$31.00");
+    expect(h.change).toBe("+13%");
+    expect(h.direction).toBe(1);
+    expect(h.lines.map((l) => l.name)).toEqual(["Electricity", "Gas", "Water"]);
+    expect(h.lines[1].now).toBe("412 ft³ · $4.94");
+    expect(h.lines[1].change).toBe("−18%");
+    // Nothing before: no delta.
+    expect(h.lines[2].before).toBe("");
+    expect(h.lines[2].change).toBe("");
+  });
+
+  it("names each meter when a kind has two, and never adds them", () => {
+    const two = [meters[0], { ...meters[0], entity_id: "sensor.solar_house" }];
+    const h = headline(two, (id) => `Name of ${id}`, "en-US")!;
+    expect(h.lines.map((l) => l.name)).toEqual([
+      "Name of sensor.grid",
+      "Name of sensor.solar_house",
+    ]);
+  });
+
+  it("says a percent only with something before", () => {
+    expect(pctText(5, null)).toBe("");
+    expect(pctText(5, 0)).toBe("");
+    expect(pctText(5, 5)).toBe("±0%");
+    expect(pctText(4, 5)).toBe("−20%");
+  });
+
+  it("heads the table with this period beside the last", async () => {
+    const { el } = await mount({ ...TOTALS, meters, so_far: true });
+    const lead = el.shadowRoot!.querySelector(".headline .lead");
+    const said = (lead?.textContent ?? "").replace(/\s+/g, " ");
+    expect(said).toContain("$34.94");
+    expect(said).toContain("vs last week, same time");
+    expect(said).toContain("$31.00");
+    expect(said).toContain("(+13%)");
+    expect(el.shadowRoot!.querySelectorAll(".kinds li")).toHaveLength(3);
   });
 });
 

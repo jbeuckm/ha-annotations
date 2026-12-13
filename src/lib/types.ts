@@ -165,6 +165,26 @@ export interface Totals {
   /** Each meter's unit in `amounts`. */
   units: Record<string, string>;
   rows: TotalsRow[];
+  /** Each meter's whole use and cost, labelled or not: the headline.
+   * Absent from servers before 0.5.0. */
+  meters?: TotalsMeter[];
+}
+
+/** One meter's whole use and cost over a period (labelled or not). */
+export interface TotalsMeterFigures {
+  amount: number;
+  cost: number | null;
+  currency: string | null;
+  partial_since?: number | null;
+}
+
+export interface TotalsMeter {
+  entity_id: string;
+  /** "electricity", "gas", "water", or null for another meter. */
+  kind: string | null;
+  unit: string;
+  now: TotalsMeterFigures | null;
+  previous: TotalsMeterFigures | null;
 }
 
 /** One meter's own part of an annotation on several. */

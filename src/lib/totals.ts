@@ -1,6 +1,13 @@
 import { niceTicks } from "./axis";
 import { formatCost } from "./format";
-import type { Change, Totals, TotalsFigures, TotalsRow } from "./types";
+import type {
+  Change,
+  Totals,
+  TotalsFigures,
+  TotalsMeter,
+  TotalsMeterFigures,
+  TotalsRow,
+} from "./types";
 
 /** "120 gal · 45 ft³ · 10.2 kWh": each meter's use, units in a steady
  * order. Never added across meters: two meters of one unit (a gateway's
@@ -123,4 +130,121 @@ export function chartScale(
   const { ticks } = niceTicks(0, top || 1, 5);
   const clean = ticks.filter((t) => t >= 0);
   return { ticks: clean, max: clean[clean.length - 1] || 1 };
+}
+
+/** A meter type's name in the headline. */
+export const KIND_NAMES: Record<string, string> = {
+  electricity: "Electricity",
+  gas: "Gas",
+  water: "Water",
+};
+
+export interface HeadlineLine {
+  kind: string | null;
+  /** "Electricity", or the meter's name when a kind has several. */
+  name: string;
+  entity_id: string;
+  now: string;
+  before: string;
+  /** "+12%", "−3%", or "" with nothing to compare. */
+  change: string;
+  /** 1 up, −1 down, 0 the same or unknown. */
+  direction: number;
+}
+
+export interface Headline {
+  /** All meters' cost this period and the one before, when priced:
+   * "$12.30", "≥ $4.10"; "" when not. */
+  now: string;
+  before: string;
+  change: string;
+  direction: number;
+  lines: HeadlineLine[];
+}
+
+/** "+12%" from two figures; "" without a figure before. */
+export function pctText(now: number, before: number | null): string {
+  if (before == null || before <= 0) return "";
+  const pct = Math.round(((now - before) / before) * 100);
+  if (pct === 0) return "±0%";
+  return `${pct > 0 ? "+" : "−"}${Math.abs(pct)}%`;
+}
+
+function amountOf(f: TotalsMeterFigures | null, unit: string, locale?: string) {
+  if (!f) return "";
+  const v = f.amount;
+  return `${v.toLocaleString(locale, {
+    maximumFractionDigits: v >= 100 ? 0 : v >= 10 ? 1 : 2,
+  })} ${unit}`.trim();
+}
+
+function moneyOf(f: TotalsMeterFigures | null, locale?: string): string {
+  if (!f || f.cost == null || !f.currency) return "";
+  const money = formatCost(f.cost, f.currency, locale);
+  return f.partial_since ? `≥ ${money}` : money;
+}
+
+/** The Totals headline: what all the meters cost this period beside the
+ * period before, then a line per meter type ("Gas 412 ft³ · $4.94"), its
+ * labelled and unlabeled use together. A kind with several meters lists
+ * each by name; amounts are never added across meters. */
+export function headline(
+  meters: TotalsMeter[],
+  name: (entityId: string) => string,
+  locale?: string
+): Headline | null {
+  const shown = meters.filter((m) => m.now || m.previous);
+  if (!shown.length) return null;
+  const perKind = new Map<string, number>();
+  for (const m of shown)
+    perKind.set(
+      m.kind ?? m.entity_id,
+      (perKind.get(m.kind ?? m.entity_id) ?? 0) + 1
+    );
+  const lines = shown.map((m): HeadlineLine => {
+    const several = (perKind.get(m.kind ?? m.entity_id) ?? 0) > 1;
+    const kindName = m.kind ? KIND_NAMES[m.kind] : undefined;
+    const label = !kindName || several ? name(m.entity_id) : kindName;
+    const join = (f: TotalsMeterFigures | null) =>
+      [amountOf(f, m.unit, locale), moneyOf(f, locale)]
+        .filter((p) => p)
+        .join(" · ");
+    const priced = m.now?.cost != null && m.previous?.cost != null;
+    const now = priced ? m.now!.cost! : (m.now?.amount ?? 0);
+    const before = priced ? m.previous!.cost! : (m.previous?.amount ?? null);
+    return {
+      kind: m.kind,
+      name: label,
+      entity_id: m.entity_id,
+      now: join(m.now) || "—",
+      before: join(m.previous),
+      change: pctText(now, before),
+      direction: before == null ? 0 : Math.sign(now - before),
+    };
+  });
+  const sum = (key: "now" | "previous") => {
+    const priced = shown.filter((m) => m[key]?.cost != null);
+    if (!priced.length) return null;
+    const currency = priced[0][key]!.currency;
+    if (!currency || priced.some((m) => m[key]!.currency !== currency))
+      return null;
+    return {
+      cost: priced.reduce((a, m) => a + (m[key]!.cost ?? 0), 0),
+      currency,
+      partial: priced.some((m) => m[key]!.partial_since),
+    };
+  };
+  const a = sum("now");
+  const b = sum("previous");
+  const text = (s: typeof a) =>
+    s
+      ? `${s.partial ? "≥ " : ""}${formatCost(s.cost, s.currency, locale)}`
+      : "";
+  return {
+    now: text(a),
+    before: text(b),
+    change: a && b ? pctText(a.cost, b.cost) : "",
+    direction: a && b ? Math.sign(a.cost - b.cost) : 0,
+    lines,
+  };
 }
