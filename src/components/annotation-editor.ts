@@ -127,6 +127,12 @@ export class AnnotationEditor extends LitElement {
     css`
       :host {
         display: block;
+        /* Laid out by its own width, not the window's: in a narrow card on
+           a wide screen it stays in one column. */
+        container-type: inline-size;
+        box-sizing: border-box;
+        max-width: 100%;
+        overflow-wrap: anywhere;
         padding: 12px 16px;
         border-top: 1px solid var(--divider-color, #e0e0e0);
         background: var(--secondary-background-color, #f7f7f7);
@@ -136,7 +142,18 @@ export class AnnotationEditor extends LitElement {
         gap: 8px;
         grid-template-columns: 1fr;
       }
-      @media (min-width: 640px) {
+      input,
+      textarea,
+      select {
+        box-sizing: border-box;
+        min-width: 0;
+        max-width: 100%;
+      }
+      .grid > label > input,
+      .grid > label > textarea {
+        width: 100%;
+      }
+      @container (min-width: 640px) {
         .grid {
           grid-template-columns: 1fr 1fr;
         }
