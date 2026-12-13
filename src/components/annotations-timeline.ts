@@ -1926,6 +1926,9 @@ export class AnnotationsTimeline extends LitElement {
   }
 
   private _onEdit(ev: CustomEvent) {
+    // A tap meant for the save note's Show, landing just as the note went:
+    // it would open whatever band was under it, not the one saved.
+    if (Date.now() - this._savedGoneAt < 700) return;
     const chart = ev.target as { entityId?: string } | null;
     this.edit(
       (ev.detail as { annotation: Annotation }).annotation,
@@ -2032,7 +2035,10 @@ export class AnnotationsTimeline extends LitElement {
     this._closeEditor();
     window.clearTimeout(this._savedTimer);
     this._saved = { annotation, undo };
-    this._savedTimer = window.setTimeout(() => (this._saved = null), 8000);
+    this._savedTimer = window.setTimeout(() => {
+      this._saved = null;
+      this._savedGoneAt = Date.now();
+    }, 8000);
     this._flashOn(annotation.id);
   };
 
@@ -2045,6 +2051,8 @@ export class AnnotationsTimeline extends LitElement {
 
   /** The annotation just saved: zoomed to (unless already in view) and
    * highlighted. */
+  private _savedGoneAt = 0;
+
   private _showSaved() {
     const a = this._saved?.annotation;
     if (!a) return;

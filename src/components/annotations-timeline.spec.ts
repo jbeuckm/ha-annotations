@@ -325,6 +325,19 @@ describe("annotations-timeline", () => {
     window.localStorage.clear();
   });
 
+  it("doesn't open a band tapped as the save note goes", async () => {
+    const { el } = await mount({
+      "annotations/list": () => ({ annotations: [SHOWER] }),
+    });
+    await el.updateComplete;
+    el["_savedGoneAt"] = Date.now();
+    el["_onEdit"](
+      new CustomEvent("edit-annotation", { detail: { annotation: SHOWER } })
+    );
+    await el.updateComplete;
+    expect(el["_draft"]?.id).not.toBe(SHOWER.id);
+  });
+
   it("names the faint past line as the Compare menu does", async () => {
     const { el } = await mount();
     await el.updateComplete;

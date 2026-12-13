@@ -7606,8 +7606,10 @@ var No = class extends T {
 			this._closeEditor(), window.clearTimeout(this._savedTimer), this._saved = {
 				annotation: t,
 				undo: n
-			}, this._savedTimer = window.setTimeout(() => this._saved = null, 8e3), this._flashOn(t.id);
-		}, this.entities = null, this.hours = 24, this.range = Mn(24 * O, Date.now()), this.chartHeight = null, this.syncUrl = !1, this._focus = null, this._heights = {}, this._focusHeight = null, this._full = !1, this._annotations = [], this._history = {}, this._added = [], this._removed = [], this._draft = null, this._live = null, this._labels = [], this._adding = !1, this._views = [], this._view = null, this._viewRows = null, this._naming = !1, this._loading = !1, this._changes = {}, this._showChanges = !1, this._editorAt = null, this._addError = "", this._totals = [], this._prices = {}, this._flash = null, this._saved = null, this._uses = [], this._hint = !1, this._confirmClear = !1, this._energy = [], this._recentOpen = !1, this._compare = null, this._compared = null, this._ghost = {};
+			}, this._savedTimer = window.setTimeout(() => {
+				this._saved = null, this._savedGoneAt = Date.now();
+			}, 8e3), this._flashOn(t.id);
+		}, this._savedGoneAt = 0, this.entities = null, this.hours = 24, this.range = Mn(24 * O, Date.now()), this.chartHeight = null, this.syncUrl = !1, this._focus = null, this._heights = {}, this._focusHeight = null, this._full = !1, this._annotations = [], this._history = {}, this._added = [], this._removed = [], this._draft = null, this._live = null, this._labels = [], this._adding = !1, this._views = [], this._view = null, this._viewRows = null, this._naming = !1, this._loading = !1, this._changes = {}, this._showChanges = !1, this._editorAt = null, this._addError = "", this._totals = [], this._prices = {}, this._flash = null, this._saved = null, this._uses = [], this._hint = !1, this._confirmClear = !1, this._energy = [], this._recentOpen = !1, this._compare = null, this._compared = null, this._ghost = {};
 	}
 	static {
 		this.styles = [q, o`
@@ -8631,6 +8633,7 @@ var No = class extends T {
 		};
 	}
 	_onEdit(e) {
+		if (Date.now() - this._savedGoneAt < 700) return;
 		let t = e.target;
 		this.edit(e.detail.annotation, t?.entityId);
 	}
