@@ -286,6 +286,16 @@ export class AnnotationsTotals extends LitElement {
         gap: 4px 8px;
         font-size: 1.05em;
       }
+      .headline .lead-before {
+        margin: -4px 0 10px;
+        display: flex;
+        flex-wrap: wrap;
+        align-items: baseline;
+        gap: 2px 8px;
+      }
+      .headline .how {
+        flex-basis: 100%;
+      }
       .headline .figure {
         font-size: 1.35em;
         font-variant-numeric: tabular-nums;
@@ -821,20 +831,41 @@ export class AnnotationsTotals extends LitElement {
           : this._period === "custom"
             ? "This period"
             : `This ${word}`;
-    const lastText = `${this._lastText()}${t.so_far ? ", same time" : ""}`;
+    const last = this._lastText();
+    const beforeText = `${last[0].toUpperCase()}${last.slice(1)}${
+      t.so_far ? " by now" : ""
+    }`;
+    const notes = [
+      ...(found.beforeNote.hourly ? ["≈ from hourly statistics"] : []),
+      ...(found.beforeNote.approx ? ["≈ at the earliest known price"] : []),
+      ...(found.beforeNote.from != null
+        ? [
+            `readings only from ${dateText(found.beforeNote.from, timeOpts(hass))}`,
+          ]
+        : []),
+    ];
     const tone = (d: number) => (d > 0 ? "up" : d < 0 ? "down" : "");
     return html`<section class="headline" aria-label="Totals headline">
       <p class="lead">
         <span class="this">${thisText}</span>
         <strong class="figure">${found.now || "—"}</strong>
+      </p>
+      <p class="lead-before">
+        <span class="muted">${beforeText}:</span>
         ${found.before
-          ? html`<span class="muted">vs ${lastText}</span>
-              <strong class="figure prev-figure">${found.before}</strong>
+          ? html`<strong class="figure prev-figure">${found.before}</strong>
               ${found.change
                 ? html`<span class="pct ${tone(found.direction)}"
                     >(${found.change})</span
                   >`
                 : nothing}`
+          : html`<span class="reason"
+              >${found.beforeReason === "no price"
+                ? "no price to compare (amounts below)"
+                : "no readings"}</span
+            >`}
+        ${notes.length
+          ? html`<span class="muted small how">${notes.join(" · ")}</span>`
           : nothing}
       </p>
       <ul class="kinds">
@@ -864,7 +895,7 @@ export class AnnotationsTotals extends LitElement {
             </li>`
         )}
       </ul>
-      <p class="muted small">Labelled and unlabeled use together.</p>
+      <p class="muted small">Labeled and unlabeled use together.</p>
     </section>`;
   }
 

@@ -45,7 +45,7 @@ export function amountsText(
 export function costText(f: TotalsFigures, locale?: string): string {
   if (f.cost == null || !f.currency) return "";
   const money = formatCost(f.cost, f.currency, locale);
-  return f.partial_since ? `≥ ${money}` : money;
+  return f.partial_since ? `≥ ${money}` : f.approx ? `≈ ${money}` : money;
 }
 
 /** "+$0.20 (+50%)", "−2 (−40%)", "new", or "" with nothing to compare. */
@@ -160,6 +160,12 @@ export interface Headline {
   change: string;
   direction: number;
   lines: HeadlineLine[];
+  /** Why there is no figure before: "no readings" (nothing recorded
+   * then) or "no price" (use, but nothing to price it); "" with one. */
+  beforeReason: "" | "no readings" | "no price";
+  /** How the figure before was had: from hourly statistics, at the
+   * earliest known price, from a date in the period. */
+  beforeNote: { hourly: boolean; approx: boolean; from: number | null };
 }
 
 /** "+12%" from two figures; "" without a figure before. */
@@ -181,7 +187,7 @@ function amountOf(f: TotalsMeterFigures | null, unit: string, locale?: string) {
 function moneyOf(f: TotalsMeterFigures | null, locale?: string): string {
   if (!f || f.cost == null || !f.currency) return "";
   const money = formatCost(f.cost, f.currency, locale);
-  return f.partial_since ? `≥ ${money}` : money;
+  return f.partial_since ? `≥ ${money}` : f.approx ? `≈ ${money}` : money;
 }
 
 /** The Totals headline: what all the meters cost this period beside the
@@ -206,7 +212,12 @@ export function headline(
     const kindName = m.kind ? KIND_NAMES[m.kind] : undefined;
     const label = !kindName || several ? name(m.entity_id) : kindName;
     const join = (f: TotalsMeterFigures | null) =>
-      [amountOf(f, m.unit, locale), moneyOf(f, locale)]
+      [
+        f?.hourly
+          ? `≈ ${amountOf(f, m.unit, locale)}`
+          : amountOf(f, m.unit, locale),
+        moneyOf(f, locale),
+      ]
         .filter((p) => p)
         .join(" · ");
     // By cost when both sides are wholly priced, else by amount.
@@ -237,14 +248,19 @@ export function headline(
       cost: priced.reduce((a, m) => a + (m[key]!.cost ?? 0), 0),
       currency,
       partial: priced.some((m) => m[key]!.partial_since),
+      approx: priced.some((m) => m[key]!.approx || m[key]!.hourly),
     };
   };
   const a = sum("now");
   const b = sum("previous");
   const text = (s: typeof a) =>
     s
-      ? `${s.partial ? "≥ " : ""}${formatCost(s.cost, s.currency, locale)}`
+      ? `${s.partial ? "≥ " : s.approx ? "≈ " : ""}${formatCost(s.cost, s.currency, locale)}`
       : "";
+  const had = shown.filter((m) => m.previous);
+  const froms = had
+    .map((m) => m.previous!.from_ms ?? null)
+    .filter((t): t is number => t != null);
   return {
     now: text(a),
     before: text(b),
@@ -254,5 +270,11 @@ export function headline(
     direction:
       a && b && !a.partial && !b.partial ? Math.sign(a.cost - b.cost) : 0,
     lines,
+    beforeReason: b ? "" : had.length ? "no price" : "no readings",
+    beforeNote: {
+      hourly: had.some((m) => m.previous!.hourly),
+      approx: had.some((m) => !!m.previous!.approx),
+      from: froms.length ? Math.max(...froms) : null,
+    },
   };
 }

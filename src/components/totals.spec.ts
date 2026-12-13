@@ -400,9 +400,12 @@ describe("Totals headline", () => {
   it("heads the table with this period beside the last", async () => {
     const { el } = await mount({ ...TOTALS, meters, so_far: true });
     const lead = el.shadowRoot!.querySelector(".headline .lead");
-    const said = (lead?.textContent ?? "").replace(/\s+/g, " ");
-    expect(said).toContain("$34.94");
-    expect(said).toContain("vs last week, same time");
+    expect(lead?.textContent).toContain("$34.94");
+    // Always a second line: last week to this point, or why not.
+    const said = (
+      el.shadowRoot!.querySelector(".headline .lead-before")?.textContent ?? ""
+    ).replace(/\s+/g, " ");
+    expect(said).toContain("Last week by now:");
     expect(said).toContain("$31.00");
     expect(said).toContain("(+13%)");
     expect(el.shadowRoot!.querySelectorAll(".kinds li")).toHaveLength(3);
@@ -569,5 +572,49 @@ describe("Totals headline, partly priced", () => {
     expect(found.before).toBe("≥ $0.00");
     expect(found.change).toBe("");
     expect(found.lines[0].change).toBe("+35%");
+  });
+});
+
+describe("Totals headline, before the readings", () => {
+  const meter = (previous: Record<string, unknown> | null) => ({
+    entity_id: "sensor.gas",
+    kind: "gas",
+    unit: "ft³",
+    now: { amount: 400, cost: 17.74, currency: "USD", partial_since: null },
+    previous: previous as never,
+  });
+
+  it("says plainly when last week had no readings", async () => {
+    const { headline } = await import("../lib/totals");
+    const found = headline([meter(null)], (id) => id, "en-US")!;
+    expect(found.before).toBe("");
+    expect(found.beforeReason).toBe("no readings");
+  });
+
+  it("marks last week from hourly statistics and the earliest price as ≈", async () => {
+    const { headline } = await import("../lib/totals");
+    const found = headline(
+      [
+        meter({
+          amount: 380,
+          cost: 16.2,
+          currency: "USD",
+          partial_since: null,
+          hourly: true,
+          approx: "earliest",
+          from_ms: null,
+        }),
+      ],
+      (id) => id,
+      "en-US"
+    )!;
+    expect(found.before).toBe("≈ $16.20");
+    expect(found.beforeNote).toEqual({
+      hourly: true,
+      approx: true,
+      from: null,
+    });
+    expect(found.lines[0].before).toBe("≈ 380 ft³ · ≈ $16.20");
+    expect(found.change).toBe("+10%");
   });
 });
