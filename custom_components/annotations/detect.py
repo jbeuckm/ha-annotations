@@ -232,6 +232,10 @@ def background(
         length = change["end_ms"] - change["start_ms"]
         shortest, longest = NOTABLE_RUN_MS
         small = unit in ("w", "kw") and watts < min_watts
+        if change.get("block") and not small and length >= shortest:
+            # A sustained block above the minimum (a heater on for hours) is
+            # always marked on its own, however long.
+            return False
         return small or not shortest <= length <= longest
     fam = family(attributes)
     if fam and fam[0] == "gas" and change.get("kind") == "usage":

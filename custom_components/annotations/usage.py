@@ -101,12 +101,25 @@ def _rank(
     def contained(c: dict) -> bool:
         return start <= c["start_ms"] and c["end_ms"] <= end
 
+    def iou(c: dict) -> float:
+        """How well a change covers the selection: overlap over union."""
+        inter = min(c["end_ms"], end) - max(c["start_ms"], start)
+        union = max(c["end_ms"], end) - min(c["start_ms"], start)
+        return max(0.0, inter) / union if union > 0 else 0.0
+
+    for c in candidates:
+        length = end - start
+        inter = min(c["end_ms"], end) - max(c["start_ms"], start)
+        # The share of the selection the change covers, for "keep the
+        # selection" when no single change covers much of it.
+        c["cover"] = round(max(0.0, inter) / length, 3) if length > 0 else 0.0
+        c["inside"] = contained(c)
     if end - start <= NEAREST_WINDOW_MS:
         key = lambda c: (not overlaps(c), distance(c), -size(c))  # noqa: E731
     else:
-        # Across a wide drag, what you dragged over beats something that
-        # only reaches into it from outside.
-        key = lambda c: (not overlaps(c), not contained(c), -size(c), distance(c))  # noqa: E731
+        # Across a wide drag, the change that best covers the selection wins:
+        # a 4.5 h heater, not an 8 min furnace blip inside it.
+        key = lambda c: (not overlaps(c), -round(iou(c), 2), -size(c), distance(c))  # noqa: E731
     return sorted(candidates, key=key)
 
 
@@ -152,7 +165,19 @@ def propose_spans(
                         "change": round(run["change"], 3),
                     }
                 )
-    return _rank(candidates, window, around_ms)[:limit]
+    ranked = _rank(candidates, window, around_ms)
+    out = ranked[:limit]
+    inside = [c for c in ranked if c.get("inside")]
+    if inside:
+        # Offered as "Snap to the biggest change inside" when the selection
+        # is longer than any one change.
+        biggest = max(
+            inside, key=lambda c: abs(c.get("amount") or c.get("change") or 0)
+        )
+        biggest["biggest_inside"] = True
+        if biggest not in out:
+            out.append(biggest)
+    return out
 
 
 _POWER_UNITS = {"w", "kw", "mw"}

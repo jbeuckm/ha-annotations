@@ -24,6 +24,9 @@ SAME_SIZE = 0.1  # Ups this much further off than the best fit still count.
 # A rise is paired with a fall at most this much later. Longer "runs" are a
 # load that changed while something else came and went, not one appliance.
 MAX_RUN_MS = 3 * 3_600_000
+# A block is checked reading by reading (held high from rise to fall), so it
+# may be longer: a space heater left on all afternoon.
+BLOCK_MAX_MS = 12 * 3_600_000
 # Runs of about the same draw this close together are one appliance cycling
 # on its thermostat (an oven or dryer element): one block, not many kettles.
 CYCLE_GAP_MS = 5 * 60_000
@@ -253,7 +256,7 @@ def _block(pts: list[tuple[float, float]], up: dict[str, Any]) -> dict[str, Any]
             break
         energy += (v - base) * (t_next - t) / 3_600_000
         last = v
-    if end is None or last is None or not HOLD_MS <= end - start <= MAX_RUN_MS:
+    if end is None or last is None or not HOLD_MS <= end - start <= BLOCK_MAX_MS:
         return None
     fall = last - next(v for t, v in inside if t == end)
     hours = (end - start) / 3_600_000

@@ -11,18 +11,22 @@ import {
   entityName,
   formatAmount,
   formatDraw,
+  formatEnergy,
+  energyReadout,
+  isPowerUnit,
   entityUnit,
   fromLocalInput,
   parseTags,
   toLocalInput,
   guessReasons,
 } from "../lib/format";
-import { clockSpan, dateText, timeOpts } from "../lib/axis";
+import { clockSpan, dateText, duration, timeOpts } from "../lib/axis";
 import type {
   AnnotationDraft,
   DraftPart,
   FoundPart,
   HassLike,
+  SpanProposal,
   Suggestion,
 } from "../lib/types";
 import { buttonStyles } from "./shared-styles";
@@ -58,6 +62,7 @@ export class AnnotationEditor extends LitElement {
     _guesses: { state: true },
     _confirming: { state: true },
     _hints: { state: true },
+    _biggest: { state: true },
   };
 
   declare hass?: HassLike;
@@ -83,6 +88,9 @@ export class AnnotationEditor extends LitElement {
   private _hintAnchor: FoundPart | null = null;
   private _guessFor = "";
   private _amount: number | null = null;
+  /** After a long selection was kept: the biggest change inside it. */
+  declare _biggest: SpanProposal | null;
+  private _peak: number | null = null;
   private _parts: AnnotationDraft["parts"] = undefined;
   private _loadedFor: AnnotationDraft | null = null;
 
@@ -102,6 +110,7 @@ export class AnnotationEditor extends LitElement {
     this._guesses = [];
     this._confirming = false;
     this._hints = [];
+    this._biggest = null;
   }
 
   static styles = [
@@ -208,9 +217,11 @@ export class AnnotationEditor extends LitElement {
       this._end = this.draft.end;
       this._entities = [...this.draft.entity_ids];
       this._amount = this.draft.amount ?? null;
+      this._peak = null;
       this._parts = this.draft.parts;
       this._error = "";
       this._snapped = "";
+      this._biggest = null;
       this._guesses = [];
       this._guessFor = "";
       this._confirming = false;
@@ -409,42 +420,29 @@ export class AnnotationEditor extends LitElement {
     }
   }
 
-  /** Narrow a rough selection to the change inside it. On several meters,
-   * each one's own change near it: the span then covers all of them. */
+  /** Narrow a rough selection to the change that best covers it. On
+   * several meters, each one's own change near it: the span then covers
+   * all of them. A long selection that no single change covers stays as it
+   * is, with "Snap to the biggest change inside" offered instead. */
   async snap(): Promise<void> {
     if (!this.hass || !this._entities.length) return;
     const entityId = this._entities[0];
     const end = this._end ?? this._start + 30 * 60_000;
     const start = this._end === null ? this._start - 30 * 60_000 : this._start;
+    this._biggest = null;
     try {
-      const [best] = await proposeSpans(this.hass, entityId, start, end);
-      if (this._entities.length > 1) {
-        const found = best && best.end_ms > best.start_ms;
-        await this._snapParts(
-          found ? best.start_ms : start,
-          found ? best.end_ms : end
-        );
-      } else if (!best) {
-        this._snapped = "No clear change in that span.";
-        return;
-      } else {
-        this._start = best.start_ms;
-        this._end = best.end_ms > best.start_ms ? best.end_ms : null;
-        const size = best.amount ?? best.change;
-        if (best.amount !== undefined) this._amount = best.amount;
+      const spans = await proposeSpans(this.hass, entityId, start, end);
+      const [best] = spans;
+      if (
+        best &&
+        this._end !== null &&
+        keepSelection(best, this._end - this._start)
+      ) {
+        this._biggest =
+          spans.find((s) => s.biggest_inside && s.end_ms > s.start_ms) ?? null;
         this._snapped =
-          best.kind === "on_off" && best.step !== undefined
-            ? `Snapped to one appliance's on and off: ${formatDraw(
-                best.step,
-                entityUnit(this.hass, entityId)
-              )} for ${Math.round((best.end_ms - best.start_ms) / 60_000)} min.`
-            : size === undefined
-              ? `Snapped to the ${best.kind}.`
-              : `Snapped to the ${best.kind}: ${formatAmount(
-                  size,
-                  entityUnit(this.hass, entityId)
-                )}.`;
-      }
+          "No single change covers this selection, so it is kept as it is.";
+      } else await this._snapTo(best, start, end);
     } catch (err) {
       this._snapped = (err as { message?: string })?.message ?? String(err);
     }
@@ -452,6 +450,54 @@ export class AnnotationEditor extends LitElement {
     // keyboard shortcuts.
     await this.updateComplete;
     this.focusLabel();
+  }
+
+  /** Snap to the biggest change inside a long selection, when asked. */
+  async snapToBiggest(): Promise<void> {
+    const biggest = this._biggest;
+    if (!biggest) return;
+    this._biggest = null;
+    await this._snapTo(biggest, this._start, this._end ?? this._start);
+    await this.updateComplete;
+    this.focusLabel();
+  }
+
+  private async _snapTo(
+    best: SpanProposal | undefined,
+    start: number,
+    end: number
+  ): Promise<void> {
+    if (!this.hass) return;
+    const entityId = this._entities[0];
+    if (this._entities.length > 1) {
+      const found = best && best.end_ms > best.start_ms;
+      await this._snapParts(
+        found ? best.start_ms : start,
+        found ? best.end_ms : end
+      );
+      return;
+    }
+    if (!best) {
+      this._snapped = "No clear change in that span.";
+      return;
+    }
+    const unit = entityUnit(this.hass, entityId);
+    this._start = best.start_ms;
+    this._end = best.end_ms > best.start_ms ? best.end_ms : null;
+    const size = best.amount ?? best.change;
+    if (best.amount !== undefined) this._amount = best.amount;
+    this._peak = null;
+    this._snapped =
+      best.kind === "on_off" && best.step !== undefined
+        ? `Snapped to one appliance's on and off: ${formatDraw(
+            best.step,
+            unit
+          )} for ${duration(best.end_ms - best.start_ms)}.`
+        : size === undefined
+          ? `Snapped to the ${best.kind}.`
+          : `Snapped to the ${best.kind}: ${formatAmount(size, unit)}.`;
+    // On a power sensor the amount is the energy over the snapped span.
+    if (isPowerUnit(unit) && this._end !== null) await this._remeasure();
   }
 
   /** Snap on several meters: each one's own change near the span (the way
@@ -513,6 +559,7 @@ export class AnnotationEditor extends LitElement {
     this._end = end === null ? null : Math.round(end);
     if (!done) return;
     this._amount = null;
+    this._peak = null;
     this._parts = undefined;
     this._snapped = "";
     void this._remeasure();
@@ -534,6 +581,7 @@ export class AnnotationEditor extends LitElement {
       if (span[0] !== this._start || span[1] !== this._end) return;
       if (this._entities.length > 1) this._parts = partsOf(found);
       this._amount = found[this._entities[0]]?.amount ?? null;
+      this._peak = found[this._entities[0]]?.peak ?? null;
       this.requestUpdate();
     } catch {
       // Measured when saved.
@@ -543,6 +591,7 @@ export class AnnotationEditor extends LitElement {
   /** A moment becomes a range (10 minutes from it), or a range a moment. */
   private _setMoment(moment: boolean) {
     this._amount = null;
+    this._peak = null;
     this._parts = undefined;
     if (moment) {
       this._end = null;
@@ -562,6 +611,7 @@ export class AnnotationEditor extends LitElement {
       amount: this._amount,
       start_ms: this._start,
       end_ms: this._end,
+      peak: this._peak,
     };
     const text = this._partAmount(id, part);
     return text ? ` · ≈${text}` : "";
@@ -586,15 +636,13 @@ export class AnnotationEditor extends LitElement {
     if (!this.hass || !part || part.amount === null) return "";
     if (part.amount === 0 && part.start_ms === null) return "no change";
     const unit = entityUnit(this.hass, id);
-    // On a power sensor the amount is energy (W·h): show the draw instead.
-    if (
-      /^k?W$/.test(unit) &&
-      part.start_ms !== null &&
-      part.end_ms !== null &&
-      part.end_ms > part.start_ms
-    ) {
-      const hours = (part.end_ms - part.start_ms) / 3_600_000;
-      return formatDraw(part.amount / hours, unit);
+    // On a power sensor the amount is energy (W·h): kWh, with the average
+    // and peak power when known.
+    if (isPowerUnit(unit)) {
+      const start = part.start_ms ?? this._start;
+      const end = part.end_ms ?? this._end;
+      if (end === null || end <= start) return formatEnergy(part.amount, unit);
+      return energyReadout(part.amount, start, end, unit, part.peak);
     }
     return formatAmount(part.amount, unit);
   }
@@ -693,6 +741,7 @@ export class AnnotationEditor extends LitElement {
               if (ms !== null && ms !== this._start) {
                 this._start = ms;
                 this._amount = null;
+                this._peak = null;
                 this._parts = undefined;
               }
             }}
@@ -723,6 +772,7 @@ export class AnnotationEditor extends LitElement {
                     if (end === null) return;
                     if (end !== this._end) {
                       this._amount = null;
+                      this._peak = null;
                       this._parts = undefined;
                     }
                     this._end = end;
@@ -842,7 +892,18 @@ export class AnnotationEditor extends LitElement {
         ? html`<div class="error" role="alert">${this._error}</div>`
         : nothing}
       ${this._snapped
-        ? html`<div class="muted">${this._snapped}</div>`
+        ? html`<div class="muted snapped">
+            ${this._snapped}
+            ${this._biggest
+              ? html`<button
+                  type="button"
+                  class="quiet snap-biggest"
+                  @click=${() => this.snapToBiggest()}
+                >
+                  Snap to the biggest change inside
+                </button>`
+              : nothing}
+          </div>`
         : nothing}
       <div class="actions">
         <button class="primary" type="submit" ?disabled=${this._busy}>
@@ -908,12 +969,26 @@ export class AnnotationEditor extends LitElement {
   }
 }
 
+/** A selection this long is longer than one change. */
+const LONG_SELECTION_MS = 90 * 60_000;
+
+/** Keep a long selection when the best change covers under half of it:
+ * it is longer than any single change. Exported for tests. */
+export function keepSelection(best: SpanProposal, length: number): boolean {
+  return length > LONG_SELECTION_MS && (best.cover ?? 1) < 0.5;
+}
+
 /** The parts to keep from annotations/parts: amount and span. */
 function partsOf(found: Record<string, FoundPart>): Record<string, DraftPart> {
   return Object.fromEntries(
     Object.entries(found).map(([id, p]) => [
       id,
-      { amount: p.amount, start_ms: p.start_ms, end_ms: p.end_ms },
+      {
+        amount: p.amount,
+        start_ms: p.start_ms,
+        end_ms: p.end_ms,
+        ...(p.peak != null ? { peak: p.peak } : {}),
+      },
     ])
   );
 }
