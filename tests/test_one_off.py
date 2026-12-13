@@ -1,4 +1,4 @@
-"""One-off annotations ("Don't learn from this"): saved like any other,
+"""One-off annotations ("One-off (don't learn from it)"): saved like any other,
 kept out of the Library, its guesses and merges."""
 
 from __future__ import annotations

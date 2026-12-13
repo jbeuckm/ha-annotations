@@ -238,7 +238,7 @@ charts, and Annotations doesn't patch them.
     6.8 kW · peak 7 kW" in the readout and the editor. Energy and cost
     meters are measured over the annotation's span (or the power sensor's
     own run).
-  - **Don't learn from this** in the editor makes a one-off (the plumber's
+  - **One-off (don't learn from it)** in the editor (the plumber's
     visit): saved and shown, but kept out of the Library and its guesses.
   - To use only Home Assistant's own screens, turn off **Show Annotations
     in the sidebar** in the options.
@@ -365,8 +365,8 @@ before or after:
   last period's figures;
 - a bar per label, cost (or amount, or times) along a titled axis, this
   period and the last;
-- **Include one-offs** (on by default) counts annotations marked "Don't
-  learn from this";
+- **Include one-offs** (on by default) counts annotations marked "One-off
+  (don't learn from it)";
 - an **Unlabeled** row: what each Energy source's meter (and any other
   annotated meter) used in the period minus what its annotations used, one-offs
   included, priced reading by reading. Cumulative meters only, for periods

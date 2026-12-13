@@ -176,7 +176,7 @@
         },
         "include_one_offs": {
           "name": "Include one-offs",
-          "description": "Count annotations marked \"Don't learn from this\"."
+          "description": "Count annotations marked \"One-off (don't learn from it)\"."
         }
       }
     }

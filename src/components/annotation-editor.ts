@@ -108,7 +108,7 @@ export class AnnotationEditor extends LitElement {
   private _amount: number | null = null;
   /** After a long selection was kept: the biggest change inside it. */
   declare _biggest: SpanProposal | null;
-  /** "Don't learn from this": a one-off. */
+  /** "One-off (don't learn from it)". */
   declare _oneOff: boolean;
   /** After "Link to this annotation": what happened ("Link copied"). */
   declare _copied: string;
@@ -1194,7 +1194,7 @@ export class AnnotationEditor extends LitElement {
         ${this._entities.length
           ? html`<label
               class="check wide one-off"
-              title="Kept out of the Library and its guesses, and never offered for merging"
+              title="Saved and shown, but kept out of the Library and its guesses, and never offered for merging: the plumber's visit, say"
             >
               <input
                 type="checkbox"
@@ -1202,7 +1202,7 @@ export class AnnotationEditor extends LitElement {
                 @change=${(e: Event) =>
                   (this._oneOff = (e.target as HTMLInputElement).checked)}
               />
-              Don't learn from this (a one-off, like the plumber's visit)
+              One-off (don't learn from it)
             </label>`
           : nothing}
       </div>

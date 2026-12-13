@@ -146,7 +146,7 @@ TOTALS = p.Schema(
         p.Optional(
             "include_one_offs",
             default=True,
-            description="Count one-offs ('don't learn from this').",
+            description="Count one-offs (marked 'don't learn from it').",
         ): bool,
     }
 )
