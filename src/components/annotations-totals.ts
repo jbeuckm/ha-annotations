@@ -241,6 +241,13 @@ export class AnnotationsTotals extends LitElement {
       th.num {
         text-align: right;
         white-space: nowrap;
+        font-variant-numeric: tabular-nums;
+      }
+      /* A right-aligned count beside left-aligned use: room between them,
+         or "1" and "4.45 kWh" read as one number. */
+      td.num + td.used-col,
+      th.num + th.used-col {
+        padding-left: 24px;
       }
       td.change,
       th.change {
@@ -529,25 +536,32 @@ export class AnnotationsTotals extends LitElement {
     const { ticks, max } = chartScale(rows, metric);
     const pct = (v: number) => `${Math.min(100, (v / max) * 100)}%`;
     const word = this._periodWord();
+    // A legend entry only for bars that are drawn.
+    const hasNow = rows.some((r) => metric.value(r) > 0);
+    const hasBefore = rows.some((r) => metric.value(r.previous) > 0);
     return html`<figure aria-label=${`${metric.title} per label`}>
       <figcaption>${metric.title} per label</figcaption>
       <div class="legend" aria-hidden="true">
-        <span
-          ><span
-            class="swatch"
-            style="background: var(--primary-color, #03a9f4)"
-          ></span
-          >This ${word}</span
-        >
-        <span
-          ><span
-            class="swatch"
-            style="background: var(--secondary-text-color, #888); opacity: 0.55"
-          ></span
-          >${t.so_far
-            ? `Previous ${word}, same point`
-            : `Previous ${word}`}</span
-        >
+        ${hasNow
+          ? html`<span
+              ><span
+                class="swatch"
+                style="background: var(--primary-color, #03a9f4)"
+              ></span
+              >This ${word}</span
+            >`
+          : nothing}
+        ${hasBefore
+          ? html`<span
+              ><span
+                class="swatch"
+                style="background: var(--secondary-text-color, #888); opacity: 0.55"
+              ></span
+              >${t.so_far
+                ? `Previous ${word}, same point`
+                : `Previous ${word}`}</span
+            >`
+          : nothing}
       </div>
       <div class="chart">
         <span class="y-title">Label</span><span></span>

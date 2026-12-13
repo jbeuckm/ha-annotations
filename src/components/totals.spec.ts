@@ -185,6 +185,39 @@ describe("annotations-totals", () => {
     expect(text(el)).toContain("Previous week");
   });
 
+  it("lists in the legend only the bars drawn", async () => {
+    const fresh = {
+      ...TOTALS,
+      rows: TOTALS.rows.map((r) =>
+        r.unlabeled
+          ? r
+          : {
+              ...r,
+              previous: { count: 0, amounts: {}, cost: null, currency: null },
+            }
+      ),
+    };
+    const { el } = await mount(fresh);
+    const legend = el.shadowRoot!.querySelector("figure .legend")!;
+    expect(legend.textContent).toContain("This week");
+    expect(legend.textContent).not.toContain("Previous");
+  });
+
+  it("leaves room between the count and what was used", async () => {
+    const { el } = await mount();
+    const cells = [...el.shadowRoot!.querySelectorAll("tbody tr")][0].children;
+    expect(cells[1].className).toBe("num");
+    expect(cells[2].className).toBe("used-col");
+    const css = (
+      el.constructor as unknown as { styles: Array<{ cssText: string }> }
+    ).styles
+      .map((s) => s.cssText)
+      .join("\n");
+    expect(css).toMatch(
+      /td\.num \+ td\.used-col[^{]*\{[^}]*padding-left: 24px/
+    );
+  });
+
   it("leaves one-offs out when unticked", async () => {
     const { el, sendMessagePromise } = await mount();
     const box = el.shadowRoot!.querySelector<HTMLInputElement>(".one-offs")!;
