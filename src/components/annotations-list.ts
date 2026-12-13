@@ -12,32 +12,36 @@ import { colorFor } from "../lib/timeline";
 import type { Annotation, HassLike } from "../lib/types";
 import { buttonStyles } from "./shared-styles";
 
-/** All annotations, filterable by entity, label and tag. Emits
- * `show-annotation` {annotation} to open one on the timeline. */
+/** All annotations, with a live full-text search (label, note, tags,
+ * entity names and ids, case-insensitive substrings, matches highlighted),
+ * a date range and "General only". Emits `show-annotation` {annotation} to
+ * open one on the timeline. */
 export class AnnotationsList extends LitElement {
   static properties = {
     hass: { attribute: false },
     _items: { state: true },
-    _entity: { state: true },
-    _label: { state: true },
-    _tag: { state: true },
+    _query: { state: true },
+    _from: { state: true },
+    _to: { state: true },
     _general: { state: true },
   };
 
   declare hass?: HassLike;
   declare _items: Annotation[] | null;
-  declare _entity: string;
-  declare _label: string;
-  declare _tag: string;
+  /** What is typed in the search box, matched as you type. */
+  declare _query: string;
+  /** The date range, as "YYYY-MM-DD" (local days), or "". */
+  declare _from: string;
+  declare _to: string;
   declare _general: boolean;
   private _key = "";
 
   constructor() {
     super();
     this._items = null;
-    this._entity = "";
-    this._label = "";
-    this._tag = "";
+    this._query = "";
+    this._from = "";
+    this._to = "";
     this._general = false;
   }
 
@@ -51,7 +55,17 @@ export class AnnotationsList extends LitElement {
         display: flex;
         flex-wrap: wrap;
         gap: 8px;
+        align-items: center;
         padding: 12px 16px;
+      }
+      .filters input.search {
+        flex: 1 1 14em;
+        min-width: 0;
+      }
+      .filters label.range {
+        display: inline-flex;
+        gap: 4px;
+        align-items: center;
       }
       ul {
         list-style: none;
@@ -69,6 +83,15 @@ export class AnnotationsList extends LitElement {
       li:hover {
         background: var(--secondary-background-color, #f7f7f7);
       }
+      mark {
+        background: color-mix(
+          in srgb,
+          var(--primary-color, #03a9f4) 28%,
+          transparent
+        );
+        color: inherit;
+        border-radius: 2px;
+      }
       .dot {
         width: 10px;
         height: 10px;
@@ -81,6 +104,10 @@ export class AnnotationsList extends LitElement {
       .meta {
         flex: 1;
       }
+      .note {
+        display: block;
+        font-size: 0.9em;
+      }
       .empty {
         padding: 16px;
       }
@@ -88,7 +115,7 @@ export class AnnotationsList extends LitElement {
   ];
 
   protected updated(): void {
-    const key = `${this._entity}|${this._label}|${this._tag}|${this._general}`;
+    const key = `${this._from}|${this._to}|${this._general}`;
     if (this.hass && key !== this._key) {
       this._key = key;
       void this.refresh();
@@ -97,31 +124,56 @@ export class AnnotationsList extends LitElement {
 
   async refresh(): Promise<void> {
     if (!this.hass) return;
+    const day = (value: string, end: boolean): number | undefined => {
+      if (!value) return undefined;
+      const ms = new Date(`${value}T00:00`).getTime();
+      return Number.isFinite(ms) ? ms + (end ? 86_400_000 : 0) : undefined;
+    };
     this._items = await listAnnotations(this.hass, {
-      entity_ids: this._entity ? [this._entity] : undefined,
-      label: this._label || undefined,
-      tag: this._tag || undefined,
+      start_ms: day(this._from, false),
+      end_ms: day(this._to, true),
       general: this._general || undefined,
-      limit: 500,
+      limit: 2000,
     });
-  }
-
-  private _filter(name: "_entity" | "_label" | "_tag", placeholder: string) {
-    return html`<input
-      placeholder=${placeholder}
-      aria-label=${placeholder}
-      .value=${this[name]}
-      @change=${(e: Event) =>
-        (this[name] = (e.target as HTMLInputElement).value.trim())}
-    />`;
   }
 
   render() {
     const hass = this.hass;
     if (!hass) return nothing;
+    const terms = searchTerms(this._query);
+    const shown = (this._items ?? []).filter((a) =>
+      matchesSearch(hass, a, terms)
+    );
     return html`<div class="filters">
-        ${this._filter("_entity", "Entity id")}
-        ${this._filter("_label", "Label")} ${this._filter("_tag", "Tag")}
+        <input
+          class="search"
+          type="search"
+          placeholder="Search labels, notes, tags, entities"
+          aria-label="Search"
+          .value=${this._query}
+          @input=${(e: Event) =>
+            (this._query = (e.target as HTMLInputElement).value)}
+        />
+        <label class="range muted"
+          >From
+          <input
+            class="from"
+            type="date"
+            .value=${this._from}
+            @change=${(e: Event) =>
+              (this._from = (e.target as HTMLInputElement).value)}
+          />
+        </label>
+        <label class="range muted"
+          >to
+          <input
+            class="to"
+            type="date"
+            .value=${this._to}
+            @change=${(e: Event) =>
+              (this._to = (e.target as HTMLInputElement).value)}
+          />
+        </label>
         <label class="muted">
           <input
             type="checkbox"
@@ -135,38 +187,113 @@ export class AnnotationsList extends LitElement {
       </div>
       ${this._items === null
         ? html`<div class="empty muted">Loading…</div>`
-        : this._items.length
+        : shown.length
           ? html`<ul>
-              ${this._items.map(
-                (a) =>
-                  html`<li
-                    @click=${() =>
-                      this.dispatchEvent(
-                        new CustomEvent("show-annotation", {
-                          detail: { annotation: a },
-                          bubbles: true,
-                          composed: true,
-                        })
-                      )}
-                  >
-                    <span class="dot" style="background:${colorFor(a)}"></span>
-                    <span class="meta">
-                      <span class="label">${a.label}</span>
-                      <span class="muted">
-                        · ${when(hass, a)}
-                        ${a.entity_ids.length
-                          ? a.entity_ids
-                              .map((id) => `· ${meterText(hass, a, id)}`)
-                              .join(" ")
-                          : "· General"}
-                        ${a.tags.length ? `· #${a.tags.join(" #")}` : ""}
-                      </span>
+              ${shown.map((a) => {
+                const meters = a.entity_ids.length
+                  ? a.entity_ids
+                      .map((id) => `· ${meterText(hass, a, id)}`)
+                      .join(" ")
+                  : "· General";
+                return html`<li
+                  @click=${() =>
+                    this.dispatchEvent(
+                      new CustomEvent("show-annotation", {
+                        detail: { annotation: a },
+                        bubbles: true,
+                        composed: true,
+                      })
+                    )}
+                >
+                  <span class="dot" style="background:${colorFor(a)}"></span>
+                  <span class="meta">
+                    <span class="label">${highlight(a.label, terms)}</span>
+                    <span class="muted">
+                      · ${when(hass, a)} ${highlight(meters, terms)}
+                      ${a.tags.length
+                        ? highlight(`· #${a.tags.join(" #")}`, terms)
+                        : ""}
+                      ${idHits(a, terms)}
                     </span>
-                  </li>`
-              )}
+                    ${a.note
+                      ? html`<span class="note muted"
+                          >${highlight(noteExcerpt(a.note, terms), terms)}</span
+                        >`
+                      : nothing}
+                  </span>
+                </li>`;
+              })}
             </ul>`
           : html`<div class="empty muted">No annotations match.</div>`}`;
   }
+}
+
+/** Search words: each must be found somewhere in the annotation. */
+export function searchTerms(query: string): string[] {
+  return query
+    .toLowerCase()
+    .split(/\s+/)
+    .map((t) => t.trim())
+    .filter(Boolean);
+}
+
+function matchesAny(text: string, terms: string[]): boolean {
+  const lower = text.toLowerCase();
+  return terms.some((t) => lower.includes(t));
+}
+
+/** Whether every search word is in the label, note, tags, or an entity's
+ * name or id (case-insensitive, anywhere in a word). Exported for tests. */
+export function matchesSearch(
+  hass: HassLike,
+  a: Annotation,
+  terms: string[]
+): boolean {
+  if (!terms.length) return true;
+  const haystack = [
+    a.label,
+    a.note,
+    ...a.tags,
+    ...a.entity_ids,
+    ...a.entity_ids.map((id) => entityName(hass, id)),
+    a.entity_ids.length ? "" : "general",
+  ]
+    .join("\n")
+    .toLowerCase();
+  return terms.every((t) => haystack.includes(t));
+}
+
+/** Entity ids that matched but aren't shown (only names are): " · sensor.x". */
+function idHits(a: Annotation, terms: string[]) {
+  if (!terms.length) return "";
+  const ids = a.entity_ids.filter((id) => matchesAny(id, terms));
+  return ids.length ? highlight(` · ${ids.join(", ")}`, terms) : "";
+}
+
+/** The part of a long note around the first match. */
+function noteExcerpt(note: string, terms: string[], width = 140): string {
+  const flat = note.replace(/\s+/g, " ").trim();
+  if (flat.length <= width) return flat;
+  const lower = flat.toLowerCase();
+  const at = Math.min(
+    ...terms.map((t) => lower.indexOf(t)).filter((i) => i >= 0),
+    Number.MAX_SAFE_INTEGER
+  );
+  if (at === Number.MAX_SAFE_INTEGER) return `${flat.slice(0, width)}…`;
+  const start = Math.max(0, at - 40);
+  const cut = flat.slice(start, start + width);
+  return `${start ? "…" : ""}${cut}${start + width < flat.length ? "…" : ""}`;
+}
+
+/** Text with each search word's matches in <mark>. */
+export function highlight(text: string, terms: string[]) {
+  if (!terms.length || !text) return text;
+  const escaped = terms.map((t) => t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
+  const pattern = new RegExp(`(${escaped.join("|")})`, "gi");
+  const pieces = text.split(pattern);
+  return pieces.map((piece, i) =>
+    i % 2 === 1 ? html`<mark>${piece}</mark>` : piece
+  );
 }
 
 /** "Wed, Dec 9, 5:21–5:33 PM", in HA's zone and 12/24 h. */
