@@ -141,6 +141,7 @@ export class AnnotationsPanel extends LitElement {
       }
       [role="tab"] {
         padding: 8px 4px;
+        min-height: 44px;
         font-size: 0.92em;
       }
     }

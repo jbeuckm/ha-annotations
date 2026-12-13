@@ -49,6 +49,12 @@ export class StarButton extends LitElement {
     button[aria-pressed="true"] {
       color: var(--accent-color, #ff9800);
     }
+    @media (max-width: 600px) {
+      button {
+        min-width: 44px;
+        min-height: 44px;
+      }
+    }
     button:hover:not(:disabled) {
       background: var(--secondary-background-color, #eee);
     }

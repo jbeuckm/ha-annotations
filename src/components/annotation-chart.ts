@@ -665,6 +665,12 @@ export class AnnotationChart extends LitElement {
       padding: 2px 0;
       cursor: pointer;
     }
+    @media (max-width: 600px) {
+      .summary button {
+        min-height: 44px;
+        padding: 0 8px;
+      }
+    }
     .empty {
       fill: var(--secondary-text-color);
       font-size: 12px;

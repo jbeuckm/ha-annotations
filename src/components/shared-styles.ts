@@ -156,8 +156,26 @@ export const buttonStyles = css`
       min-height: 44px;
     }
     .seg button {
-      min-height: 42px;
+      min-height: 44px;
       min-width: 44px;
+    }
+    /* Home Assistant's chips are 32 px: the space around one is tapped
+     * too. */
+    ha-assist-chip,
+    ha-filter-chip {
+      padding: 6px 0;
+    }
+    summary {
+      min-height: 44px;
+    }
+    label:has(> input[type="checkbox"]) {
+      min-height: 44px;
+    }
+    label.cell-check {
+      display: inline-grid;
+      place-items: center;
+      min-width: 44px;
+      min-height: 44px;
     }
     input[type="checkbox"] {
       width: 22px;

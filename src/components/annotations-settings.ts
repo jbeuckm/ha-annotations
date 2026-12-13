@@ -309,19 +309,21 @@ export class AnnotationsSettings extends LitElement {
                       html`<tr class=${asking ? "" : "off"}>
                         <td>${entityName(hass, w.entity_id)}</td>
                         <td>
-                          <input
-                            type="checkbox"
-                            aria-label="Ask about ${entityName(
-                              hass,
-                              w.entity_id
-                            )}"
-                            .checked=${w.enabled}
-                            ?disabled=${!admin || !asking}
-                            @change=${(e: Event) =>
-                              this._set(w.entity_id, {
-                                enabled: (e.target as HTMLInputElement).checked,
-                              })}
-                          />
+                          <label class="cell-check"
+                            ><input
+                              type="checkbox"
+                              aria-label="Ask about ${entityName(
+                                hass,
+                                w.entity_id
+                              )}"
+                              .checked=${w.enabled}
+                              ?disabled=${!admin || !asking}
+                              @change=${(e: Event) =>
+                                this._set(w.entity_id, {
+                                  enabled: (e.target as HTMLInputElement)
+                                    .checked,
+                                })}
+                          /></label>
                         </td>
                         <td>
                           ${isPower(hass, w.entity_id)

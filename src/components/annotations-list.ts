@@ -115,6 +115,14 @@ export class AnnotationsList extends LitElement {
       .meta {
         flex: 1;
       }
+      @media (max-width: 600px) {
+        .meta {
+          min-height: 44px;
+          display: flex;
+          flex-direction: column;
+          justify-content: center;
+        }
+      }
       .note {
         display: block;
         font-size: 0.9em;
