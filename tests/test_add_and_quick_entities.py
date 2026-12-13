@@ -213,3 +213,10 @@ def it_marks_now_on_the_chosen_entities():
     # No options: a general "Something happened".
     assert button.mark_fields({}, 5)["label"] == "Something happened"
     assert button.mark_fields({}, 5)["entity_ids"] == []
+
+
+def it_saves_now_to_the_minute():
+    # Shown as 3:00 PM, saved as 3:00:00, not 3:00:34.
+    later = NOW + timedelta(seconds=34, microseconds=5)
+    assert add_span({}, later) == (ms(NOW), None)
+    assert quick("Kettle on", later)["start_ms"] == ms(NOW)

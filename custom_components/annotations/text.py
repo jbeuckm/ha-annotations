@@ -170,7 +170,7 @@ def quick_fields(
         return line
 
     line = take_entity(take_when(take_entity(first)))
-    start: datetime = now
+    start: datetime = now.replace(second=0, microsecond=0)
     end: datetime | None = None
     if when is not None:
         start, end = time_phrase(when, now)

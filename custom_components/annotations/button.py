@@ -43,5 +43,6 @@ class MarkNow(ButtonEntity):
         self._attr_unique_id = f"{entry.entry_id}_mark_now"
 
     async def async_press(self) -> None:
-        now = int(dt_util.utcnow().timestamp() * 1000)
+        # To the minute, as it is shown (12:00, not 12:00:34).
+        now = int(dt_util.utcnow().replace(second=0, microsecond=0).timestamp() * 1000)
         await async_create(self.hass, mark_fields(dict(self._entry.options), now))

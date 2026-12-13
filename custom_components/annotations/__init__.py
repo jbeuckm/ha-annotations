@@ -136,7 +136,8 @@ def add_span(data: dict, now) -> tuple[int, int | None]:
             end = end or now
             start = end - duration
     if start is None:
-        start = now
+        # A moment now is saved to the minute it is shown at.
+        start = now.replace(second=0, microsecond=0)
     start_ms = _ms(start)
     end_ms = _ms(end) if end is not None else None
     if end_ms is not None and end_ms < start_ms:
