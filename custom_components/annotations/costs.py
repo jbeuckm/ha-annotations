@@ -20,17 +20,20 @@ from .const import DOMAIN
 from .model import label_key
 from .pricing import (
     amount_unit,
+    biggest_jump,
     convert,
     cost_of_increments,
     currency_of,
     display_unit,
     energy_sources,
+    grid_fallback,
     held,
     is_cost_meter,
     match_source,
     part_cost,
     price_unit,
     ratio_price,
+    source_meters,
 )
 from .together import for_entity
 from .totals import UNLABELED_KEY, compare, group, period_bounds, usage_items
@@ -47,6 +50,14 @@ MAX_CACHE = 5000
 RATIO_MS = 60 * 60_000
 # Unlabeled use is measured from a meter's history for periods up to this.
 UNLABELED_MAX_MS = 93 * 86_400_000
+# One increase this big a share of a meter's unlabeled use is pointed out.
+JUMP_SHARE = 0.3
+HOUR_MS = 3_600_000
+# Why a meter has no cost, as `reason`.
+UNMATCHED = "unmatched"  # not matched to an Energy source
+NO_PRICE = "no_price"  # its source has no price configured
+NO_PRICE_BEFORE = "no_price_before"  # before the price's history (`since`)
+NO_PRICE_THEN = "no_price_then"  # nothing recorded to price it by then
 _ERRORS = (HomeAssistantError, LookupError, ValueError, TypeError, AttributeError)
 
 
@@ -98,6 +109,51 @@ def _device_lookup(hass: HomeAssistant):
     return device
 
 
+async def _async_stat_sums(
+    hass: HomeAssistant, stat_ids: list[str], start_ms: float, end_ms: float
+) -> dict[str, list[tuple[float, float | None]]]:
+    """Hourly long-term statistics' running sums over [start, end], as
+    points at the end of each hour: a meter's or a cost's total then."""
+    from homeassistant.components.recorder import get_instance  # noqa: PLC0415
+    from homeassistant.components.recorder.statistics import (  # noqa: PLC0415
+        statistics_during_period,
+    )
+
+    rows = await get_instance(hass).async_add_executor_job(
+        statistics_during_period,
+        hass,
+        _manager._dt(start_ms),  # noqa: SLF001
+        _manager._dt(end_ms),  # noqa: SLF001
+        set(stat_ids),
+        "hour",
+        None,
+        {"sum"},
+    )
+    out: dict[str, list[tuple[float, float | None]]] = {}
+    for stat_id, items in (rows or {}).items():
+        points = []
+        for row in items:
+            begin = row.get("start")
+            begin_ms = (
+                begin.timestamp() * 1000
+                if isinstance(begin, datetime)
+                else float(begin) * 1000
+            )
+            points.append((begin_ms + HOUR_MS, row.get("sum")))
+        out[stat_id] = points
+    return out
+
+
+def _energy_cost_sensor(hass: HomeAssistant, meter: str) -> str | None:
+    """The cost sensor the Energy integration keeps for a meter priced by a
+    price entity or a fixed price (its long-term statistics are the cost)."""
+    data = (getattr(hass, "data", None) or {}).get("energy")
+    found = (
+        (data.get("cost_sensors") or {}).get(meter) if isinstance(data, dict) else None
+    )
+    return found if isinstance(found, str) else None
+
+
 class Pricer:
     """Prices for one read: the Energy sources, and the history of the
     price and cost entities they use, fetched once per window."""
@@ -105,6 +161,7 @@ class Pricer:
     def __init__(self, hass: HomeAssistant, prefs: dict[str, Any] | None) -> None:
         self.hass = hass
         self.sources = energy_sources(prefs)
+        self.meters = source_meters(prefs)
         self.signature = json.dumps(self.sources, sort_keys=True, default=str)
         config = getattr(hass, "config", None)
         currency = getattr(config, "currency", None)
@@ -112,17 +169,73 @@ class Pricer:
         self._device = _device_lookup(hass)
         self._series: dict[str, list[tuple[float, float, list]]] = {}
         self._matched: dict[str, dict[str, Any] | None] = {}
+        self._first: dict[str, tuple[float, float] | None] = {}
 
     def attributes(self, entity_id: str) -> dict[str, Any]:
         state = self.hass.states.get(entity_id)
         return dict(state.attributes) if state is not None else {}
 
     def source_for(self, entity_id: str) -> dict[str, Any] | None:
+        """The Energy source an entity's use is priced from; a power or
+        energy sensor matched to none is priced at the grid's price."""
         if entity_id not in self._matched:
-            self._matched[entity_id] = match_source(
-                entity_id, self.sources, self.attributes, self._device
-            )
+            found = match_source(entity_id, self.sources, self.attributes, self._device)
+            if found is None:
+                found = grid_fallback(
+                    entity_id, self.sources, self.attributes(entity_id), self.meters
+                )
+            self._matched[entity_id] = found
         return self._matched[entity_id]
+
+    async def first_price(
+        self, entity_id: str, after_ms: float
+    ) -> tuple[float, float] | None:
+        """(time, value) of a price entity's earliest recorded price, for a
+        time before its history begins. None if it has none."""
+        if entity_id not in self._first:
+            now = _time.time() * 1000
+            points = await self.series(entity_id, after_ms, max(now, after_ms + 1))
+            self._first[entity_id] = next(
+                ((t, v) for t, v in points if v is not None and t >= after_ms), None
+            )
+        return self._first[entity_id]
+
+    async def stat_price(
+        self, source: dict[str, Any], start_ms: float, end_ms: float | None
+    ) -> dict[str, Any] | None:
+        """The price over a span from the Energy cost statistics paired with
+        the source (its stat_cost, or the cost sensor Energy keeps for it):
+        their rise over the meter's statistics' rise, by the hour around
+        the span. None without them or when the meter didn't move."""
+        cost_id = source.get("cost_entity") or _energy_cost_sensor(
+            self.hass, source["meter"]
+        )
+        if not cost_id:
+            return None
+        end = end_ms if end_ms and end_ms > start_ms else start_ms
+        lo = start_ms // HOUR_MS * HOUR_MS
+        hi = -(-end // HOUR_MS) * HOUR_MS
+        if hi - lo < HOUR_MS:
+            hi = lo + HOUR_MS
+        try:
+            sums = await _async_stat_sums(
+                self.hass, [cost_id, source["meter"]], lo - HOUR_MS, hi + HOUR_MS
+            )
+        except (ImportError, *_ERRORS):
+            return None
+        value = ratio_price(
+            sums.get(source["meter"]) or [], sums.get(cost_id) or [], lo, hi
+        )
+        if value is None:
+            return None
+        unit = str(self.attributes(cost_id).get("unit_of_measurement") or "")
+        return {
+            "price": value,
+            "per": amount_unit(self.attributes(source["meter"])),
+            "currency": unit if len(unit) == 3 else self.currency,
+            "via": "cost_statistics",
+            "entity_id": cost_id,
+        }
 
     def cost_source(self, entity_id: str) -> dict[str, Any] | None:
         """The source a cost meter totals the cost of, if any."""
@@ -177,15 +290,26 @@ class Pricer:
             points = await self.series(entity_id, start_ms - 1, start_ms)
             value = held(points, start_ms)
             per = price_unit(source, attrs, meter_attrs)
-            if value is None or per is None:
+            if per is None:
                 return None
-            return {
+            found = {
                 "price": value,
                 "per": per,
                 "currency": currency_of(attrs, self.currency),
                 "via": "entity",
                 "entity_id": entity_id,
             }
+            if value is not None:
+                return found
+            # Before the price entity's history: the cost statistics then,
+            # else its earliest price, marked as such.
+            stat = await self.stat_price(source, start_ms, end_ms)
+            if stat is not None:
+                return stat
+            first = await self.first_price(entity_id, start_ms)
+            if first is None:
+                return None
+            return {**found, "price": first[1], "approx": "earliest", "since": first[0]}
         if source.get("cost_entity"):
             end = end_ms if end_ms and end_ms > start_ms else start_ms
             pad = max(0.0, (RATIO_MS - (end - start_ms)) / 2)
@@ -194,7 +318,7 @@ class Pricer:
             meter = await self.series(source["meter"], lo, hi)
             value = ratio_price(meter, cost, lo, hi)
             if value is None:
-                return None
+                return await self.stat_price(source, start_ms, end_ms)
             cost_attrs = self.attributes(source["cost_entity"])
             unit = str(cost_attrs.get("unit_of_measurement") or "")
             return {
@@ -238,7 +362,7 @@ class Pricer:
         cost = part_cost(amount, amount_unit(attrs), found["price"], found["per"])
         if cost is None:
             return None
-        return {
+        out = {
             "cost": round(cost, 4),
             "currency": found["currency"],
             "source": source["key"],
@@ -247,57 +371,101 @@ class Pricer:
             "price": found["price"],
             "per": found["per"],
         }
+        if entity_id == source["meter"]:
+            out["source_meter"] = True
+        if source.get("grid_price"):
+            out["grid_price"] = True
+        if found.get("approx"):
+            out["approx"] = found["approx"]
+            out["since"] = found["since"]
+        return out
+
+    async def reason(self, entity_id: str, start_ms: float) -> dict[str, Any]:
+        """Why an amount has no cost: {reason: unmatched | no_price |
+        no_price_before, since}."""
+        source = self.source_for(entity_id)
+        if source is None:
+            return {"reason": UNMATCHED}
+        if source.get("price") is None and source.get("price_entity"):
+            first = await self.first_price(source["price_entity"], start_ms)
+            if first is not None and first[0] > start_ms:
+                return {"reason": NO_PRICE_BEFORE, "since": first[0]}
+        if not (
+            source.get("price") is not None
+            or source.get("price_entity")
+            or source.get("cost_entity")
+        ):
+            return {"reason": NO_PRICE}
+        return {"reason": NO_PRICE_THEN}
 
 
 def _parts(annotation: dict[str, Any]) -> list[tuple[str, float, float, float]]:
     """(entity id, amount, start, end) of each meter of a span that used
-    something: its own amount (stored or estimated) over its own span."""
+    something: its amount (stored or estimated) over the annotation's span."""
     if annotation.get("end") is None:
         return []
     out = []
     for entity_id in annotation.get("entity_ids") or []:
-        seen = for_entity(annotation, entity_id)
-        amount = seen.get("amount")
+        amount = for_entity(annotation, entity_id).get("amount")
         if amount is None or amount <= 0:
             continue
-        out.append((entity_id, amount, seen["start"], seen["end"]))
+        out.append((entity_id, amount, annotation["start"], annotation["end"]))
     return out
 
 
+def _carrier(item: dict[str, Any]) -> str:
+    """What a cost is the cost of: electricity, gas or water, else its
+    source."""
+    return item.get("kind") or item["source"]
+
+
 def total_cost(costs: dict[str, dict[str, Any]]) -> dict[str, Any] | None:
-    """An annotation's total over its meters: one cost per Energy source
-    (a cost meter's when it has one, so the sauna's power, kWh meter and
-    grid cost aren't counted three times; an unpaired cost meter beside a
-    single metered source counts as its cost). None across currencies."""
-    by_source: dict[str, dict[str, Any]] = {}
-    others = {i["source"] for i in costs.values() if i["via"] != "cost_meter"}
+    """An annotation's total over its meters, each energy carrier counted
+    once: its cost meter's cost when it has one, else the Energy source
+    meter's, else the power sensor's (the sauna's power, its kWh meter and
+    the grid cost aren't counted three times; an unpaired cost meter beside
+    a single metered carrier counts as its cost). None across currencies."""
+    by_carrier: dict[str, dict[str, Any]] = {}
+    others = {_carrier(i) for i in costs.values() if i["via"] != "cost_meter"}
     for item in costs.values():
+        carrier = _carrier(item)
         if item["source"].startswith("cost:") and len(others) == 1:
             # A cost meter not paired in the Energy dashboard, beside one
-            # metered source: it is that source's cost, not a second one.
-            item = {**item, "source": next(iter(others))}
-        best = by_source.get(item["source"])
-        rank = (item["via"] == "cost_meter", item["cost"])
-        if best is None or rank > (best["via"] == "cost_meter", best["cost"]):
-            by_source[item["source"]] = item
-    currencies = {i["currency"] for i in by_source.values()}
+            # metered carrier: it is that carrier's cost, not a second one.
+            carrier = next(iter(others))
+        best = by_carrier.get(carrier)
+        if best is None or _rank(item) > _rank(best):
+            by_carrier[carrier] = item
+    currencies = {i["currency"] for i in by_carrier.values()}
     if len(currencies) != 1:
         return None
     return {
-        "total": round(sum(i["cost"] for i in by_source.values()), 4),
+        "total": round(sum(i["cost"] for i in by_carrier.values()), 4),
         "currency": currencies.pop(),
     }
+
+
+def _rank(item: dict[str, Any]) -> tuple:
+    """Which of a carrier's figures counts: a cost meter's, then the Energy
+    source meter's, then one priced at its own source, then the largest."""
+    return (
+        item.get("via") == "cost_meter",
+        bool(item.get("source_meter")),
+        not item.get("grid_price"),
+        item.get("cost") or 0.0,
+    )
 
 
 async def async_costs(
     hass: HomeAssistant,
     annotation: dict[str, Any],
     pricer: Pricer,
-) -> dict[str, dict[str, Any]]:
-    """Each meter's cost on an annotation, cached by its id, last change,
-    amount and the Energy sources."""
+) -> tuple[dict[str, dict[str, Any]], dict[str, dict[str, Any]]]:
+    """Each meter's cost on an annotation, and why there is none for those
+    without: ({entity_id: cost}, {entity_id: reason}). Cached by its id,
+    last change, amount and the Energy sources."""
     cache: dict[tuple, Any] = hass.data.setdefault(DOMAIN, {}).setdefault(KEY_COSTS, {})
-    out = {}
+    out, missing = {}, {}
     for entity_id, amount, start, end in _parts(annotation):
         key = (
             annotation["id"],
@@ -309,13 +477,18 @@ async def async_costs(
         if key not in cache:
             if len(cache) > MAX_CACHE:
                 cache.clear()
-            found = None
+            found: tuple[str, Any] = ("reason", {"reason": NO_PRICE_THEN})
             with contextlib.suppress(*_ERRORS):
-                found = await pricer.part(entity_id, amount, start, end)
+                cost = await pricer.part(entity_id, amount, start, end)
+                found = (
+                    ("cost", cost)
+                    if cost is not None
+                    else ("reason", await pricer.reason(entity_id, start))
+                )
             cache[key] = found
-        if cache[key] is not None:
-            out[entity_id] = cache[key]
-    return out
+        kind, value = cache[key]
+        (out if kind == "cost" else missing)[entity_id] = value
+    return out, missing
 
 
 async def async_with_costs(
@@ -323,8 +496,10 @@ async def async_with_costs(
     annotations: list[dict[str, Any]],
     pricer: Pricer | None = None,
 ) -> list[dict[str, Any]]:
-    """Annotations with `costs` ({entity_id: {cost, currency, …}}) and
-    `cost` ({total, currency}) where a price applies. Not stored."""
+    """Annotations with `costs` ({entity_id: {cost, currency, …}}), `cost`
+    ({total, currency}) where a price applies, and `cost_missing`
+    ({entity_id: {reason, since}}) for meters that used something with no
+    price. Not stored."""
     if not any(_parts(a) for a in annotations):
         return annotations
     if pricer is None:
@@ -340,27 +515,30 @@ async def async_with_costs(
         )
     out = []
     for annotation in annotations:
-        costs = await async_costs(hass, annotation, pricer)
-        if not costs:
-            out.append(annotation)
-            continue
-        extra: dict[str, Any] = {"costs": costs}
-        total = total_cost(costs)
-        if total is not None:
-            extra["cost"] = total
-        out.append({**annotation, **extra})
+        costs, missing = await async_costs(hass, annotation, pricer)
+        extra: dict[str, Any] = {}
+        if costs:
+            extra["costs"] = costs
+            total = total_cost(costs)
+            if total is not None:
+                extra["cost"] = total
+        if missing:
+            extra["cost_missing"] = missing
+        out.append({**annotation, **extra} if extra else annotation)
     return out
 
 
 async def async_price_items(
     hass: HomeAssistant, items: list[dict[str, Any]]
-) -> list[dict[str, Any] | None]:
+) -> dict[str, list[Any]]:
     """The cost of amounts not saved yet (the editor's parts, a tile's last
-    change): each {entity_id, amount, start_ms, end_ms} → a cost or None."""
+    change): each {entity_id, amount, start_ms, end_ms} → a cost or None,
+    in `costs`, and in `reasons` why there is none."""
     pricer = Pricer(hass, await async_energy_prefs(hass))
-    out: list[dict[str, Any] | None] = []
+    costs: list[dict[str, Any] | None] = []
+    reasons: list[dict[str, Any] | None] = []
     for item in items:
-        found = None
+        found = reason = None
         with contextlib.suppress(*_ERRORS):
             found = await pricer.part(
                 item["entity_id"],
@@ -368,8 +546,11 @@ async def async_price_items(
                 item["start_ms"],
                 item.get("end_ms"),
             )
-        out.append(found)
-    return out
+            if found is None and (item.get("amount") or 0) > 0:
+                reason = await pricer.reason(item["entity_id"], item["start_ms"])
+        costs.append(found)
+        reasons.append(reason)
+    return {"costs": costs, "reasons": reasons}
 
 
 async def async_typical_cost(
@@ -385,7 +566,7 @@ async def async_typical_cost(
 # ── totals ────────────────────────────────────────────────────────────────
 
 
-def _usage(pricer: Pricer, annotation: dict[str, Any]) -> list[dict[str, Any]]:
+def _usage(pricer: Pricer, annotation: dict[str, Any]) -> dict[str, list]:
     costs = annotation.get("costs") or {}
     parts = []
     for entity_id, amount, _start, _end in _parts(annotation):
@@ -396,10 +577,12 @@ def _usage(pricer: Pricer, annotation: dict[str, Any]) -> list[dict[str, Any]]:
         cost = costs.get(entity_id)
         source = pricer.source_for(entity_id)
         key = (
-            cost["source"]
-            if cost
-            else source["key"]
+            _carrier(cost)
+            if cost and not cost["source"].startswith("cost:")
+            else source["kind"]
             if source
+            else cost["source"]
+            if cost
             else f"entity:{entity_id}"
         )
         unit = amount_unit(attrs)
@@ -414,11 +597,13 @@ def _usage(pricer: Pricer, annotation: dict[str, Any]) -> list[dict[str, Any]]:
                 "cost": cost["cost"] if cost else None,
                 "currency": cost["currency"] if cost else None,
                 "cost_meter": meter,
+                "source_meter": bool(source and source["meter"] == entity_id),
+                "grid_price": bool(source and source.get("grid_price")),
             }
         )
     others = {p["key"] for p in parts if not p["cost_meter"]}
     if len(others) == 1:
-        # An unpaired cost meter beside one metered source is its cost.
+        # An unpaired cost meter beside one metered carrier is its cost.
         for part in parts:
             if part["key"].startswith("cost:"):
                 part["key"] = next(iter(others))
@@ -450,16 +635,23 @@ async def _async_unlabeled(
 ) -> dict[str, Any] | None:
     """The meters' use the labels don't account for: each Energy source's
     meter (and each other meter annotated in the period) over the period,
-    minus what its annotations used, all of them, one-offs included. Only
-    cumulative meters, whose use over a period is two readings apart."""
+    minus what its annotations used, all of them, one-offs included (per
+    carrier: the source meter's amount, else a power sensor's). Only
+    cumulative meters, whose use over a period is two readings apart.
+
+    Priced where it can be: use before a price's history is left out of
+    the cost, which is then a lower bound (`partial_since`). A single
+    increase that is a large share of a meter's unlabeled use is listed in
+    `jumps` ({entity_id, at, amount, unit}), to look at on the timeline."""
     if end_ms - start_ms > UNLABELED_MAX_MS:
         return None
     labeled: dict[str, float] = {}
-    labeled_cost: dict[str, float] = {}
+    labeled_cost: dict[str, list[tuple[float, float]]] = {}
+    by_kind = {s["kind"]: s["key"] for s in reversed(pricer.sources)}
     meters: dict[str, str] = {s["key"]: s["meter"] for s in pricer.sources}
     for annotation in annotations:
-        for item in _usage(pricer, annotation):
-            key = item["key"]
+        for item in _usage(pricer, annotation)["carriers"]:
+            key = by_kind.get(item["key"], item["key"])
             if key.startswith("entity:"):
                 meters.setdefault(key, key.split(":", 1)[1])
             if key not in meters:
@@ -470,7 +662,9 @@ async def _async_unlabeled(
                 if value is not None:
                     labeled[key] = labeled.get(key, 0.0) + value
             if item["cost"] is not None:
-                labeled_cost[key] = labeled_cost.get(key, 0.0) + item["cost"]
+                labeled_cost.setdefault(key, []).append(
+                    (annotation["start"], item["cost"])
+                )
     row: dict[str, Any] = {
         "key": UNLABELED_KEY,
         "label": "Unlabeled",
@@ -478,9 +672,13 @@ async def _async_unlabeled(
         "count": 0,
         "one_offs": 0,
         "amounts": {},
+        "units": {},
         "cost": None,
         "currency": None,
         "unpriced": 0,
+        "why": None,
+        "partial_since": None,
+        "jumps": [],
         "entity_ids": [],
     }
     for key, meter in meters.items():
@@ -501,20 +699,37 @@ async def _async_unlabeled(
         value = convert(rest, unit, shown) if shown != unit else rest
         if value is None:
             continue
-        row["amounts"][shown] = row["amounts"].get(shown, 0.0) + value
+        row["amounts"][meter] = value
+        row["units"][meter] = shown
         row["entity_ids"].append(meter)
+        jump = biggest_jump(clean, start_ms, end_ms)
+        if jump is not None and rest > 0 and jump[1] > JUMP_SHARE * rest:
+            size = convert(jump[1], unit, shown) if shown != unit else jump[1]
+            row["jumps"].append(
+                {"entity_id": meter, "at": int(jump[0]), "amount": size, "unit": shown}
+            )
         source = next((s for s in pricer.sources if s["key"] == key), None)
         cost = await _async_meter_cost(pricer, source, clean, start_ms, end_ms)
         if cost is None:
             if rest > 0:
                 row["unpriced"] += 1
+                if row["why"] is None:
+                    row["why"] = (
+                        await pricer.reason(meter, start_ms)
+                        if source
+                        else {"reason": UNMATCHED}
+                    )
             continue
-        money, currency = cost
+        money, currency, since = cost
+        if since is not None:
+            row["partial_since"] = max(row["partial_since"] or 0, since)
+        # Only what the labels cost where the meter was priced too.
+        spent = sum(
+            c for t, c in labeled_cost.get(key, []) if since is None or t >= since
+        )
         if row["currency"] in (None, currency):
             row["currency"] = currency
-            row["cost"] = (row["cost"] or 0.0) + max(
-                0.0, money - labeled_cost.get(key, 0.0)
-            )
+            row["cost"] = (row["cost"] or 0.0) + max(0.0, money - spent)
     return row if row["entity_ids"] else None
 
 
@@ -524,9 +739,11 @@ async def _async_meter_cost(
     points: list,
     start_ms: int,
     end_ms: int,
-) -> tuple[float, str] | None:
+) -> tuple[float, str, float | None] | None:
     """What a source's meter cost over a period: each increase at the price
-    in force then, or its cost meter's rise."""
+    in force then (from its cost statistics before a price entity's history
+    begins), or its cost meter's rise. With `since`, the time before which
+    use had no price and is left out (the cost is at least this)."""
     if source is None:
         return None
     meter_unit = amount_unit(pricer.attributes(source["meter"]))
@@ -534,30 +751,57 @@ async def _async_meter_cost(
         cost = await pricer.series(source["cost_entity"], start_ms, end_ms)
         before, after = held(cost, start_ms), held(cost, end_ms)
         if before is None or after is None:
-            return None
+            found = await pricer.stat_price(source, start_ms, end_ms)
+            used = counter_usage(points, start_ms, end_ms)
+            if found is None or used is None:
+                return None
+            factor = convert(1.0, meter_unit, found["per"]) or 1.0
+            return used * factor * found["price"], found["currency"], None
         attrs = pricer.attributes(source["cost_entity"])
         unit = str(attrs.get("unit_of_measurement") or "")
-        return after - before, unit if len(unit) == 3 else pricer.currency
-    if source.get("price") is None and source.get("price_entity"):
-        await pricer.series(source["price_entity"], start_ms, end_ms)
-    first = await pricer.price(source, start_ms, None)
-    if first is None:
+        return after - before, unit if len(unit) == 3 else pricer.currency, None
+    if source.get("price") is not None:
+        first = await pricer.price(source, start_ms, None)
+        if first is None:
+            return None
+        factor = convert(1.0, meter_unit, first["per"])
+        if factor is None:
+            return None
+        found = cost_of_increments(
+            points, lambda _t: first["price"] * factor, start_ms, end_ms
+        )
+        return None if found is None else (found["cost"], first["currency"], None)
+    if not source.get("price_entity"):
         return None
-    factor = convert(1.0, meter_unit, first["per"])
+    entity_id = source["price_entity"]
+    prices = await pricer.series(entity_id, start_ms, end_ms)
+    attrs = pricer.attributes(entity_id)
+    per = price_unit(source, attrs, pricer.attributes(source["meter"]))
+    factor = convert(1.0, meter_unit, per) if per else None
     if factor is None:
         return None
-    prices = (
-        await pricer.series(source["price_entity"], start_ms, end_ms)
-        if first["via"] == "entity"
-        else None
-    )
+    first = next((t for t, v in prices if v is not None), None)
+    covered = held(prices, start_ms) is not None
+    head = 0.0
+    if not covered and first is not None and first > start_ms:
+        # Before the price's history: the cost statistics over that part.
+        stat = await pricer.stat_price(source, start_ms, first)
+        used = counter_usage(points, start_ms, first) if stat else None
+        if stat is not None and used is not None:
+            head = used * (convert(1.0, meter_unit, stat["per"]) or 1.0) * stat["price"]
+            covered = True
 
     def rate(ms: float) -> float | None:
-        value = held(prices, ms) if prices is not None else first["price"]
+        value = held(prices, ms)
+        if value is None and covered and first is not None and ms <= first:
+            return 0.0  # priced by the statistics above
         return None if value is None else value * factor
 
     found = cost_of_increments(points, rate, start_ms, end_ms)
-    return None if found is None else (found[1], first["currency"])
+    if found is None:
+        return (head, currency_of(attrs, pricer.currency), None) if head else None
+    since = first if found["unpriced"] > 0 else None
+    return found["cost"] + head, currency_of(attrs, pricer.currency), since
 
 
 async def async_totals(
@@ -610,9 +854,19 @@ async def async_totals(
         "include_one_offs": include_one_offs,
         "label": label,
         "currency": pricer.currency,
+        "units": _units(current, previous),
         "priced": bool(pricer.sources),
         "rows": compare(current, previous),
     }
+
+
+def _units(*groups: dict[str, dict[str, Any]]) -> dict[str, str]:
+    """Each meter's unit in the rows: {entity_id: unit}."""
+    out: dict[str, str] = {}
+    for rows in groups:
+        for row in rows.values():
+            out.update(row.get("units") or {})
+    return out
 
 
 def find_label(rows: list[dict[str, Any]], label: str) -> dict[str, Any] | None:

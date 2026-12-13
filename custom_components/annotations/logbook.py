@@ -13,6 +13,7 @@ from homeassistant.core import Event, HomeAssistant, callback
 from homeassistant.util import dt as dt_util
 
 from .const import DOMAIN, EVENT_LOGGED
+from .model import display_name
 
 _VERBS = {"create": "created", "update": "changed", "delete": "deleted"}
 
@@ -51,7 +52,7 @@ def async_describe_events(
         names = {}
         for entity_id in data.get("entity_ids") or []:
             state = hass.states.get(entity_id)
-            names[entity_id] = state.name if state else entity_id
+            names[entity_id] = display_name(entity_id, state)
         text = message(data, names, dt_util.get_default_time_zone())
         described = {"name": "Annotation", "message": text or ""}
         if data.get("entity_id"):

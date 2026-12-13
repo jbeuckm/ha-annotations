@@ -2,10 +2,11 @@
 no Home Assistant imports.
 
 Labels are grouped as everywhere else (case and spacing don't count). An
-annotation counts in the period it starts in. Its usage is each of its
-meters' amounts, with one figure per Energy source: a power sensor and the
-kWh meter it feeds measure the same sauna, so the larger counts, not both;
-and a cost meter on the annotation is that source's cost.
+annotation counts in the period it starts in. Its usage is each meter's
+amount, per meter: a solar gateway's power and the grid import meter both
+measure the sauna, so their kWh are shown side by side, never added. Its
+cost counts each energy carrier once: a cost meter on the annotation, else
+the Energy source meter's, else the power sensor's.
 """
 
 from __future__ import annotations
@@ -15,7 +16,6 @@ from datetime import datetime, time, timedelta
 from typing import Any
 
 from .model import first_spelling, label_key
-from .pricing import convert
 
 PERIODS = ("day", "week", "month", "custom")
 UNLABELED_KEY = "__unlabeled__"
@@ -61,49 +61,64 @@ def period_bounds(
     return fix(first), fix(after), fix(before), fix(first)
 
 
-def usage_items(
-    parts: list[dict[str, Any]],
-) -> list[dict[str, Any]]:
-    """One annotation's usage, one item per source: from its parts, each
-    {entity_id, key (its Energy source, or itself), unit, amount, cost,
-    currency, cost_meter}. Amounts of the same source are the same use
-    measured twice, so the largest is kept; a cost meter gives the source's
-    cost and no amount."""
+def usage_items(parts: list[dict[str, Any]]) -> dict[str, list[dict[str, Any]]]:
+    """One annotation's usage from its parts, each {entity_id, key (its
+    energy carrier, or itself), unit, amount, cost, currency, cost_meter,
+    source_meter, grid_price}: `meters`, each meter's amount
+    [{entity_id, unit, amount}]; and `carriers`, one figure per carrier
+    [{key, unit, amount, cost, currency}], the Energy source meter's amount
+    before a power sensor's, and a cost meter's cost before either."""
+    meters = [
+        {"entity_id": p["entity_id"], "unit": p["unit"], "amount": p["amount"]}
+        for p in parts
+        if not p.get("cost_meter") and p.get("amount") is not None and p["unit"]
+    ]
     groups: dict[str, list[dict[str, Any]]] = {}
     for part in parts:
         groups.setdefault(part["key"], []).append(part)
-    out = []
+    carriers = []
     for key, items in groups.items():
         metered = [i for i in items if not i.get("cost_meter") and i.get("amount")]
-        unit = metered[0]["unit"] if metered else ""
-        amount = None
-        for item in metered:
-            value = convert(item["amount"], item["unit"], unit)
-            if value is not None and (amount is None or value > amount):
-                amount = value
+        best = max(
+            metered,
+            key=lambda i: (
+                bool(i.get("source_meter")),
+                not i.get("grid_price"),
+                i["amount"],
+            ),
+            default=None,
+        )
         money = [i for i in items if i.get("cost_meter") and i.get("cost") is not None]
-        priced = money or [i for i in items if i.get("cost") is not None]
-        best = max(priced, key=lambda i: i["cost"]) if priced else None
-        out.append(
+        if money:
+            priced = max(money, key=lambda i: i["cost"])
+        elif best is not None and best.get("cost") is not None:
+            priced = best
+        else:
+            priced = max(
+                (i for i in items if i.get("cost") is not None),
+                key=lambda i: i["cost"],
+                default=None,
+            )
+        carriers.append(
             {
                 "key": key,
-                "unit": unit,
-                "amount": amount,
-                "cost": best["cost"] if best else None,
-                "currency": best["currency"] if best else None,
+                "unit": best["unit"] if best else "",
+                "amount": best["amount"] if best else None,
+                "cost": priced["cost"] if priced else None,
+                "currency": priced["currency"] if priced else None,
             }
         )
-    return out
+    return {"meters": meters, "carriers": carriers}
 
 
-def _add(row: dict[str, Any], items: list[dict[str, Any]]) -> None:
-    for item in items:
-        if item["amount"] is not None and item["unit"]:
-            row["amounts"][item["unit"]] = (
-                row["amounts"].get(item["unit"], 0.0) + item["amount"]
-            )
-    costs = [i for i in items if i["cost"] is not None]
-    if any(i["amount"] for i in items) and not costs:
+def _add(row: dict[str, Any], usage: dict[str, list[dict[str, Any]]]) -> None:
+    for item in usage["meters"]:
+        entity_id = item["entity_id"]
+        row["amounts"][entity_id] = row["amounts"].get(entity_id, 0.0) + item["amount"]
+        row["units"][entity_id] = item["unit"]
+    carriers = usage["carriers"]
+    costs = [i for i in carriers if i["cost"] is not None]
+    if any(i["amount"] for i in carriers) and not costs:
         row["unpriced"] += 1
     for item in costs:
         if row["currency"] in (None, item["currency"]):
@@ -113,12 +128,12 @@ def _add(row: dict[str, Any], items: list[dict[str, Any]]) -> None:
 
 def group(
     annotations: list[dict[str, Any]],
-    usage: Callable[[dict[str, Any]], list[dict[str, Any]]],
+    usage: Callable[[dict[str, Any]], dict[str, list[dict[str, Any]]]],
     include_one_offs: bool = True,
 ) -> dict[str, dict[str, Any]]:
-    """Rows by label key: {label, count, one_offs, amounts {unit: total},
-    cost, currency, unpriced (annotations with use but no price),
-    entity_ids}."""
+    """Rows by label key: {label, count, one_offs, amounts {meter: total},
+    units {meter: unit}, cost, currency, unpriced (annotations with use but
+    no price), why (the reason one has no price), entity_ids}."""
     by_key: dict[str, list[dict[str, Any]]] = {}
     for annotation in annotations:
         if annotation.get("one_off") and not include_one_offs:
@@ -135,10 +150,14 @@ def group(
             "cost": None,
             "currency": None,
             "unpriced": 0,
+            "why": None,
+            "units": {},
             "entity_ids": sorted({e for a in found for e in a.get("entity_ids") or []}),
         }
         for annotation in found:
             _add(row, usage(annotation))
+            if row["why"] is None and annotation.get("cost_missing"):
+                row["why"] = next(iter(annotation["cost_missing"].values()))
         rows[key] = row
     return rows
 
@@ -178,15 +197,28 @@ def compare(
             "amounts": {},
             "cost": None,
             "unpriced": 0,
+            "why": None,
+            "partial_since": None,
+            "jumps": [],
         }
         row = _round(row)
         prev = _round(before) if before else None
         row["previous"] = (
-            {k: prev[k] for k in ("count", "amounts", "cost", "currency")}
+            {
+                k: prev.get(k)
+                for k in ("count", "amounts", "cost", "currency", "partial_since")
+            }
             if prev
-            else {"count": 0, "amounts": {}, "cost": None, "currency": None}
+            else {
+                "count": 0,
+                "amounts": {},
+                "cost": None,
+                "currency": None,
+                "partial_since": None,
+            }
         )
-        units = set(row["amounts"]) | set(row["previous"]["amounts"])
+        row["units"] = {**(before or {}).get("units", {}), **row.get("units", {})}
+        meters = set(row["amounts"]) | set(row["previous"]["amounts"])
         row["change"] = {
             "count": _change(row["count"], row["previous"]["count"]),
             "cost": _change(row["cost"], row["previous"]["cost"])
@@ -195,7 +227,7 @@ def compare(
             else None,
             "amounts": {
                 u: _change(row["amounts"].get(u), row["previous"]["amounts"].get(u))
-                for u in sorted(units)
+                for u in sorted(meters)
             },
         }
         out.append(row)

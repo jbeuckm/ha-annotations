@@ -95,17 +95,21 @@ def ann(label, gal=None, cost=None, one_off=False, created=0):
         "created": created,
         "one_off": one_off,
         "entity_ids": ["sensor.water_meter"] if gal else [],
-        "usage": [
-            {
-                "key": "water",
-                "unit": "gal",
-                "amount": gal,
-                "cost": cost,
-                "currency": "USD" if cost is not None else None,
-            }
-        ]
-        if gal
-        else [],
+        "usage": usage_items(
+            [
+                {
+                    "entity_id": "sensor.water_meter",
+                    "key": "water",
+                    "unit": "gal",
+                    "amount": gal,
+                    "cost": cost,
+                    "currency": "USD" if cost is not None else None,
+                    "cost_meter": False,
+                }
+            ]
+            if gal
+            else []
+        ),
     }
 
 
@@ -121,7 +125,8 @@ def it_groups_labels_in_any_case_as_first_written():
     assert list(rows) == ["shower"]
     assert rows["shower"]["label"] == "Shower"
     assert rows["shower"]["count"] == 2
-    assert rows["shower"]["amounts"] == {"gal": 38}
+    assert rows["shower"]["amounts"] == {"sensor.water_meter": 38}
+    assert rows["shower"]["units"] == {"sensor.water_meter": "gal"}
     assert rows["shower"]["cost"] == pytest.approx(0.47)
 
 
@@ -149,7 +154,7 @@ def it_compares_with_the_previous_period():
     assert shower["previous"]["count"] == 1
     assert shower["change"]["count"] == {"abs": 1, "pct": 100.0}
     assert shower["change"]["cost"] == {"abs": pytest.approx(0.2), "pct": 50.0}
-    assert shower["change"]["amounts"]["gal"]["abs"] == pytest.approx(20)
+    assert shower["change"]["amounts"]["sensor.water_meter"]["abs"] == pytest.approx(20)
     # Only last period: kept, at zero now.
     gone = rows["dishwasher"]
     assert gone["count"] == 0 and gone["change"]["count"]["pct"] == -100.0
@@ -158,22 +163,70 @@ def it_compares_with_the_previous_period():
     assert new["change"]["cost"]["pct"] is None
 
 
-def it_counts_one_figure_per_source():
+def part(entity_id, key, unit, amount, cost, **flags):
+    return {
+        "entity_id": entity_id,
+        "key": key,
+        "unit": unit,
+        "amount": amount,
+        "cost": cost,
+        "currency": "USD" if cost is not None else None,
+        "cost_meter": False,
+        **flags,
+    }
+
+
+def it_shows_each_meter_and_costs_each_carrier_once():
+    # The sauna on the solar gateway's power (at grid price), the grid
+    # import meter and the grid cost meter: two kWh figures side by side,
+    # one electricity cost, the cost meter's.
     items = usage_items(
         [
-            {"key": "el", "unit": "kWh", "amount": 10.2, "cost": 1.22,
-             "currency": "USD", "cost_meter": False},
-            {"key": "el", "unit": "kWh", "amount": 10.5, "cost": 1.26,
-             "currency": "USD", "cost_meter": False},
-            {"key": "el", "unit": "", "amount": None, "cost": 1.75,
-             "currency": "USD", "cost_meter": True},
-            {"key": "water", "unit": "gal", "amount": 5, "cost": None,
-             "currency": None, "cost_meter": False},
+            part("sensor.gateway", "electricity", "kWh", 1.5, 0.18, grid_price=True),
+            part("sensor.grid", "electricity", "kWh", 1.52, 0.19, source_meter=True),
+            part("sensor.grid_cost", "electricity", "", None, 1.75, cost_meter=True),
+            part("sensor.water", "water", "gal", 5, None),
         ]
-    )  # fmt: skip
-    by_key = {i["key"]: i for i in items}
-    assert by_key["el"]["amount"] == 10.5 and by_key["el"]["cost"] == 1.75
+    )
+    assert items["meters"] == [
+        {"entity_id": "sensor.gateway", "unit": "kWh", "amount": 1.5},
+        {"entity_id": "sensor.grid", "unit": "kWh", "amount": 1.52},
+        {"entity_id": "sensor.water", "unit": "gal", "amount": 5},
+    ]
+    by_key = {i["key"]: i for i in items["carriers"]}
+    assert by_key["electricity"]["amount"] == 1.52
+    assert by_key["electricity"]["cost"] == 1.75
     assert by_key["water"]["cost"] is None
+
+
+def it_never_adds_kwh_from_two_meters():
+    # The tester's row: gateway 1.5 kWh and grid 1.52 kWh, not 3.02 kWh.
+    a = {
+        "label": "Sauna",
+        "start": 0,
+        "created": 0,
+        "entity_ids": ["sensor.gateway", "sensor.grid"],
+        "usage": usage_items(
+            [
+                part(
+                    "sensor.gateway", "electricity", "kWh", 1.5, 0.18, grid_price=True
+                ),
+                part(
+                    "sensor.grid", "electricity", "kWh", 1.52, 0.19, source_meter=True
+                ),
+            ]
+        ),
+    }
+    row = group([a], usage)["sauna"]
+    assert row["amounts"] == {"sensor.gateway": 1.5, "sensor.grid": 1.52}
+    # The Energy source meter's cost, once.
+    assert row["cost"] == pytest.approx(0.19)
+    # Without it, the power sensor's.
+    alone = {
+        **a,
+        "usage": usage_items([part("sensor.gateway", "electricity", "kWh", 1.5, 0.18)]),
+    }
+    assert group([alone], usage)["sauna"]["cost"] == pytest.approx(0.18)
 
 
 # ── end to end over a store ────────────────────────────────────────────────
@@ -270,7 +323,7 @@ def house(tmp_path, monkeypatch):
                 }
             )
     store.create({"label": "Guests", "start_ms": ms(DAY0) + 2 * H, "entity_ids": []})
-    return SimpleNamespace(hass=hass, store=store)
+    return SimpleNamespace(hass=hass, store=store, series=series)
 
 
 def totals(house, **kw):
@@ -283,7 +336,8 @@ def it_totals_a_week_per_label_with_cost_and_comparison(house):
     rows = {r["key"]: r for r in found["rows"]}
     assert rows["bath"]["label"] == "bath"
     assert rows["bath"]["count"] == 7
-    assert rows["bath"]["amounts"] == {"gal": 140}
+    assert rows["bath"]["amounts"] == {"sensor.water_meter": 140}
+    assert found["units"] == {"sensor.water_meter": "gal"}
     assert rows["bath"]["cost"] == pytest.approx(1.4)
     assert rows["shower"]["count"] == 7 and rows["shower"]["one_offs"] == 1
     assert rows["shower"]["previous"]["count"] == 7
@@ -303,9 +357,51 @@ def it_shows_the_meters_unlabeled_use(house):
     rest = found["rows"][-1]
     assert rest["key"] == UNLABELED_KEY and rest["label"] == "Unlabeled"
     # The 5 gal leak; the shower and bath are labelled.
-    assert rest["amounts"] == {"gal": pytest.approx(5)}
+    assert rest["amounts"] == {"sensor.water_meter": pytest.approx(5)}
     assert rest["cost"] == pytest.approx(0.05)
-    assert rest["previous"]["amounts"] == {"gal": pytest.approx(5)}
+    assert rest["partial_since"] is None
+    assert rest["previous"]["amounts"] == {"sensor.water_meter": pytest.approx(5)}
+
+
+def it_prices_unlabeled_use_where_it_can(house, monkeypatch):
+    # A water price sensor whose history starts on Wednesday, Dec 9.
+    since = ms(DAY0) + 2 * 24 * H
+    house.series["sensor.water_price"] = [(since, 0.01)]
+
+    async def prefs(_hass):
+        return {
+            "energy_sources": [
+                {
+                    "type": "water",
+                    "stat_energy_from": "sensor.water_meter",
+                    "stat_cost": None,
+                    "entity_energy_price": "sensor.water_price",
+                    "number_energy_price": None,
+                }
+            ]
+        }
+
+    monkeypatch.setattr(costs, "async_energy_prefs", prefs)
+    found = totals(house, period="week")
+    rest = found["rows"][-1]
+    # 7 leaks of 5 gal, 5 of them since the price: at least $0.25.
+    assert rest["amounts"] == {"sensor.water_meter": pytest.approx(35)}
+    assert rest["cost"] == pytest.approx(0.25)
+    assert rest["partial_since"] == since
+
+
+def it_points_out_a_jump_in_unlabeled_use(house):
+    # One reading 824 gal above the last on Thursday at 08:12.
+    at = ms(DAY0) + 3 * 24 * H + 8 * H + 12 * M
+    old = house.series["sensor.water_meter"]
+    before = [v for t, v in old if t < at][-1]
+    house.series["sensor.water_meter"] = sorted(
+        [(t, v + 824 if t > at else v) for t, v in old] + [(at, before + 824)]
+    )
+    rest = totals(house, period="week")["rows"][-1]
+    assert rest["jumps"] == [
+        {"entity_id": "sensor.water_meter", "at": at, "amount": 824, "unit": "gal"}
+    ]
 
 
 def it_totals_one_label_without_unlabeled(house):

@@ -32,6 +32,14 @@ class InvalidAnnotation(ValueError):
     """A field is missing or out of range."""
 
 
+def display_name(entity_id: str, state: Any) -> str:
+    """An entity's name as the panel shows it: its friendly name, with a
+    device-derived "gas_meter Reading" read as "gas meter Reading"."""
+    attrs = getattr(state, "attributes", None) or {}
+    name = attrs.get("friendly_name") or getattr(state, "name", None)
+    return str(name).replace("_", " ") if name else entity_id
+
+
 def clean_text(value: Any) -> str:
     return " ".join(str(value or "").split())
 

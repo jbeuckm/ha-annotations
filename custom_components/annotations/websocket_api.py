@@ -111,7 +111,7 @@ async def _run(connection, msg: dict, coro, key: str | None) -> None:
     except HomeAssistantError as err:
         connection.send_error(msg["id"], "invalid", str(err))
         return
-    connection.send_result(msg["id"], {key: result} if key else {})
+    connection.send_result(msg["id"], {key: result} if key else (result or {}))
 
 
 @websocket_api.websocket_command(
@@ -667,7 +667,7 @@ async def ws_price(hass: HomeAssistant, connection, msg: dict[str, Any]) -> None
     """What amounts not saved yet would cost at the Energy dashboard's
     prices then (the editor's parts, a tile's last change): a cost or None
     for each item."""
-    await _run(connection, msg, async_price_items(hass, msg["items"]), "costs")
+    await _run(connection, msg, async_price_items(hass, msg["items"]), None)
 
 
 @websocket_api.websocket_command(

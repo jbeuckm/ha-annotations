@@ -27,7 +27,7 @@ from .const import (
 )
 from .detect import background, big_enough, covered, detect_changes
 from .library import build_library, suggest, without_starters
-from .model import InvalidAnnotation, clean_entity_ids
+from .model import InvalidAnnotation, clean_entity_ids, display_name
 from .store import AnnotationStore
 from .together import (
     LAG_MS,
@@ -188,7 +188,7 @@ async def _async_usage_text(hass: HomeAssistant, annotation: dict[str, Any]) -> 
     for entity_id in annotation["entity_ids"]:
         state = hass.states.get(entity_id)
         if state is not None:
-            names[entity_id] = getattr(state, "name", None) or entity_id
+            names[entity_id] = display_name(entity_id, state)
             units[entity_id] = str(state.attributes.get("unit_of_measurement") or "")
     return usage_text(priced, names, units)
 

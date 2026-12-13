@@ -31,6 +31,7 @@ from .manager import (
     async_update,
     get_store,
 )
+from .model import display_name
 from .pricing import money
 from .when import parse_period, parse_when
 
@@ -538,12 +539,19 @@ def totals_period(phrase: str, now: datetime) -> dict:
     }
 
 
-def _figures(row: dict) -> dict:
+def _figures(row: dict, units: dict, names: dict) -> dict:
+    """Count, each meter's use ("Gas meter 14 ft³", one figure per meter,
+    never added across meters), and the cost."""
     out: dict = {"count": row["count"]}
     if row["amounts"]:
-        out["used"] = ", ".join(f"{v:g} {u}" for u, v in row["amounts"].items())
+        out["used"] = ", ".join(
+            f"{names.get(e, e)} {v:g} {units.get(e, '')}".strip()
+            for e, v in row["amounts"].items()
+        )
     if row["cost"] is not None:
         out["cost"] = money(row["cost"], row["currency"])
+        if row.get("partial_since"):
+            out["cost"] = "at least " + out["cost"]
     return out
 
 
@@ -555,10 +563,12 @@ async def _totals(hass: HomeAssistant, args: dict) -> dict:
         include_one_offs=args["include_one_offs"],
         label=args.get("label"),
     )
+    units = found.get("units") or {}
+    names = {e: display_name(e, hass.states.get(e)) for e in units}
     rows = []
     for row in found["rows"]:
-        item = {"label": row["label"], **_figures(row)}
-        before = _figures(row["previous"])
+        item = {"label": row["label"], **_figures(row, units, names)}
+        before = _figures(row["previous"], units, names)
         item["previous_period"] = before
         change = row["change"].get("cost")
         if change is not None and row["cost"] is not None:
@@ -567,6 +577,12 @@ async def _totals(hass: HomeAssistant, args: dict) -> dict:
             )
         if row.get("unpriced"):
             item["note"] = f"{row['unpriced']} without a price, not in the cost"
+        if row.get("partial_since"):
+            item["note"] = (
+                "Use before "
+                + iso(row["partial_since"], zone)
+                + (" has no price, so the cost is a lower bound")
+            )
         rows.append(item)
     return {
         "from": iso(found["start"], zone),

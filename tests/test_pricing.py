@@ -49,6 +49,13 @@ ATTRS = {
     },
     "sensor.house_power": {"device_class": "power", "unit_of_measurement": "W"},
     "sensor.sauna_power": {"device_class": "power", "unit_of_measurement": "kW"},
+    # A solar gateway's consumption: power, and not an Energy source.
+    "sensor.gateway_power": {"device_class": "power", "unit_of_measurement": "W"},
+    "sensor.solar": {
+        "device_class": "energy",
+        "state_class": "total_increasing",
+        "unit_of_measurement": "kWh",
+    },
     "sensor.grid_cost": {
         "device_class": "monetary",
         "state_class": "total_increasing",
@@ -266,10 +273,12 @@ def it_shows_nothing_when_no_price_applies(home):
     a, b = priced(home, temp, moment)
     assert "costs" not in a and "cost" not in a
     assert "costs" not in b
-    # Before the price entity has any history.
+    # Before the price entity's history, its earliest price, marked.
     early = annotation(["sensor.gas_meter"], [18], start=T0 - 3 * DAY, id="e")
     [c] = priced(home, early)
-    assert "costs" not in c
+    gas = c["costs"]["sensor.gas_meter"]
+    assert gas["cost"] == pytest.approx(0.216)
+    assert (gas["approx"], gas["since"]) == ("earliest", T0 - DAY)
 
 
 def it_shows_nothing_without_an_energy_dashboard(home):
@@ -346,15 +355,87 @@ def it_prices_amounts_not_saved_yet(home):
             ],
         )
     )
-    assert found[0]["cost"] == pytest.approx(0.216)
-    assert found[1] is None
+    assert found["costs"][0]["cost"] == pytest.approx(0.216)
+    assert found["costs"][1] is None
+    assert found["reasons"] == [None, {"reason": "unmatched"}]
 
 
 def it_prices_increments_at_the_price_then():
     meter = [(0.0, 10.0), (1.0, 12.0), (2.0, 11.0), (3.0, 14.0)]
-    used, cost = cost_of_increments(meter, lambda t: 1.0 if t < 3 else 2.0, 0, 3)
+    found = cost_of_increments(meter, lambda t: 1.0 if t < 3 else 2.0, 0, 3)
     # 2 at $1, the reset isn't use, then 3 at $2.
-    assert (used, cost) == (5.0, 8.0)
+    assert found == {"used": 5.0, "cost": 8.0, "unpriced": 0.0}
+    # Before any price: priced where it can be, the rest left out.
+    found = cost_of_increments(meter, lambda t: None if t < 3 else 2.0, 0, 3)
+    assert found == {"used": 5.0, "cost": 6.0, "unpriced": 2.0}
+
+
+# ── a power sensor at the grid price ───────────────────────────────────────
+
+
+def it_prices_a_power_sensor_that_is_no_source_at_the_grid_price(home):
+    # 1.5 kWh on the gateway in June at $0.12.
+    [a] = priced(home, annotation(["sensor.gateway_power"], [1500]))
+    cost = a["costs"]["sensor.gateway_power"]
+    assert cost["cost"] == pytest.approx(0.18)
+    assert cost["grid_price"] is True
+    assert cost["source"] == "electricity:sensor.house_energy"
+
+
+def it_does_not_price_an_energy_source_at_the_grid_price(home):
+    # Solar production is a source of its own, not grid import.
+    [a] = priced(home, annotation(["sensor.solar"], [2.0]))
+    assert "costs" not in a
+    assert a["cost_missing"] == {"sensor.solar": {"reason": "unmatched"}}
+
+
+def it_counts_electricity_once_preferring_the_source_meter(home):
+    # The gateway's 1.5 kWh and the grid import's 1.52 kWh: one cost, the
+    # grid meter's, not $0.18 + $0.18.
+    [a] = priced(
+        home,
+        annotation(["sensor.gateway_power", "sensor.house_energy"], [1500, 1.52]),
+    )
+    assert a["cost"]["total"] == pytest.approx(1.52 * 0.12)
+
+
+# ── before a price's history ───────────────────────────────────────────────
+
+
+def it_prices_from_the_cost_statistics_before_the_price_history(home, monkeypatch):
+    # Energy keeps a cost sensor for the gas meter; its hourly statistics
+    # rose $2.40 while the meter's rose 200 ft³: $0.012/ft³ then.
+    home.hass.data["energy"] = {"cost_sensors": {"sensor.gas_meter": "sensor.gas_cost"}}
+    early = T0 - 3 * DAY
+
+    async def sums(_hass, ids, start, end):
+        assert set(ids) == {"sensor.gas_cost", "sensor.gas_meter"}
+        hours = range(int(start), int(end) + 1, H)
+        return {
+            "sensor.gas_meter": [(t, 1000 + (t - early) / H * 100) for t in hours],
+            "sensor.gas_cost": [(t, 50 + (t - early) / H * 1.2) for t in hours],
+        }
+
+    monkeypatch.setattr(costs, "_async_stat_sums", sums)
+    [a] = priced(home, annotation(["sensor.gas_meter"], [18], start=early, id="s"))
+    gas = a["costs"]["sensor.gas_meter"]
+    assert gas["via"] == "cost_statistics"
+    assert gas["cost"] == pytest.approx(18 * 0.012)
+    assert "approx" not in gas
+
+
+def it_says_why_there_is_no_cost(home):
+    home.prefs["value"] = {
+        "energy_sources": [
+            {"type": "gas", "stat_energy_from": "sensor.gas_meter", "stat_cost": None,
+             "entity_energy_price": None, "number_energy_price": None},
+        ]
+    }  # fmt: skip
+    [a] = priced(home, annotation(["sensor.gas_meter", "sensor.water_meter"], [18, 20]))
+    assert a["cost_missing"] == {
+        "sensor.gas_meter": {"reason": "no_price"},
+        "sensor.water_meter": {"reason": "unmatched"},
+    }
 
 
 # ── calendar and logbook text ──────────────────────────────────────────────
@@ -376,3 +457,13 @@ def it_says_what_each_meter_used_and_cost_in_the_calendar(home):
     # An edit in the Calendar panel doesn't save it as the note.
     back = from_event({"description": event["description"]}, UTC)
     assert back["note"] == ""
+
+
+def it_names_entities_as_the_panel_does():
+    from custom_components.annotations.model import display_name  # noqa: PLC0415
+
+    state = SimpleNamespace(
+        attributes={"friendly_name": "gas_meter Reading"}, name="gas_meter Reading"
+    )
+    assert display_name("sensor.gas_meter_reading", state) == "gas meter Reading"
+    assert display_name("sensor.gone", None) == "sensor.gone"

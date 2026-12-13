@@ -22,6 +22,7 @@ from .calendar_events import from_event, resolve_entities, to_event
 from .const import EVENT_CHANGED
 from .costs import async_with_costs
 from .manager import async_create, async_delete, async_list, async_update
+from .model import display_name
 
 
 def _event(
@@ -32,7 +33,7 @@ def _event(
     for entity_id in annotation.get("entity_ids") or []:
         state = hass.states.get(entity_id) if hass is not None else None
         if state is not None:
-            names[entity_id] = state.name
+            names[entity_id] = display_name(entity_id, state)
             units[entity_id] = str(state.attributes.get("unit_of_measurement") or "")
     data = to_event(annotation, dt_util.get_default_time_zone(), names, units)
     return CalendarEvent(**data)

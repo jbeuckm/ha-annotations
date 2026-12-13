@@ -15,8 +15,14 @@ and water source a consumption meter and one of:
 
 An annotation's part is priced when its entity is a source's meter, shares a
 device with it, or is the source of it (a Riemann sum or utility meter of a
-power sensor) or it of the part's. A monetary total is its own cost. Where
-no price applies there is no figure: nothing is guessed.
+power sensor) or it of the part's. Any other power or energy sensor that is
+not itself an Energy source (a solar gateway's consumption) is priced at the
+grid import price, and says so. A monetary total is its own cost.
+
+Before a price entity's recorded history begins, the price is the Energy
+cost statistics' rise over the meter's over the span; else the earliest
+price recorded, marked as such. Where no price applies there is no figure,
+with the reason: nothing is invented.
 """
 
 from __future__ import annotations
@@ -112,6 +118,43 @@ def energy_sources(prefs: dict[str, Any] | None) -> list[dict[str, Any]]:
                 }
             )
     return out
+
+
+def source_meters(prefs: dict[str, Any] | None) -> set[str]:
+    """Every meter the Energy dashboard has as a source of any kind (grid
+    import and export, solar, battery, gas, water)."""
+    out: set[str] = set()
+    for source in (prefs or {}).get("energy_sources") or []:
+        flows = [source]
+        for key in ("flow_from", "flow_to"):
+            if isinstance(source.get(key), list):
+                flows += source[key]
+        for flow in flows:
+            for key in ("stat_energy_from", "stat_energy_to"):
+                if flow.get(key):
+                    out.add(flow[key])
+    return out
+
+
+def is_electric(attributes: dict[str, Any]) -> bool:
+    """A power sensor, or one whose amounts are energy (kWh, Wh)."""
+    found = _UNITS.get(_norm(amount_unit(attributes)))
+    return bool(found and found[0] == "energy")
+
+
+def grid_fallback(
+    entity_id: str,
+    sources: list[dict[str, Any]],
+    attributes: dict[str, Any],
+    meters: set[str],
+) -> dict[str, Any] | None:
+    """For a power or energy sensor matched to no source and not itself an
+    Energy source: the first grid import source, to price its kWh at the
+    grid price (`grid_price`)."""
+    if entity_id in meters or not is_electric(attributes):
+        return None
+    grid = next((s for s in sources if s["kind"] == "electricity"), None)
+    return {**grid, "grid_price": True} if grid else None
 
 
 def match_source(
@@ -213,28 +256,53 @@ def part_cost(
     return converted * price
 
 
+def increments(
+    meter: list[tuple[float, float | None]], start_ms: float, end_ms: float
+) -> list[tuple[float, float]]:
+    """A meter's increases over [start, end] as (time, size). Decreases (a
+    reset) are not use."""
+    pts = [(t, v) for t, v in meter if v is not None]
+    before = [p for p in pts if p[0] <= start_ms][-1:]
+    series = before + [p for p in pts if start_ms < p[0] <= end_ms]
+    return [
+        (t1, v1 - v0)
+        for (_t0, v0), (t1, v1) in zip(series, series[1:], strict=False)
+        if v1 > v0
+    ]
+
+
 def cost_of_increments(
     meter: list[tuple[float, float | None]],
     price: Callable[[float], float | None],
     start_ms: float,
     end_ms: float,
-) -> tuple[float, float] | None:
+) -> dict[str, float] | None:
     """A meter's use over [start, end] and what it cost, each increase priced
-    at the price in force when it happened. Decreases (a reset) are not use.
-    None when any increase has no price."""
-    pts = [(t, v) for t, v in meter if v is not None]
-    before = [p for p in pts if p[0] <= start_ms][-1:]
-    series = before + [p for p in pts if start_ms < p[0] <= end_ms]
-    used = cost = 0.0
-    for (_t0, v0), (t1, v1) in zip(series, series[1:], strict=False):
-        if v1 <= v0:
-            continue
-        rate = price(t1)
+    at the price in force when it happened: {used, cost, unpriced} with the
+    use no price applied to in `unpriced` (left out of the cost). None when
+    nothing could be priced."""
+    used = cost = unpriced = 0.0
+    priced = False
+    for t, size in increments(meter, start_ms, end_ms):
+        used += size
+        rate = price(t)
         if rate is None:
-            return None
-        used += v1 - v0
-        cost += (v1 - v0) * rate
-    return used, cost
+            unpriced += size
+            continue
+        priced = True
+        cost += size * rate
+    if not priced and unpriced:
+        return None
+    return {"used": used, "cost": cost, "unpriced": unpriced}
+
+
+def biggest_jump(
+    meter: list[tuple[float, float | None]], start_ms: float, end_ms: float
+) -> tuple[float, float] | None:
+    """The largest single increase of a meter over [start, end], as (time,
+    size): one reading 824 ft³ above the last is a jump, not a burn."""
+    found = increments(meter, start_ms, end_ms)
+    return max(found, key=lambda i: i[1]) if found else None
 
 
 _SYMBOLS = {"USD": "$", "EUR": "€", "GBP": "£", "JPY": "¥", "CAD": "CA$", "AUD": "A$"}
