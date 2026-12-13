@@ -54,7 +54,7 @@ def ms(value: datetime) -> int:
 @pytest.fixture(autouse=True)
 def utc(monkeypatch):
     # `from homeassistant.util import dt` gets the package's attribute.
-    dt = SimpleNamespace(as_utc=lambda v: v, utcnow=lambda: NOW)
+    dt = SimpleNamespace(as_utc=lambda v: v, as_local=lambda v: v, utcnow=lambda: NOW)
     monkeypatch.setattr(sys.modules["homeassistant.util"], "dt", dt, raising=False)
     monkeypatch.setattr(text, "dt_util", dt)
 
@@ -121,10 +121,81 @@ def it_saves_a_general_moment_when_the_quick_note_is_set(monkeypatch):
             "tags": ["quick note"],
         }
     ]
-    assert entity._attr_native_value == "Window cleaner came"
+    # Cleared once saved, so the field is ready for the next note …
+    assert entity._attr_native_value == ""
+    # … and the same text sent again is saved again.
+    asyncio.run(entity.async_set_value("Window cleaner came"))
+    assert len(saved) == 2
     # Clearing it saves nothing.
     asyncio.run(entity.async_set_value(""))
-    assert len(saved) == 1
+    assert len(saved) == 2
+
+
+CANDIDATES = [
+    (
+        "sensor.gas_meter",
+        "Gas meter",
+        {"device_class": "gas", "state_class": "total_increasing"},
+    ),
+    (
+        "sensor.water_meter",
+        "Water meter",
+        {"device_class": "water", "state_class": "total_increasing"},
+    ),
+    ("sensor.house_power", "House power", {"device_class": "power"}),
+]
+
+
+def quick(value, now=NOW):
+    return text.quick_fields(value, now, CANDIDATES)
+
+
+def it_reads_a_trailing_time_range_in_a_quick_note():
+    fields = quick("TEST- plumber fixed water heater yesterday 2-4pm")
+    assert fields["label"] == "TEST- plumber fixed water heater"
+    assert fields["start_ms"] == ms(datetime(2026, 12, 11, 14, 0, tzinfo=UTC))
+    assert fields["end_ms"] == ms(datetime(2026, 12, 11, 16, 0, tzinfo=UTC))
+    assert fields["entity_ids"] == []
+
+
+def it_reads_a_leading_time_phrase_and_a_part_of_the_day():
+    fields = quick("Yesterday afternoon: plumber fixed the water heater")
+    assert fields["label"] == "plumber fixed the water heater"
+    assert fields["start_ms"] == ms(datetime(2026, 12, 11, 12, 0, tzinfo=UTC))
+    assert fields["end_ms"] == ms(datetime(2026, 12, 11, 17, 0, tzinfo=UTC))
+
+
+def it_attaches_the_entity_a_note_names():
+    fields = quick("Shower on gas")
+    assert fields["label"] == "Shower" and fields["entity_ids"] == ["sensor.gas_meter"]
+    fields = quick("Long shower on the water meter 20 minutes ago")
+    assert fields["label"] == "Long shower"
+    assert fields["entity_ids"] == ["sensor.water_meter"]
+    assert fields["start_ms"] == ms(NOW - timedelta(minutes=20))
+    # "on" that names no entity stays in the label.
+    assert quick("Turned the lights on at noon party")["entity_ids"] == []
+    assert quick("Left the porch light on")["label"] == "Left the porch light on"
+
+
+def it_keeps_a_label_that_is_only_a_time():
+    # Nothing would be left of the label: it stays as typed, now.
+    fields = quick("this morning")
+    assert fields["label"] == "this morning" and fields["start_ms"] == ms(NOW)
+
+
+def it_never_puts_a_quick_note_in_the_future():
+    just_after_midnight = datetime(2026, 12, 12, 0, 11, tzinfo=UTC)
+    fields = quick("furnace filter changed this morning", just_after_midnight)
+    assert fields["start_ms"] <= ms(just_after_midnight)
+    assert (fields["end_ms"] or 0) <= ms(just_after_midnight)
+    fields = quick("kettle at 3pm", datetime(2026, 12, 12, 9, 0, tzinfo=UTC))
+    assert fields["start_ms"] == ms(datetime(2026, 12, 11, 15, 0, tzinfo=UTC))
+
+
+def it_never_resolves_this_morning_to_the_future():
+    just_after_midnight = datetime(2026, 12, 12, 0, 11, tzinfo=UTC)
+    start, end = add_span({"when": "this morning"}, just_after_midnight)
+    assert start <= ms(just_after_midnight)
 
 
 def it_marks_now_on_the_chosen_entities():

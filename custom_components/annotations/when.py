@@ -104,12 +104,13 @@ def parse_when(phrase: str | None, now: datetime) -> Window:
             base = datetime.combine(day.date(), time(0), now.tzinfo)
             if name == "night" and "last" in text:
                 base -= timedelta(days=1)
+            if day is now and base + timedelta(hours=first) > now:
+                # "This morning" said at 00:11 is the morning just gone, not
+                # one still to come: a past phrase never means the future.
+                base -= timedelta(days=1)
+                day = base
             start = base + timedelta(hours=first)
-            end = (
-                min(base + timedelta(hours=last), now)
-                if day is now
-                else base + timedelta(hours=last)
-            )
+            end = min(base + timedelta(hours=last), now)
             if end <= start:
                 end = base + timedelta(hours=last)
             return start, end, start + (end - start) / 2
