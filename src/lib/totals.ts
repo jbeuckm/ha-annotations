@@ -209,7 +209,12 @@ export function headline(
       [amountOf(f, m.unit, locale), moneyOf(f, locale)]
         .filter((p) => p)
         .join(" · ");
-    const priced = m.now?.cost != null && m.previous?.cost != null;
+    // By cost when both sides are wholly priced, else by amount.
+    const priced =
+      m.now?.cost != null &&
+      m.previous?.cost != null &&
+      !m.now.partial_since &&
+      !m.previous.partial_since;
     const now = priced ? m.now!.cost! : (m.now?.amount ?? 0);
     const before = priced ? m.previous!.cost! : (m.previous?.amount ?? null);
     return {
@@ -243,8 +248,11 @@ export function headline(
   return {
     now: text(a),
     before: text(b),
-    change: a && b ? pctText(a.cost, b.cost) : "",
-    direction: a && b ? Math.sign(a.cost - b.cost) : 0,
+    // A sum with a meter unpriced for part of it ("≥ $24.69") is not
+    // compared by percent: the difference would be the missing price.
+    change: a && b && !a.partial && !b.partial ? pctText(a.cost, b.cost) : "",
+    direction:
+      a && b && !a.partial && !b.partial ? Math.sign(a.cost - b.cost) : 0,
     lines,
   };
 }

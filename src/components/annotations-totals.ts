@@ -289,7 +289,7 @@ export class AnnotationsTotals extends LitElement {
         font-size: 1.35em;
         font-variant-numeric: tabular-nums;
       }
-      .headline .figure.before {
+      .headline .figure.prev-figure {
         font-size: 1.1em;
         font-weight: 500;
       }
@@ -836,7 +836,7 @@ export class AnnotationsTotals extends LitElement {
         <strong class="figure">${found.now || "—"}</strong>
         ${found.before
           ? html`<span class="muted">vs ${lastText}</span>
-              <strong class="figure before">${found.before}</strong>
+              <strong class="figure prev-figure">${found.before}</strong>
               ${found.change
                 ? html`<span class="pct ${tone(found.direction)}"
                     >(${found.change})</span

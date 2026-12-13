@@ -539,3 +539,35 @@ describe("Totals before state history", () => {
     );
   });
 });
+
+describe("Totals headline, partly priced", () => {
+  it("gives no percent for a sum missing a price, and compares that meter by amount", async () => {
+    const { headline } = await import("../lib/totals");
+    const found = headline(
+      [
+        {
+          entity_id: "sensor.gas",
+          kind: "gas",
+          unit: "ft³",
+          now: {
+            amount: 4663,
+            cost: 99.38,
+            currency: "USD",
+            partial_since: null,
+          },
+          previous: {
+            amount: 3463,
+            cost: 0,
+            currency: "USD",
+            partial_since: 1,
+          },
+        },
+      ],
+      (id) => id,
+      "en-US"
+    )!;
+    expect(found.before).toBe("≥ $0.00");
+    expect(found.change).toBe("");
+    expect(found.lines[0].change).toBe("+35%");
+  });
+});
