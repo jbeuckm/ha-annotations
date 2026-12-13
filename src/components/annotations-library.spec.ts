@@ -67,7 +67,7 @@ describe("annotations-library", () => {
     });
     await el.updateComplete;
     expect(el.shadowRoot!.textContent).toContain(
-      "6 annotations now labelled “Shower”."
+      "6 annotations now labeled “Shower”."
     );
   });
 

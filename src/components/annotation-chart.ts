@@ -188,7 +188,7 @@ export class AnnotationChart extends LitElement {
   declare annotations: Annotation[];
   /** General annotations (on no entity), drawn faintly across the chart. */
   declare general: Annotation[];
-  /** The General lane: no history, a short strip of labelled bands. */
+  /** The General lane: no history, a short strip of labeled bands. */
   declare lane: boolean;
   /** The selection while the editor is open: the shared span (with a
    * handle on each edge, or one on a moment) and this meter's own part. */
@@ -830,8 +830,8 @@ export class AnnotationChart extends LitElement {
     // Only your annotations and your own confident guesses are written on
     // the chart; other changes are quiet marks, read on hover or tap. Each
     // label sits above its band's start, in up to three rows.
-    const labelled = changeItems.filter((i) => i.variants.length);
-    const items = [...bandItems, ...labelled].map((i) => ({
+    const labeled = changeItems.filter((i) => i.variants.length);
+    const items = [...bandItems, ...labeled].map((i) => ({
       x0: i.x,
       x1: i.x + i.w,
       variants: i.variants,
@@ -860,7 +860,7 @@ export class AnnotationChart extends LitElement {
     const strip = stripFor(rows);
     const bands = bandItems.map((b, i) => ({ a: b.a, label: placed[i] }));
     const changes = changeItems.map((item) => {
-      const k = labelled.indexOf(item);
+      const k = labeled.indexOf(item);
       return {
         c: item.c,
         guess: item.guess,
@@ -2217,14 +2217,14 @@ export class AnnotationChart extends LitElement {
       <div class="edge-tip" data-x=${Math.round(x)}>${this._said}</div>`;
   }
 
-  /** The General lane: general annotations as labelled bands (a moment is a
+  /** The General lane: general annotations as labeled bands (a moment is a
    * narrow one), lined up with the charts' plots. Drag across it for a
    * span, tap for a moment. */
   private _renderLane(width: number, height: number) {
     const drag = this._drag;
     const pw = this._pw;
     const lane = clusterMoments(this.annotations, this.range, pw);
-    const laneLabels = laneLabelled(
+    const laneLabels = laneLabeled(
       lane.others.map((a) => {
         const { x, w } = this._band(a.start, a.end);
         return { a, x, w, text: a.label };
@@ -2306,7 +2306,7 @@ function activate(ev: KeyboardEvent, action: () => void) {
 /** Which General-lane labels fit without overlapping: left to right, a
  * label is written only inside its band (a moment's after its line, up to
  * the next label) and never over the one before. Exported for tests. */
-export function laneLabelled<T>(
+export function laneLabeled<T>(
   items: Array<{ a: T; x: number; w: number; text: string }>,
   width: number,
   charPx = 6.2

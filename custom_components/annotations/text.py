@@ -1,6 +1,6 @@
 """A text entity for a quick note from anywhere: set it (a dashboard's
 entities card, a phone widget, the Companion app, an automation's
-text.set_value) and an annotation is made, labelled with what was typed.
+text.set_value) and an annotation is made, labeled with what was typed.
 
 A time phrase at the start or end of the first line sets when ("plumber
 fixed the water heater yesterday 2-4pm", "this morning: furnace filter

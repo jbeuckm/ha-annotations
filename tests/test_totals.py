@@ -356,7 +356,7 @@ def it_shows_the_meters_unlabeled_use(house):
     found = totals(house, period="day", anchor_ms=ms(local(2026, 12, 9, 12)))
     rest = found["rows"][-1]
     assert rest["key"] == UNLABELED_KEY and rest["label"] == "Unlabeled"
-    # The 5 gal leak; the shower and bath are labelled.
+    # The 5 gal leak; the shower and bath are labeled.
     assert rest["amounts"] == {"sensor.water_meter": pytest.approx(5)}
     assert rest["cost"] == pytest.approx(0.05)
     assert rest["partial_since"] is None
@@ -365,7 +365,7 @@ def it_shows_the_meters_unlabeled_use(house):
 
 def it_heads_totals_with_each_meters_whole_use(house):
     found = totals(house, period="day", anchor_ms=ms(local(2026, 12, 9, 12)))
-    # Shower 10 + bath 20 + the 5 gal leak: labelled and not, all of it.
+    # Shower 10 + bath 20 + the 5 gal leak: labeled and not, all of it.
     assert found["meters"] == [
         {
             "entity_id": "sensor.water_meter",

@@ -56,7 +56,7 @@ describe("a tap on a phone", () => {
 
 describe("General-lane labels", () => {
   it("never overlap, however crowded", async () => {
-    const { laneLabelled } = await import("../components/annotation-chart");
+    const { laneLabeled } = await import("../components/annotation-chart");
     const items = [
       { a: "holiday", x: 0, w: 300, text: "On holiday at the coast" },
       // A moment right after it, and one close to it.
@@ -64,7 +64,7 @@ describe("General-lane labels", () => {
       { a: "guests", x: 320, w: 200, text: "Guests" },
       { a: "cleaner", x: 330, w: 0, text: "Window cleaner" },
     ];
-    const shown = laneLabelled(items, 600);
+    const shown = laneLabeled(items, 600);
     expect(shown.has("holiday")).toBe(true);
     // A moment under the holiday's label, and one with no room before
     // the next band's label: left out (the readout gives them).

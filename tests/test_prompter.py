@@ -540,8 +540,8 @@ class DescribeSmallSignals:
         assert best["step"] == pytest.approx(120, abs=10)
 
     @pytest.fixture
-    def labelled(self, hass, store):
-        """Two fridge cycles you labelled on the power sensor."""
+    def labeled(self, hass, store):
+        """Two fridge cycles you labeled on the power sensor."""
         hass.states.get = MagicMock(return_value=POWER)
         for day in (1, 2):
             start = _ms(NOW - timedelta(days=day, minutes=50))
@@ -567,16 +567,16 @@ class DescribeSmallSignals:
 
         return make
 
-    async def it_only_suggests_a_labelled_fridge_by_default(self, labelled, store):
-        found = await labelled().async_scan()
+    async def it_only_suggests_a_labeled_fridge_by_default(self, labeled, store):
+        found = await labeled().async_scan()
         assert [round(i["amount"] / 1000) for i in found] == [5]  # the dryer only
 
-    async def it_asks_about_the_fridge_when_you_set_it_to_ask(self, labelled, store):
+    async def it_asks_about_the_fridge_when_you_set_it_to_ask(self, labeled, store):
         store.set_prompt_mode("sensor.power", "fridge", "ask")
-        found = await labelled().async_scan()
+        found = await labeled().async_scan()
         assert len(found) == 2
 
-    async def it_does_not_ask_about_a_big_one_you_set_to_suggest(self, labelled, store):
+    async def it_does_not_ask_about_a_big_one_you_set_to_suggest(self, labeled, store):
         start = _ms(NOW - timedelta(days=1, hours=3))
         for day in (1, 2):
             start = _ms(NOW - timedelta(days=day, hours=3))
@@ -590,7 +590,7 @@ class DescribeSmallSignals:
                 }
             )
         store.set_prompt_mode("sensor.power", "dryer", "suggest")
-        assert await labelled().async_scan() == []
+        assert await labeled().async_scan() == []
 
 
 class DescribeCalmerDefaults:

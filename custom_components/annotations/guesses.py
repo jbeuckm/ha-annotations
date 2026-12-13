@@ -2,7 +2,7 @@
 you are already looking (a change you tap or drag across, the unlabeled
 list), from your own labels.
 
-A guess is one of your labels with at least `MIN_EXAMPLES` labelled
+A guess is one of your labels with at least `MIN_EXAMPLES` labeled
 examples on that meter (one-offs never count), matching well enough
 (`MIN_CONFIDENCE`), and not one you said "No" to for that change. A guess
 never saves anything: "Yes" fills in the editor and you still save. Pure.
@@ -15,7 +15,7 @@ from typing import Any
 from .model import label_key
 from .priors import OWN_MIN_EXAMPLES
 
-# Learned from at least this many of your labelled annotations on the meter.
+# Learned from at least this many of your labeled annotations on the meter.
 MIN_EXAMPLES = OWN_MIN_EXAMPLES
 # Offered from this confidence: lower than the chart's own marks (0.6), as
 # it is only shown on a change you are looking at, with how sure it is.

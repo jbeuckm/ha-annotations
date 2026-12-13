@@ -809,7 +809,7 @@ export class AnnotationsTotals extends LitElement {
   }
 
   /** "This week so far $12.30 vs last week, same time $10.95 (+12%)",
-   * then each meter type's use and cost, labelled or not. */
+   * then each meter type's use and cost, labeled or not. */
   private _headline(t: Totals) {
     const hass = this.hass!;
     const locale = hass.locale?.language;

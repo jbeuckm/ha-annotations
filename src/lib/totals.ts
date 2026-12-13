@@ -192,7 +192,7 @@ function moneyOf(f: TotalsMeterFigures | null, locale?: string): string {
 
 /** The Totals headline: what all the meters cost this period beside the
  * period before, then a line per meter type ("Gas 412 ft³ · $4.94"), its
- * labelled and unlabeled use together. A kind with several meters lists
+ * labeled and unlabeled use together. A kind with several meters lists
  * each by name; amounts are never added across meters. */
 export function headline(
   meters: TotalsMeter[],

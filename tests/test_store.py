@@ -144,7 +144,7 @@ class DescribePending:
         assert [p["id"] for p in store.open_pending()] == [item["id"]]
 
     def it_asks_about_a_change_an_annotation_only_contains(self, store):
-        # The dishwasher is labelled on the water meter; the toilet flushed
+        # The dishwasher is labeled on the water meter; the toilet flushed
         # during it. With every change found as rivals, only the dishwasher
         # is covered.
         _make(store, "dishwasher", start=0, end=70, entities=["sensor.water"])
@@ -154,7 +154,7 @@ class DescribePending:
         added = store.add_pending("sensor.water", [dish, flush], 1, rivals)
         assert [(a["start"], a["end"]) for a in added] == [(20 * MIN, 21 * MIN)]
 
-    def it_asks_about_a_kettle_on_top_of_a_labelled_dryer(self, store):
+    def it_asks_about_a_kettle_on_top_of_a_labeled_dryer(self, store):
         _make(store, "dryer", start=0, end=50, entities=["sensor.power"])
         dryer = {"start_ms": 0, "end_ms": 50 * MIN, "kind": "on_off", "step": 5000}
         kettle = {"start_ms": 20 * MIN, "end_ms": 23 * MIN, "kind": "on_off"}

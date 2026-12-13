@@ -265,18 +265,18 @@ export function calmChanges(
     cap = 8,
     all = false,
     background = 6,
-    labelled = (c: UnlabeledChange) => !!chartGuess(c.suggestions),
+    labeled = (c: UnlabeledChange) => !!chartGuess(c.suggestions),
   }: {
     cap?: number;
     all?: boolean;
     background?: number;
-    labelled?: (c: UnlabeledChange) => boolean;
+    labeled?: (c: UnlabeledChange) => boolean;
   } = {}
 ): CalmChanges {
   // Your own guesses are drawn first, but no more than `cap` of them: a
   // week of guesses would cover the chart.
   const keep = changes
-    .filter((c) => labelled(c))
+    .filter((c) => labeled(c))
     .sort((a, b) => sizeOf(b) - sizeOf(a))
     .slice(0, all ? undefined : cap);
   const rest = changes.filter((c) => !keep.includes(c));

@@ -166,7 +166,7 @@ export class AnnotationsLibrary extends LitElement {
     if (!target || target === k.label) return;
     try {
       const n = await renameLabel(this.hass, k.label, target, k.entity_id);
-      this._message = `${n} annotation${n === 1 ? "" : "s"} now labelled “${target}”.`;
+      this._message = `${n} annotation${n === 1 ? "" : "s"} now labeled “${target}”.`;
     } catch (err) {
       this._error = (err as { message?: string })?.message ?? String(err);
     }

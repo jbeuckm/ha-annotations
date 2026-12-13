@@ -115,7 +115,7 @@ class DescribeReason:
 
 class DescribeMatching:
     """The matching behind a guess: the meter, the amount and duration,
-    and the time of day, against your labelled annotations."""
+    and the time of day, against your labeled annotations."""
 
     def change(self, amount, hour=7, minutes=12):
         start = ms(2026, 12, 12, hour, 5)
@@ -135,7 +135,7 @@ class DescribeMatching:
     def it_offers_nothing_for_a_change_far_bigger(self):
         assert self.offered(self.change(160, minutes=90), showers(6)) == []
 
-    def it_needs_three_labelled_examples(self):
+    def it_needs_three_labeled_examples(self):
         assert self.offered(self.change(15), showers(2)) == []
 
     def it_never_learns_from_one_offs(self):

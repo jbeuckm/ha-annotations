@@ -79,7 +79,7 @@ def it_shows_the_fridge_on_a_day_with_the_dryer(timeline):
     assert (190, 100) in found  # after the dryer
 
 
-def it_keeps_the_kettle_and_fridge_to_label_after_labelling_the_dryer(timeline):
+def it_keeps_the_kettle_and_fridge_to_label_after_labeling_the_dryer(timeline):
     timeline.annotations.append(
         {"start": T0 + 120 * M, "end": T0 + 170 * M, "label": "dryer"}
     )
@@ -89,7 +89,7 @@ def it_keeps_the_kettle_and_fridge_to_label_after_labelling_the_dryer(timeline):
     assert (130, 100) in found  # the fridge cycling under the dryer
 
 
-def it_keeps_the_dryer_to_label_after_labelling_the_kettle(timeline):
+def it_keeps_the_dryer_to_label_after_labeling_the_kettle(timeline):
     timeline.annotations.append(
         {"start": T0 + 140 * M, "end": T0 + 143 * M, "label": "kettle"}
     )
@@ -99,7 +99,7 @@ def it_keeps_the_dryer_to_label_after_labelling_the_kettle(timeline):
 
 
 def it_still_counts_a_rough_span_over_separate_changes(timeline):
-    # Dragged across two fridge cycles without snapping: both are labelled.
+    # Dragged across two fridge cycles without snapping: both are labeled.
     timeline.annotations.append(
         {"start": T0 + 5 * M, "end": T0 + 95 * M, "label": "fridge"}
     )

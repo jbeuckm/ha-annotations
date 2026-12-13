@@ -694,7 +694,7 @@ async def _async_unlabeled(
         "jumps": [],
         "entity_ids": [],
         "hourly": False,
-        # Each meter's whole use and cost over the period, labelled or not:
+        # Each meter's whole use and cost over the period, labeled or not:
         # the Totals headline. Taken out of the row by `async_totals`.
         "meters": {},
     }
@@ -1001,7 +1001,7 @@ def headline(
     now: dict[str, dict[str, Any]], before: dict[str, dict[str, Any]]
 ) -> list[dict[str, Any]]:
     """Each meter's whole use and cost this period and the one before (to
-    the same point when compared so far), labelled or not: the Totals
+    the same point when compared so far), labeled or not: the Totals
     headline, "This week so far $X vs last week, same time $Y". Meters
     of a kind in the order electricity, gas, water, then the rest."""
     order = {"electricity": 0, "gas": 1, "water": 2}

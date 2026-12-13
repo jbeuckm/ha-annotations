@@ -251,7 +251,7 @@ class Prompter:
         Library ("ask" or "suggest"); by default appliances smaller than the
         sensor's minimum (a fridge) are only suggested. Anything else asks
         unless it is a small appliance (below `min_watts`) you have not
-        labelled: those stay on the timeline as guesses."""
+        labeled: those stay on the timeline as guesses."""
         if not changes:
             return []
         run = self.hass.async_add_executor_job

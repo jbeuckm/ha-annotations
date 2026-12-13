@@ -122,7 +122,7 @@ annotation. A span on a meter is measured, as in the panel.
   end attaches that entity ("shower on gas"). Without them it is a general
   moment now. The field is cleared once saved.
 - **Mark now**: `button.annotations_mark_now` saves a moment now on the
-  entities chosen in the options (or a general one), labelled "Something
+  entities chosen in the options (or a general one), labeled "Something
   happened" or your own label, to fill in later. Handy on a wall tablet.
 - **Links.** `/annotations?entity=sensor.gas_meter&start=-1h&end=now&new=1`
   opens the panel focused on that entity, zoomed to the span, with the
@@ -221,7 +221,7 @@ charts, and Annotations doesn't patch them.
     (every 1–3 hours over a day, dates over a week or a month), in Home
     Assistant's time zone and 12/24 h setting, with faint lines at
     midnight and a mark at "now". Values are on the left with the unit. A
-    meter (gas, water, energy) is labelled with how much it has gone up
+    meter (gas, water, energy) is labeled with how much it has gone up
     since the period's start ("+20 ft³"), since its reading (12,431 ft³)
     changes only in its last digits; the row header gives the period's
     total and the current reading. A meter opens as **Bars**: its usage
@@ -444,7 +444,7 @@ and `pct`).
 
 The Totals tab opens with a headline, "This week so far $121.83 vs last
 week, same time $98.20 (+24%)", and a line per meter type (electricity,
-gas, water, then others) with its whole use, labelled and unlabeled. The
+gas, water, then others) with its whole use, labeled and unlabeled. The
 websocket command's result has it as `meters`: per meter, `kind`,
 `unit`, and `now` and `previous`, each `{amount, cost, currency,
 partial_since}` or null. No percent is given where part of a period has
@@ -456,7 +456,7 @@ gas compare with last week?").
 Every label you use on an entity becomes a known change. Case doesn't
 count: "Shower" and "shower" are one known change, per entity and under
 **Changes together**, shown as you first wrote it, and a new annotation
-labelled "shower" is saved as your "Shower". Labels already saved are
+labeled "shower" is saved as your "Shower". Labels already saved are
 left as they are. The panel's **Library** tab lists them per entity: how
 many times you've annotated each, what they typically look like ("12–14
 ft³, 11–13 min, mornings") and when you last saw one.
@@ -518,7 +518,7 @@ not part of the dryer's.
   few minutes) is one block, not dozens of kettles.
 - Small appliances count too. A 120 W fridge cycle is found even on a day
   with a 5 kW dryer: you can snap to it or name it by voice, and once
-  labelled it is learned and suggested like anything else. On the
+  labeled it is learned and suggested like anything else. On the
   timeline appliances under the minimum power are summarised, not marked
   one by one.
   It is not joined to a change on another meter that starts at the same
@@ -544,7 +544,7 @@ within a few minutes of each other are treated as one change.
   is one change. A shower taken during the dishwasher run stays separate,
   because its water and gas start together and not with the dishwasher.
 - On the timeline, each change together gets its own colour on every chart
-  it touches, labelled with what else changed, e.g. "shower? (with Water)".
+  it touches, labeled with what else changed, e.g. "shower? (with Water)".
   Tap any part and the editor opens on all of its meters at once.
 - In the editor, **On** lists every meter on screen with a checkbox, ticked
   for the ones that changed, and shows each one's own amount ("Water ·
@@ -798,7 +798,7 @@ tab order and editor.
 | ![](docs/screenshots/31-editor-change-together.png) Tapping one opens the editor on water and gas, each with its amount.                                                             | ![](docs/screenshots/32-saved-on-both-meters.png) Saved as "shower": one band on both meters.                           |
 | ![](docs/screenshots/33-dishwasher-editor.png) The dishwasher, on water and power: "Looks like: dishwasher".                                                                         | ![](docs/screenshots/34-library-changes-together.png) **Changes together** in the Library.                              |
 | ![](docs/screenshots/35-what-was-that-together.png) "What was that?" asks once about water and gas together.                                                                         | ![](docs/screenshots/36-todo-together.png) The same prompt in the To-do panel.                                          |
-| ![](docs/screenshots/39-small-appliances-timeline.png) Fridge cycles beside the dryer, dashed as "maybe fridge cycle?".                                                              | ![](docs/screenshots/40-fridge-cycle-editor.png) After two are labelled "fridge", the next one: "Looks like: fridge".   |
+| ![](docs/screenshots/39-small-appliances-timeline.png) Fridge cycles beside the dryer, dashed as "maybe fridge cycle?".                                                              | ![](docs/screenshots/40-fridge-cycle-editor.png) After two are labeled "fridge", the next one: "Looks like: fridge".    |
 | ![](docs/screenshots/41-library-ask-or-suggest.png) The fridge is **Just suggest**; the dryer and kettle **Ask when seen**.                                                          | ![](docs/screenshots/42-settings-power-minimum.png) The power sensor's smallest appliance to ask about, in W.           |
 | ![](docs/screenshots/43-configure-power-minimum.png) **Configure**: "Smallest appliance to ask about on power sensors", 300 W.                                                       | ![](docs/screenshots/44-furnace-not-your-shower.png) A day of gas: one long burn marked, 30 furnace bursts shaded grey. |
 | ![](docs/screenshots/45-furnace-editor.png) The long burn tapped on the timeline.                                                                                                    |                                                                                                                         |
@@ -878,7 +878,7 @@ From a review panel (a designer, a UX researcher and a home hobbyist):
 - **Guesses** from your own labels ("Looks like: Shower?") with how sure
   and why, Yes and No, in the editor and a list of unlabeled changes; at
   most 8 marked per chart. On by default, off in Settings or the ⋮ beside
-  them. Nothing is saved, labelled or sent for you; "What was that?"
+  them. Nothing is saved, labeled or sent for you; "What was that?"
   prompts are unchanged.
 - **Label is the one word.** The editor asks **What happened?** ("e.g.
   Shower"), says a missing label at the field, and offers at most 6 short

@@ -1,6 +1,6 @@
 """An event entity that fires when an annotation is created, changed or
 deleted: it shows in History and the Logbook, and automations can trigger on
-it ("when an annotation labelled dryer is created …")."""
+it ("when an annotation labeled dryer is created …")."""
 
 from __future__ import annotations
 

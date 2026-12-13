@@ -147,9 +147,9 @@ def covered(
 
     An annotation covers every change it overlaps, except where changes
     overlap each other (appliances on top of each other on a power sensor).
-    Then it covers only the one it fits best, so labelling the dryer leaves
+    Then it covers only the one it fits best, so labeling the dryer leaves
     the kettle boiled during it, and the fridge cycling under it, to label,
-    and labelling the kettle leaves the dryer."""
+    and labeling the kettle leaves the dryer."""
     start, end = item["start_ms"], item["end_ms"]
     rivals = [
         (o["start_ms"], o["end_ms"])

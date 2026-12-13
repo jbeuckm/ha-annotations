@@ -606,7 +606,7 @@ class AnnotationStore:
         on several entities) is skipped when one of its parts was already
         asked about (open, answered or dismissed) or annotated. With
         `rivals`, every change found on each entity, an annotation covers
-        only the change it fits best: labelling the dryer leaves the kettle
+        only the change it fits best: labeling the dryer leaves the kettle
         on top of it to ask about, and a dishwasher run the toilet flush
         during it."""
         added: list[dict[str, Any]] = []
@@ -853,7 +853,7 @@ class AnnotationStore:
     def rename_label(
         self, old: str, new: str, entity_id: str | None = None
     ) -> list[str]:
-        """Rename (or merge into an existing label) every annotation labelled
+        """Rename (or merge into an existing label) every annotation labeled
         `old`, case-insensitively, optionally only those on `entity_id`.
         Returns the ids changed. A forgotten mark moves with the label."""
         new = clean_text(new)[:MAX_LABEL]

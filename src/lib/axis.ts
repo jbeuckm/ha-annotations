@@ -354,10 +354,10 @@ export interface ValueAxis {
 }
 
 /** The value axis for the readings in view, in a plot from `top` down
- * `height` px. A cumulative meter is labelled with how much it has gone up
+ * `height` px. A cumulative meter is labeled with how much it has gone up
  * since the period's start ("+20"): its readings (12,431) are big numbers
  * that differ only in the last digits, while the rise is what you read off
- * a meter's chart. Others are labelled with their values. */
+ * a meter's chart. Others are labeled with their values. */
 export function valueAxis(
   points: HistoryPoint[],
   range: Range,

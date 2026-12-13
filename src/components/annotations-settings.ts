@@ -174,7 +174,7 @@ export class AnnotationsSettings extends LitElement {
       <p class="muted">
         Shown only on a change you tap, drag across or list, from a label you
         have used at least 3 times on that meter. Yes fills it in and you still
-        save; nothing is labelled or sent for you. Off: no guesses anywhere.
+        save; nothing is labeled or sent for you. Off: no guesses anywhere.
       </p>
       ${toggle({
         name: "suggest_starters",
@@ -185,7 +185,7 @@ export class AnnotationsSettings extends LitElement {
           void this._setOption({ suggest_starters }),
       })}
       <p class="muted">
-        Off: only your own labels are suggested, once you have labelled a few
+        Off: only your own labels are suggested, once you have labeled a few
         changes like it. On: also guesses like "maybe furnace cycle?" in the
         editor and in prompts.
       </p>

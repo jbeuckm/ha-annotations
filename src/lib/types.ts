@@ -167,12 +167,12 @@ export interface Totals {
   /** Each meter's unit in `amounts`. */
   units: Record<string, string>;
   rows: TotalsRow[];
-  /** Each meter's whole use and cost, labelled or not: the headline.
+  /** Each meter's whole use and cost, labeled or not: the headline.
    * Absent from servers before 0.5.0. */
   meters?: TotalsMeter[];
 }
 
-/** One meter's whole use and cost over a period (labelled or not). */
+/** One meter's whole use and cost over a period (labeled or not). */
 export interface TotalsMeterFigures {
   amount: number;
   cost: number | null;
