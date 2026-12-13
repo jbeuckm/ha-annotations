@@ -27,8 +27,8 @@ export function amountText(
   return amount == null ? null : formatAmount(amount, unit);
 }
 
-/** About this wide per character, for 11 px chart labels. */
-export const LABEL_CHAR = 6.2;
+/** About this wide per character, for 12 px chart labels. */
+export const LABEL_CHAR = 6.8;
 
 export interface LabelItem {
   /** The band or change it labels, in px. */
@@ -58,7 +58,19 @@ export interface PlacedLabel {
 export function layoutLabels(
   items: LabelItem[],
   width: number,
-  { rows = 2, char = LABEL_CHAR, gap = 6 } = {}
+  {
+    rows = 2,
+    char = LABEL_CHAR,
+    gap = 6,
+    anchor = "either",
+  }: {
+    rows?: number;
+    char?: number;
+    gap?: number;
+    /** "start": each label begins at its band's start (moved left only to
+     * stay inside the chart), never ends at its end. */
+    anchor?: "start" | "either";
+  } = {}
 ): PlacedLabel[] {
   const w = (text: string) => text.length * char;
   const placed: PlacedLabel[] = items.map((item) => ({
@@ -82,7 +94,7 @@ export function layoutLabels(
     if (tw > width) return null;
     const start = Math.max(0, Math.min(width, item.x0));
     const end = Math.min(width, Math.max(item.x1, start));
-    const starts = [start, end - tw]
+    const starts = (anchor === "start" ? [start] : [start, end - tw])
       .map((l) => Math.max(0, Math.min(width - tw, l)))
       // Still over or next to its band, not pushed away from it.
       .filter((l) => l <= end + gap && l + tw >= start - gap);
@@ -110,6 +122,36 @@ export function layoutLabels(
     }
   });
   return placed;
+}
+
+/** "Shower" cut to `n` characters with "…". */
+export function cut(text: string, n: number): string {
+  return text.length > n ? `${text.slice(0, Math.max(1, n - 1))}…` : text;
+}
+
+/** Texts for an annotation's label on a chart, longest first; its cost
+ * stays in the short ones ("Shower · $0.24", "Show… $0.24"), as the cost
+ * is what people look for, and a phone has no hover:
+ * "Shower · 20 ft³ · $0.24 · 17 min" … "Sho… $0.24". */
+export function bandVariants(
+  label: string,
+  amount: string | null,
+  cost: string | null,
+  time: string | null = null
+): string[] {
+  const short = shortLabel(label);
+  const join = (...parts: Array<string | null>) =>
+    parts.filter((p) => p).join(" · ");
+  const tail = (t: string) => (cost ? `${t} ${cost}` : t);
+  const out = [
+    join(label, amount, cost, time),
+    join(label, amount, cost),
+    join(label, cost),
+    join(short, cost),
+    tail(cut(short, 7)),
+    tail(cut(short, 4)),
+  ];
+  return out.filter((t, i) => t && out.indexOf(t) === i);
 }
 
 /** "shower (water heater)" or "furnace cycle" as one short word. */
@@ -231,8 +273,13 @@ export function calmChanges(
     labelled?: (c: UnlabeledChange) => boolean;
   } = {}
 ): CalmChanges {
-  const keep = changes.filter((c) => labelled(c));
-  const rest = changes.filter((c) => !labelled(c));
+  // Your own guesses are drawn first, but no more than `cap` of them: a
+  // week of guesses would cover the chart.
+  const keep = changes
+    .filter((c) => labelled(c))
+    .sort((a, b) => sizeOf(b) - sizeOf(a))
+    .slice(0, all ? undefined : cap);
+  const rest = changes.filter((c) => !keep.includes(c));
   const loose = rest.filter((c) => !c.group && sizeOf(c) > 0);
   let summary: CalmChanges["background"] = null;
   if (changes.some((c) => c.background !== undefined)) {

@@ -87,8 +87,11 @@ describe("timeTicks", () => {
     expect(labels(desktop)).toContain("Wed 9 Dec");
     expect(desktop.days).toHaveLength(7);
     expectApart(desktop, 860);
+    // 12 px text on a phone: every other day, still with its date.
     const phone = timeTicks(week, 314, UTC);
-    expect(labels(phone)).toContain("9 Dec");
+    expect(labels(phone).filter((l) => /Dec/.test(l)).length).toBeGreaterThan(
+      1
+    );
     expectApart(phone, 314);
     const month = timeTicks({ from: DEC9 - 30 * DAY, to: DEC9 }, 314, UTC);
     expect(month.step).toBeGreaterThanOrEqual(2 * DAY);

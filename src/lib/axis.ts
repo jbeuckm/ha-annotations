@@ -5,6 +5,10 @@ import type { HassLike, HistoryPoint } from "./types";
  * top and the General lane leave the same space, so times line up. */
 export const GUTTER = 44;
 
+/** Room right of a chart's plot, so "now" (and a moment made now) is drawn
+ * whole with its text, not cut at the edge. */
+export const RIGHT = 28;
+
 /** How times are written: HA's language, time zone and 12/24 h setting. */
 export interface TimeOpts {
   language?: string;
@@ -158,8 +162,8 @@ export interface TimeAxis {
   step: number;
 }
 
-/** About this many px per character of a 10 px axis label. */
-export const AXIS_CHAR = 5.6;
+/** About this many px per character of a 12 px axis label. */
+export const AXIS_CHAR = 6.7;
 const AXIS_GAP = 10;
 
 const HOUR_STEPS = [1, 2, 3, 6, 12];
@@ -184,7 +188,9 @@ export function timeTicks(
   range: Range,
   width: number,
   opts: TimeOpts = {},
-  now?: number
+  now?: number,
+  /** Room past the right edge "now" may be written into. */
+  right = 0
 ): TimeAxis {
   const span = Math.max(1, range.to - range.from);
   const days = span <= 62 * 24 * HOUR ? midnights(range, opts.timeZone) : [];
@@ -228,15 +234,15 @@ export function timeTicks(
 
   let nowMark: TimeAxis["now"] = null;
   const placed: Array<[number, number]> = [];
-  const fits = (l: number, r: number) =>
+  const fits = (l: number, r: number, room = 0) =>
     l >= 0 &&
-    r <= width &&
+    r <= width + room &&
     placed.every(([a, b]) => r + AXIS_GAP / 2 <= a || l >= b + AXIS_GAP / 2);
   if (now !== undefined && now >= range.from && now <= range.to) {
     const x = xOf(now, range, width);
     const w = textWidth("now");
     const anchor =
-      x + w / 2 > width ? "end" : x - w / 2 < 0 ? "start" : "middle";
+      x + w / 2 > width + right ? "end" : x - w / 2 < 0 ? "start" : "middle";
     const l = anchor === "end" ? x - w : anchor === "start" ? x : x - w / 2;
     placed.push([l, l + w]);
     nowMark = { x, label: "now", anchor };
