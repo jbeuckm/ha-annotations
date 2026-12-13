@@ -7,6 +7,7 @@ connection per call keeps it safe across executor threads.
 from __future__ import annotations
 
 import json
+import re
 import sqlite3
 import time
 import uuid
@@ -743,6 +744,79 @@ class AnnotationStore:
                 (key, value),
             )
 
+    # ── entities: activity, favourites and saved views ────────────────────
+
+    def entity_activity(self) -> list[dict[str, Any]]:
+        """Every entity with an annotation: how many, and when one of them
+        was last made or changed. Latest first."""
+        with closing(self._connect()) as conn:
+            rows = conn.execute(
+                "SELECT e.entity_id AS entity_id, COUNT(*) AS count, "
+                "MAX(a.updated_ms) AS updated_ms FROM annotation_entities e "
+                "JOIN annotations a ON a.id = e.annotation_id "
+                "GROUP BY e.entity_id ORDER BY updated_ms DESC, e.entity_id"
+            ).fetchall()
+        return [
+            {
+                "entity_id": r["entity_id"],
+                "count": r["count"],
+                "updated_ms": r["updated_ms"],
+            }
+            for r in rows
+        ]
+
+    def favourites(self) -> list[str]:
+        """Entities starred to find them quickly, in the order starred."""
+        raw = self.get_meta("favourites")
+        try:
+            value = json.loads(raw) if raw else []
+        except ValueError:
+            return []
+        return (
+            [i for i in value if isinstance(i, str)] if isinstance(value, list) else []
+        )
+
+    def set_favourite(self, entity_id: str, favourite: bool) -> list[str]:
+        """Star or unstar one entity; returns them all."""
+        entity_id = entity_id.strip().lower()
+        if not _ENTITY_ID.match(entity_id):
+            raise InvalidAnnotation(f"Not an entity id: {entity_id}")
+        now = [i for i in self.favourites() if i != entity_id]
+        if favourite:
+            now.append(entity_id)
+        self.set_meta("favourites", json.dumps(now[:MAX_FAVOURITES]))
+        return self.favourites()
+
+    def set_favourites(self, entity_ids: list[str]) -> list[str]:
+        """Replace the favourites (in this order)."""
+        clean: list[str] = []
+        for raw in entity_ids:
+            entity_id = str(raw).strip().lower()
+            if not _ENTITY_ID.match(entity_id):
+                raise InvalidAnnotation(f"Not an entity id: {entity_id}")
+            if entity_id not in clean:
+                clean.append(entity_id)
+        self.set_meta("favourites", json.dumps(clean[:MAX_FAVOURITES]))
+        return self.favourites()
+
+    def views(self) -> list[dict[str, Any]] | None:
+        """Saved views (named sets of charts), or None if never saved here,
+        so the panel knows to bring in the ones a browser kept."""
+        raw = self.get_meta("views")
+        if raw is None:
+            return None
+        try:
+            value = json.loads(raw)
+        except ValueError:
+            return []
+        return _clean_views(value) if isinstance(value, list) else []
+
+    def set_views(self, views: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        """Replace the saved views; a name is kept once, whatever its case."""
+        clean = _clean_views(views)
+        self.set_meta("views", json.dumps(clean))
+        return clean
+
     # ── library of known changes ──────────────────────────────────────────
 
     def rename_label(
@@ -816,6 +890,27 @@ class AnnotationStore:
         keys = self.forgotten()
         keys = keys | {key} if forgotten else keys - {key}
         self._set_forgotten(keys)
+
+
+_ENTITY_ID = re.compile(r"^[a-z_]+\.[a-z0-9_]+$")
+MAX_FAVOURITES = 200
+MAX_VIEWS = 100
+
+
+def _clean_views(value: list[Any]) -> list[dict[str, Any]]:
+    """Views as {name, rows}: names trimmed and unique (any case), rows
+    entity ids, sorted by name."""
+    out: dict[str, dict[str, Any]] = {}
+    for view in value:
+        if not isinstance(view, dict):
+            continue
+        name = clean_text(str(view.get("name") or ""))[:MAX_LABEL]
+        rows = view.get("rows")
+        if not name or not isinstance(rows, list):
+            continue
+        ids = [r for r in rows if isinstance(r, str) and _ENTITY_ID.match(r)]
+        out[name.lower()] = {"name": name, "rows": list(dict.fromkeys(ids))}
+    return sorted(out.values(), key=lambda v: v["name"].lower())[:MAX_VIEWS]
 
 
 def _distinct_labels(rows: list[sqlite3.Row], limit: int) -> list[str]:

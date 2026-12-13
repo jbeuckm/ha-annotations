@@ -44,6 +44,7 @@ from .manager import (
     async_update,
     get_store,
 )
+from .model import InvalidAnnotation
 
 
 @callback
@@ -77,6 +78,11 @@ def async_register(hass: HomeAssistant) -> None:
         ws_datapoints_export,
         ws_price,
         ws_totals,
+        ws_entities,
+        ws_favourites,
+        ws_set_favourites,
+        ws_views,
+        ws_set_views,
     ):
         websocket_api.async_register_command(hass, command)
 
@@ -696,3 +702,99 @@ async def ws_totals(hass: HomeAssistant, connection, msg: dict[str, Any]) -> Non
         connection.send_error(msg["id"], "invalid", str(err))
         return
     connection.send_result(msg["id"], result)
+
+
+# ── entities: with annotations, favourites and saved views ───────────────
+
+
+async def _store_call(hass: HomeAssistant, fn, *args):
+    return await hass.async_add_executor_job(fn, *args)
+
+
+@websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/entities"})
+@websocket_api.async_response
+async def ws_entities(hass: HomeAssistant, connection, msg: dict[str, Any]) -> None:
+    """Every entity with annotations (count, last made or changed), latest
+    first, and the favourites."""
+
+    async def run() -> dict[str, Any]:
+        store = get_store(hass)
+        return {
+            "entities": await _store_call(hass, store.entity_activity),
+            "favourites": await _store_call(hass, store.favourites),
+        }
+
+    await _run(connection, msg, run(), None)
+
+
+@websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/favourites"})
+@websocket_api.async_response
+async def ws_favourites(hass: HomeAssistant, connection, msg: dict[str, Any]) -> None:
+    store = get_store(hass)
+    await _run(connection, msg, _store_call(hass, store.favourites), "favourites")
+
+
+async def _set_favourites(hass: HomeAssistant, msg: dict) -> list[str]:
+    store = get_store(hass)
+    try:
+        if "entity_ids" in msg:
+            return await _store_call(hass, store.set_favourites, msg["entity_ids"])
+        return await _store_call(
+            hass, store.set_favourite, msg["entity_id"], msg["favourite"]
+        )
+    except InvalidAnnotation as err:
+        raise HomeAssistantError(str(err)) from err
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{DOMAIN}/set_favourites",
+        # One entity on or off ...
+        vol.Optional("entity_id"): str,
+        vol.Optional("favourite"): bool,
+        # ... or the whole list, in order.
+        vol.Optional("entity_ids"): [str],
+    }
+)
+@websocket_api.require_admin
+@websocket_api.async_response
+async def ws_set_favourites(
+    hass: HomeAssistant, connection, msg: dict[str, Any]
+) -> None:
+    if "entity_ids" not in msg and ("entity_id" not in msg or "favourite" not in msg):
+        connection.send_error(
+            msg["id"], "invalid", "Give entity_id and favourite, or entity_ids."
+        )
+        return
+    await _run(connection, msg, _set_favourites(hass, msg), "favourites")
+
+
+async def _views(hass: HomeAssistant) -> dict[str, Any]:
+    views = await _store_call(hass, get_store(hass).views)
+    return {"views": views or [], "stored": views is not None}
+
+
+@websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/views"})
+@websocket_api.async_response
+async def ws_views(hass: HomeAssistant, connection, msg: dict[str, Any]) -> None:
+    """Saved views; `stored` is false until a view was ever saved here."""
+    await _run(connection, msg, _views(hass), None)
+
+
+async def _set_views(hass: HomeAssistant, views: list) -> dict[str, Any]:
+    saved = await _store_call(hass, get_store(hass).set_views, views)
+    return {"views": saved, "stored": True}
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{DOMAIN}/set_views",
+        vol.Required("views"): [
+            {vol.Required("name"): str, vol.Required("rows"): [str]}
+        ],
+    }
+)
+@websocket_api.require_admin
+@websocket_api.async_response
+async def ws_set_views(hass: HomeAssistant, connection, msg: dict[str, Any]) -> None:
+    await _run(connection, msg, _set_views(hass, msg["views"]), None)
