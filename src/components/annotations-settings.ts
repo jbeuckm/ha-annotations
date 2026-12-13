@@ -200,7 +200,7 @@ export class AnnotationsSettings extends LitElement {
       <p class="muted">
         ${options.detect
           ? "On: changes on the entities ticked under Ask below are collected in the What was that? tab (and sent to the phones chosen in Configure)."
-          : "Off: nothing is collected or asked, and the What was that? tab is hidden. Tick this to bring it back. The entities below keep their choices for when you turn it on."}
+          : "Off: nothing is collected or asked, and the What was that? tab is hidden. Turn this on to bring it back. The entities below keep their choices for when you turn it on."}
       </p>
     </section>`;
   }

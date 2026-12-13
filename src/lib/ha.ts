@@ -43,6 +43,9 @@ export function toggle(opts: {
     ? html`<label class="toggle">
         <ha-switch
           name=${opts.name}
+          aria-label=${opts.label}
+          .ariaLabel=${opts.label}
+          .label=${opts.label}
           .checked=${opts.checked}
           ?disabled=${opts.disabled}
           @change=${change}
