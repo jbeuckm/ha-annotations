@@ -1,6 +1,6 @@
 {
   "name": "ha-annotations",
-  "version": "0.4.1",
+  "version": "0.4.2",
   "private": true,
   "description": "Build and development entrypoints for the Annotations Home Assistant integration.",
   "license": "Apache-2.0",
