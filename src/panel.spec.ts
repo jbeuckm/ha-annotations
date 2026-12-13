@@ -27,6 +27,43 @@ describe("annotations-panel", () => {
     expect(el.shadowRoot!.querySelector("ha-menu-button")).toBeNull();
   });
 
+  it("lists the tabs in the order of the jobs, as keyboard tabs", async () => {
+    const el = await mount(false);
+    const tabs = [...el.shadowRoot!.querySelectorAll("[role=tab]")];
+    expect(tabs.map((t) => t.textContent!.trim())).toEqual([
+      "Timeline",
+      "List",
+      "Totals",
+      "Library",
+      "What was that?",
+      "Settings",
+    ]);
+    expect(tabs.map((t) => t.getAttribute("tabindex"))).toEqual([
+      "0",
+      "-1",
+      "-1",
+      "-1",
+      "-1",
+      "-1",
+    ]);
+    const panel = el.shadowRoot!.querySelector("[role=tabpanel]")!;
+    expect(panel.getAttribute("aria-labelledby")).toBe("tab-timeline");
+    tabs[0].dispatchEvent(
+      new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true })
+    );
+    await el.updateComplete;
+    expect(el._tab).toBe("list");
+    tabs[1].dispatchEvent(
+      new KeyboardEvent("keydown", { key: "ArrowLeft", bubbles: true })
+    );
+    await el.updateComplete;
+    tabs[0].dispatchEvent(
+      new KeyboardEvent("keydown", { key: "ArrowLeft", bubbles: true })
+    );
+    await el.updateComplete;
+    expect(el._tab).toBe("settings");
+  });
+
   it("syncs with Data Points once when it opens", async () => {
     const { hass, sendMessagePromise } = fakeHass();
     const el = document.createElement("annotations-panel") as AnnotationsPanel;

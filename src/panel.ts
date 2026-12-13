@@ -14,6 +14,17 @@ import type { Annotation, HassLike } from "./lib/types";
 
 type Tab = "timeline" | "prompts" | "list" | "library" | "totals" | "settings";
 
+/** In the order of the jobs: look and annotate, find, add up, what's been
+ * learned, the optional prompts, then settings. */
+const TABS: [Tab, string][] = [
+  ["timeline", "Timeline"],
+  ["list", "List"],
+  ["totals", "Totals"],
+  ["library", "Library"],
+  ["prompts", "What was that?"],
+  ["settings", "Settings"],
+];
+
 /** The sidebar panel. Opens on the timeline graph. */
 export class AnnotationsPanel extends LitElement {
   static properties = {
@@ -174,13 +185,43 @@ export class AnnotationsPanel extends LitElement {
   }
 
   private _tabButton(tab: Tab, label: string, badge = 0) {
+    const selected = this._tab === tab;
     return html`<button
       role="tab"
-      aria-selected=${this._tab === tab ? "true" : "false"}
+      id="tab-${tab}"
+      aria-selected=${selected ? "true" : "false"}
+      aria-controls="panel"
+      tabindex=${selected ? "0" : "-1"}
       @click=${() => (this._tab = tab)}
     >
-      ${label} ${badge ? html`<span class="badge">${badge}</span>` : ""}
+      ${label}
+      ${badge
+        ? html`<span class="badge" aria-label="${badge} waiting"
+            >${badge}</span
+          >`
+        : ""}
     </button>`;
+  }
+
+  /** WAI-ARIA tabs: ← → move along them (wrapping), Home and End go to
+   * the first and last; the tab moved to is shown and focused. */
+  private async _tabKey(ev: KeyboardEvent) {
+    const i = TABS.findIndex(([t]) => t === this._tab);
+    const next =
+      ev.key === "ArrowRight"
+        ? (i + 1) % TABS.length
+        : ev.key === "ArrowLeft"
+          ? (i - 1 + TABS.length) % TABS.length
+          : ev.key === "Home"
+            ? 0
+            : ev.key === "End"
+              ? TABS.length - 1
+              : -1;
+    if (next < 0) return;
+    ev.preventDefault();
+    this._tab = TABS[next][0];
+    await this.updateComplete;
+    this.renderRoot.querySelector<HTMLElement>(`#tab-${this._tab}`)?.focus();
   }
 
   private async _show(annotation: Annotation) {
@@ -261,16 +302,20 @@ export class AnnotationsPanel extends LitElement {
             ></ha-menu-button>`
           : nothing}
         <h1>Annotations</h1>
-        <div role="tablist">
-          ${this._tabButton("timeline", "Timeline")}
-          ${this._tabButton("prompts", "What was that?", this._pending)}
-          ${this._tabButton("list", "List")}
-          ${this._tabButton("library", "Library")}
-          ${this._tabButton("totals", "Totals")}
-          ${this._tabButton("settings", "Settings")}
+        <div
+          role="tablist"
+          aria-label="Annotations"
+          @keydown=${(ev: KeyboardEvent) => void this._tabKey(ev)}
+        >
+          ${TABS.map(([tab, label]) =>
+            this._tabButton(tab, label, tab === "prompts" ? this._pending : 0)
+          )}
         </div>
       </header>
       <main
+        id="panel"
+        role="tabpanel"
+        aria-labelledby="tab-${this._tab}"
         @pending-count=${(e: CustomEvent) =>
           (this._pending = (e.detail as { count: number }).count)}
       >
