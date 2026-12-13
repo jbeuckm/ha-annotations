@@ -12,11 +12,11 @@ const gas: CompareRow = {
 };
 
 describe("diffText", () => {
-  it('says "+12 ft³ (+18%) · +$0.13"', () => {
-    expect(diffText(gas, "en-US")).toBe("+12 ft³ (+18%) · +$0.13");
+  it('says "12 ft³ more (up 18%) · $0.13 more", in words', () => {
+    expect(diffText(gas, "en-US")).toBe("12 ft³ more (up 18%) · $0.13 more");
   });
 
-  it("says less with a minus, and leaves out a % from nothing", () => {
+  it("says less in words, and leaves out a % from nothing", () => {
     expect(
       diffText(
         {
@@ -28,7 +28,7 @@ describe("diffText", () => {
         },
         "en-US"
       )
-    ).toBe("−4.25 ft³ · −$0.05");
+    ).toBe("4.25 ft³ less · $0.05 less");
   });
 
   it("gives power as energy and a level as its mean", () => {
@@ -41,7 +41,7 @@ describe("diffText", () => {
         then: { amount: 2000 },
         change: { amount: { abs: 1000, pct: 50 }, cost: null },
       })
-    ).toBe("+1 kWh (+50%)");
+    ).toBe("1 kWh more (up 50%)");
     expect(
       diffText({
         ...gas,
@@ -51,10 +51,10 @@ describe("diffText", () => {
         then: { mean: 61.5 },
         change: { amount: { abs: 1.5, pct: 2.4 }, cost: null },
       })
-    ).toBe("avg +1.5 °F (+2%)");
+    ).toBe("avg 1.5 °F higher (up 2%)");
   });
 
-  it("says ±0 for what rounds to nothing, and ≈ for a price from another time", () => {
+  it("says about the same for what rounds to nothing, and ≈ for a price from another time", () => {
     expect(
       diffText(
         {
@@ -65,10 +65,10 @@ describe("diffText", () => {
         },
         "en-US"
       )
-    ).toBe("avg ±0 °F (±0%)");
+    ).toBe("avg about the same");
     expect(
       diffText({ ...gas, then: { ...gas.then, approx: "earliest" } }, "en-US")
-    ).toBe("+12 ft³ (+18%) · ≈+$0.13");
+    ).toBe("12 ft³ more (up 18%) · ≈$0.13 more");
   });
 
   it("says both sides for a tooltip", () => {

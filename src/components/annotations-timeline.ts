@@ -1624,7 +1624,7 @@ export class AnnotationsTimeline extends LitElement {
         : againstShort(against);
   }
 
-  /** "vs last week: +12 ft³ (+18%) · +$0.13" on a row. */
+  /** "vs last week: 12 ft³ more (up 18%) · $0.13 more" on a row. */
   private _compareNote(id: string) {
     const hass = this.hass;
     const row = this._compared?.rows.find((r) => r.entity_id === id);

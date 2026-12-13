@@ -93,7 +93,7 @@ describe("Compare with… on the timeline", () => {
     });
     expect(
       el.shadowRoot!.querySelector(".compare-note")!.textContent!.trim()
-    ).toBe("vs last week: +12 ft³ (+18%) · +$0.13");
+    ).toBe("vs last week: 12 ft³ more (up 18%) · $0.13 more");
     const chart = el.shadowRoot!.querySelector(
       "annotation-chart:not([lane])"
     ) as AnnotationChart;
@@ -138,7 +138,7 @@ describe("Compare with… in the editor", () => {
         .shadowRoot!.querySelector(".compare-row")!
         .textContent!.replace(/\s+/g, " ")
         .trim()
-    ).toBe("Gas vs last week: +12 ft³ (+18%) · +$0.13");
+    ).toBe("Gas vs last week: 12 ft³ more (up 18%) · $0.13 more");
   });
 });
 
@@ -244,7 +244,7 @@ describe("Compare with… where history doesn't reach back", () => {
     await until(() => !!el.shadowRoot!.querySelector(".compare-note"), "note");
     expect(
       el.shadowRoot!.querySelector(".compare-note")!.textContent!.trim()
-    ).toBe("vs last week: +12 ft³ (+18%) · ≈ hourly");
+    ).toBe("vs last week: 12 ft³ more (up 18%) · ≈ hourly");
     expect(asked).toContain("statistics");
     const chart = el.shadowRoot!.querySelector(
       "annotation-chart:not([lane])"

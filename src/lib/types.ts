@@ -185,6 +185,8 @@ export interface TotalsMeterFigures {
   from_ms?: number | null;
   /** "earliest": priced at the earliest known price (≈). */
   approx?: string | null;
+  /** Hours inside the period with no readings: [from, to]. */
+  gap?: [number, number] | null;
 }
 
 export interface TotalsMeter {

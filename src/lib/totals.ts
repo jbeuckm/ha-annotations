@@ -48,7 +48,8 @@ export function costText(f: TotalsFigures, locale?: string): string {
   return f.partial_since ? `≥ ${money}` : f.approx ? `≈ ${money}` : money;
 }
 
-/** "+$0.20 (+50%)", "−2 (−40%)", "new", or "" with nothing to compare. */
+/** "$0.20 more (up 50%)", "2 less (down 40%)", "new", or "" with nothing
+ * to compare: in words, never a bare sign. */
 export function changeText(
   change: Change | null,
   format: (n: number) => string,
@@ -60,9 +61,9 @@ export function changeText(
   const sign = change.abs > 0 ? "+" : "−";
   const pct =
     change.pct != null
-      ? ` (${change.pct > 0 ? "+" : "−"}${Math.abs(change.pct).toLocaleString(undefined, { maximumFractionDigits: 0 })}%)`
+      ? ` (${change.pct > 0 ? "up" : "down"} ${Math.abs(change.pct).toLocaleString(undefined, { maximumFractionDigits: 0 })}%)`
       : "";
-  return `${sign}${format(Math.abs(change.abs))}${pct}`;
+  return `${format(Math.abs(change.abs))} ${sign === "+" ? "more" : "less"}${pct}`;
 }
 
 /** What the bar chart shows: cost when anything is priced, else the
@@ -146,8 +147,14 @@ export interface HeadlineLine {
   entity_id: string;
   now: string;
   before: string;
-  /** "+12%", "−3%", or "" with nothing to compare. */
+  /** This period against the one before, in words: "6% less", "12%
+   * more", "about the same"; "" when not compared. */
   change: string;
+  /** What `change` compares: the cost, or (unpriced) the amount. */
+  basis: "cost" | "amount" | "";
+  /** Why it isn't compared ("readings begin Dec 9, 3 PM"); "" when it is
+   * or when there is nothing before. */
+  why: string;
   /** 1 up, −1 down, 0 the same or unknown. */
   direction: number;
 }
@@ -157,7 +164,10 @@ export interface Headline {
    * "$12.30", "≥ $4.10"; "" when not. */
   now: string;
   before: string;
+  /** In words, "46% less"; "" when the sums aren't like for like. */
   change: string;
+  /** Why the sums aren't compared; "" when they are or with none before. */
+  why: string;
   direction: number;
   lines: HeadlineLine[];
   /** Why there is no figure before: "no readings" (nothing recorded
@@ -168,12 +178,30 @@ export interface Headline {
   beforeNote: { hourly: boolean; approx: boolean; from: number | null };
 }
 
-/** "+12%" from two figures; "" without a figure before. */
+/** This against before, in words: "46% less", "12% more", "about the
+ * same"; "" without a figure before. Never a bare sign, which reads
+ * backwards beside the earlier figure. */
 export function pctText(now: number, before: number | null): string {
   if (before == null || before <= 0) return "";
   const pct = Math.round(((now - before) / before) * 100);
-  if (pct === 0) return "±0%";
-  return `${pct > 0 ? "+" : "−"}${Math.abs(pct)}%`;
+  if (pct === 0) return "about the same";
+  return `${Math.abs(pct)}% ${pct > 0 ? "more" : "less"}`;
+}
+
+/** A figure that is only a lower bound: readings that begin inside the
+ * period, or hours in it with none. */
+function short(f: TotalsMeterFigures | null | undefined): boolean {
+  return !!(f && (f.from_ms != null || (f.gap && f.gap.length === 2)));
+}
+
+/** Why a figure is a lower bound, for "not compared: …". */
+function shortWhy(f: TotalsMeterFigures, when: (ms: number) => string): string {
+  if (f.from_ms != null) return `readings begin ${when(f.from_ms)}`;
+  if (f.gap) {
+    const hours = Math.round((f.gap[1] - f.gap[0]) / 3_600_000);
+    return `${hours} h from ${when(f.gap[0])} not recorded`;
+  }
+  return "";
 }
 
 function amountOf(f: TotalsMeterFigures | null, unit: string, locale?: string) {
@@ -187,7 +215,11 @@ function amountOf(f: TotalsMeterFigures | null, unit: string, locale?: string) {
 function moneyOf(f: TotalsMeterFigures | null, locale?: string): string {
   if (!f || f.cost == null || !f.currency) return "";
   const money = formatCost(f.cost, f.currency, locale);
-  return f.partial_since ? `≥ ${money}` : f.approx ? `≈ ${money}` : money;
+  return f.partial_since || short(f)
+    ? `≥ ${money}`
+    : f.approx
+      ? `≈ ${money}`
+      : money;
 }
 
 /** The Totals headline: what all the meters cost this period beside the
@@ -197,7 +229,9 @@ function moneyOf(f: TotalsMeterFigures | null, locale?: string): string {
 export function headline(
   meters: TotalsMeter[],
   name: (entityId: string) => string,
-  locale?: string
+  locale?: string,
+  /** "Dec 9, 3 PM", for why a figure isn't compared. */
+  when: (ms: number) => string = (ms) => new Date(ms).toLocaleString(locale)
 ): Headline | null {
   const shown = meters.filter((m) => m.now || m.previous);
   if (!shown.length) return null;
@@ -213,28 +247,54 @@ export function headline(
     const label = !kindName || several ? name(m.entity_id) : kindName;
     const join = (f: TotalsMeterFigures | null) =>
       [
-        f?.hourly
-          ? `≈ ${amountOf(f, m.unit, locale)}`
-          : amountOf(f, m.unit, locale),
+        short(f)
+          ? `≥ ${amountOf(f, m.unit, locale)}`
+          : f?.hourly
+            ? `≈ ${amountOf(f, m.unit, locale)}`
+            : amountOf(f, m.unit, locale),
         moneyOf(f, locale),
       ]
         .filter((p) => p)
         .join(" · ");
-    // By cost when both sides are wholly priced, else by amount.
+    const { now: a, previous: b } = m;
+    // Like for like only: both sides measured over the whole of the same
+    // stretch. By cost when both are wholly priced (≈ counts: both sides
+    // are priced by the same rule), else by amount, saying why.
+    const whole = !!a && !!b && !short(a) && !short(b);
     const priced =
-      m.now?.cost != null &&
-      m.previous?.cost != null &&
-      !m.now.partial_since &&
-      !m.previous.partial_since;
-    const now = priced ? m.now!.cost! : (m.now?.amount ?? 0);
-    const before = priced ? m.previous!.cost! : (m.previous?.amount ?? null);
+      whole &&
+      a.cost != null &&
+      b.cost != null &&
+      a.currency === b.currency &&
+      !a.partial_since &&
+      !b.partial_since;
+    const basis: HeadlineLine["basis"] = priced
+      ? "cost"
+      : whole
+        ? "amount"
+        : "";
+    const why =
+      !a || !b
+        ? ""
+        : !whole
+          ? [
+              short(a) ? shortWhy(a, when) : "",
+              short(b) ? `then, ${shortWhy(b, when)}` : "",
+            ]
+              .filter((p) => p)
+              .join("; ")
+          : "";
+    const now = priced ? a!.cost! : (a?.amount ?? 0);
+    const before = basis ? (priced ? b!.cost! : b!.amount) : null;
     return {
       kind: m.kind,
       name: label,
       entity_id: m.entity_id,
-      now: join(m.now) || "—",
-      before: join(m.previous),
+      now: join(a) || "—",
+      before: join(b),
       change: pctText(now, before),
+      basis,
+      why,
       direction: before == null ? 0 : Math.sign(now - before),
     };
   });
@@ -247,7 +307,7 @@ export function headline(
     return {
       cost: priced.reduce((a, m) => a + (m[key]!.cost ?? 0), 0),
       currency,
-      partial: priced.some((m) => m[key]!.partial_since),
+      partial: priced.some((m) => m[key]!.partial_since || short(m[key])),
       approx: priced.some((m) => m[key]!.approx || m[key]!.hourly),
     };
   };
@@ -261,14 +321,32 @@ export function headline(
   const froms = had
     .map((m) => m.previous!.from_ms ?? null)
     .filter((t): t is number => t != null);
+  // The sums compare only when every meter does, by cost: the same
+  // meters, over the same stretch, priced by the same rule. Never a lower
+  // bound ("≥") against a whole figure.
+  // A meter priced on neither side isn't in either sum.
+  const inSum = (i: number) =>
+    shown[i].now?.cost != null || shown[i].previous?.cost != null;
+  const like = lines.every((l, i) => l.basis === "cost" || !inSum(i));
+  const missing = lines.filter(
+    (_l, i) => inSum(i) && shown[i].now && !shown[i].previous
+  );
+  const why = !b
+    ? ""
+    : like
+      ? ""
+      : missing.length
+        ? `${missing.map((l) => l.name).join(" and ")} had no readings then`
+        : (lines.filter((l) => l.why).map((l) => `${l.name}: ${l.why}`)[0] ??
+          (lines.some((l) => l.basis === "amount")
+            ? "part of it has no price"
+            : ""));
   return {
     now: text(a),
     before: text(b),
-    // A sum with a meter unpriced for part of it ("≥ $24.69") is not
-    // compared by percent: the difference would be the missing price.
-    change: a && b && !a.partial && !b.partial ? pctText(a.cost, b.cost) : "",
-    direction:
-      a && b && !a.partial && !b.partial ? Math.sign(a.cost - b.cost) : 0,
+    change: like && a && b ? pctText(a.cost, b.cost) : "",
+    why,
+    direction: like && a && b ? Math.sign(a.cost - b.cost) : 0,
     lines,
     beforeReason: b ? "" : had.length ? "no price" : "no readings",
     beforeNote: {

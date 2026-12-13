@@ -38,9 +38,17 @@ export const AGAINST: Against[] = [
 ];
 
 /** "+12", "−4", or "±0" for what rounds to nothing. */
-function signed(text: string, value: number): string {
-  if (/^[^1-9]*$/.test(text)) return `±${text}`;
-  return value > 0 ? `+${text}` : value < 0 ? `−${text}` : `±${text}`;
+/** "12 ft³ more", "1.5 °F higher", "about the same": a difference in
+ * words, never a bare sign that could be read either way. */
+function signed(text: string, value: number, level = false): string {
+  if (/^[^1-9]*$/.test(text) || !value) return "about the same";
+  const [up, down] = level ? ["higher", "lower"] : ["more", "less"];
+  return `${text} ${value > 0 ? up : down}`;
+}
+
+function pctWords(pct: number): string {
+  const n = Math.abs(Math.round(pct));
+  return n === 0 ? "" : ` (${pct > 0 ? "up" : "down"} ${n}%)`;
 }
 
 function amountText(value: number, row: CompareRow): string {
@@ -54,18 +62,20 @@ function amountText(value: number, row: CompareRow): string {
   return row.unit ? `${rounded} ${row.unit}` : `${rounded}`;
 }
 
-/** "+12 ft³ (+18%) · +$0.13": a meter's change in amount and cost; a
- * level's change in its mean ("avg +1.2 °F"); "" when nothing to say. */
+/** "12 ft³ more (up 18%) · $0.13 more": a meter's change in amount and
+ * cost, in words; a level's change in its mean ("avg 1.2 °F higher"); ""
+ * when nothing to say. */
 export function diffText(row: CompareRow, locale?: string): string {
   const amount = row.change.amount;
   const parts: string[] = [];
   if (amount) {
-    const text = signed(amountText(amount.abs, row), amount.abs);
+    const level = row.kind === "level";
+    const text = signed(amountText(amount.abs, row), amount.abs, level);
     const pct =
-      amount.pct === null
+      amount.pct === null || text === "about the same"
         ? ""
-        : ` (${signed(`${Math.abs(Math.round(amount.pct))}%`, amount.pct)})`;
-    parts.push(`${row.kind === "level" ? "avg " : ""}${text}${pct}`);
+        : pctWords(amount.pct);
+    parts.push(`${level ? "avg " : ""}${text}${pct}`);
   }
   const cost = row.change.cost;
   const currency = row.now.currency ?? row.then.currency;
@@ -75,6 +85,8 @@ export function diffText(row: CompareRow, locale?: string): string {
       approx +
         signed(formatCost(Math.abs(cost.abs), currency, locale), cost.abs)
     );
+    // "about the same · about the same" says it once.
+    if (parts.length === 2 && parts[0] === parts[1]) parts.pop();
   }
   if (parts.length && (row.now.hourly || row.then.hourly))
     parts.push("≈ hourly");

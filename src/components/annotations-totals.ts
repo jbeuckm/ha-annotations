@@ -813,10 +813,12 @@ export class AnnotationsTotals extends LitElement {
   private _headline(t: Totals) {
     const hass = this.hass!;
     const locale = hass.locale?.language;
+    const opts = timeOpts(hass);
     const found = headline(
       t.meters ?? [],
       (id) => entityName(hass, id),
-      locale
+      locale,
+      (ms) => `${dateText(ms, opts)}, ${clockTime(ms, opts)}`
     );
     if (!found) return nothing;
     const inProgress = t.end > Date.now();
@@ -831,10 +833,8 @@ export class AnnotationsTotals extends LitElement {
           : this._period === "custom"
             ? "This period"
             : `This ${word}`;
-    const last = this._lastText();
-    const beforeText = `${last[0].toUpperCase()}${last.slice(1)}${
-      t.so_far ? " by now" : ""
-    }`;
+    const last = `${this._lastText()}${t.so_far ? " by now" : ""}`;
+    const beforeText = `${last[0].toUpperCase()}${last.slice(1)}`;
     const notes = [
       ...(found.beforeNote.hourly ? ["≈ from hourly statistics"] : []),
       ...(found.beforeNote.approx ? ["≈ at the earliest known price"] : []),
@@ -847,23 +847,30 @@ export class AnnotationsTotals extends LitElement {
     const tone = (d: number) => (d > 0 ? "up" : d < 0 ? "down" : "");
     return html`<section class="headline" aria-label="Totals headline">
       <p class="lead">
-        <span class="this">${thisText}</span>
+        <span class="this">${thisText}:</span>
         <strong class="figure">${found.now || "—"}</strong>
       </p>
       <p class="lead-before">
-        <span class="muted">${beforeText}:</span>
-        ${found.before
-          ? html`<strong class="figure prev-figure">${found.before}</strong>
-              ${found.change
-                ? html`<span class="pct ${tone(found.direction)}"
-                    >(${found.change})</span
-                  >`
-                : nothing}`
-          : html`<span class="reason"
-              >${found.beforeReason === "no price"
-                ? "no price to compare (amounts below)"
-                : "no readings"}</span
-            >`}
+        ${found.before && found.change
+          ? html`<span class="pct ${tone(found.direction)}"
+                >${found.change}</span
+              >
+              <span class="muted">than ${last}</span>
+              <span class="prev-figure">(${found.before})</span>`
+          : found.before
+            ? html`<span class="muted">${beforeText}:</span>
+                <strong class="figure prev-figure">${found.before}</strong>
+                ${found.why
+                  ? html`<span class="muted reason"
+                      >— not compared: ${found.why}</span
+                    >`
+                  : nothing}`
+            : html`<span class="muted">${beforeText}:</span>
+                <span class="reason"
+                  >${found.beforeReason === "no price"
+                    ? "no price to compare (amounts below)"
+                    : "no readings"}</span
+                >`}
         ${notes.length
           ? html`<span class="muted small how">${notes.join(" · ")}</span>`
           : nothing}
@@ -882,16 +889,27 @@ export class AnnotationsTotals extends LitElement {
               ></span>
               <span class="kind-name">${l.name}</span>
               <span class="kind-now">${l.now}</span>
-              ${l.before
+              ${l.before && l.change
                 ? html`<span class="muted kind-before"
-                    >vs
-                    ${l.before}${l.change
-                      ? html` <span class="pct ${tone(l.direction)}"
-                          >(${l.change})</span
-                        >`
-                      : nothing}</span
+                    >—
+                    <span class="pct ${tone(l.direction)}"
+                      >${l.change}${l.basis === "amount" ? " use" : ""}</span
+                    >
+                    than
+                    ${l.before}${l.basis === "amount"
+                      ? " (cost not compared: part of it has no price)"
+                      : ""}</span
                   >`
-                : nothing}
+                : l.before
+                  ? html`<span class="muted kind-before"
+                      >vs
+                      ${l.before}${l.why
+                        ? ` (not compared: ${l.why})`
+                        : ""}</span
+                    >`
+                  : html`<span class="muted kind-before"
+                      >${last}: no readings</span
+                    >`}
             </li>`
         )}
       </ul>

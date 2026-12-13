@@ -128,7 +128,7 @@ describe("annotations-totals", () => {
     expect(rows[0]).toContain("Shower");
     expect(rows[0]).toContain("140 gal · 126 ft³");
     expect(rows[0]).toContain("$3.27");
-    expect(rows[0]).toContain("+$1.09 (+50%)");
+    expect(rows[0]).toContain("$1.09 more (up 50%)");
     expect(rows[0]).toContain("last week: 5× · 100 gal · 90 ft³ · $2.18");
     expect(rows[1]).toContain("1 one-off");
     expect(rows[1]).toContain("new");
@@ -338,7 +338,7 @@ describe("annotations-totals", () => {
     expect(el.shadowRoot!.querySelector(".axis-title")!.textContent).toBe(
       "Times annotated"
     );
-    expect(text(el)).toContain("+2× (+40%)");
+    expect(text(el)).toContain("2× more (up 40%)");
   });
 });
 
@@ -371,11 +371,11 @@ describe("Totals headline", () => {
     const h = headline(meters, (id) => id, "en-US")!;
     expect(h.now).toBe("$34.94");
     expect(h.before).toBe("$31.00");
-    expect(h.change).toBe("+13%");
+    expect(h.change).toBe("13% more");
     expect(h.direction).toBe(1);
     expect(h.lines.map((l) => l.name)).toEqual(["Electricity", "Gas", "Water"]);
     expect(h.lines[1].now).toBe("412 ft³ · $4.94");
-    expect(h.lines[1].change).toBe("−18%");
+    expect(h.lines[1].change).toBe("18% less");
     // Nothing before: no delta.
     expect(h.lines[2].before).toBe("");
     expect(h.lines[2].change).toBe("");
@@ -393,8 +393,8 @@ describe("Totals headline", () => {
   it("says a percent only with something before", () => {
     expect(pctText(5, null)).toBe("");
     expect(pctText(5, 0)).toBe("");
-    expect(pctText(5, 5)).toBe("±0%");
-    expect(pctText(4, 5)).toBe("−20%");
+    expect(pctText(5, 5)).toBe("about the same");
+    expect(pctText(4, 5)).toBe("20% less");
   });
 
   it("heads the table with this period beside the last", async () => {
@@ -405,9 +405,10 @@ describe("Totals headline", () => {
     const said = (
       el.shadowRoot!.querySelector(".headline .lead-before")?.textContent ?? ""
     ).replace(/\s+/g, " ");
-    expect(said).toContain("Last week by now:");
-    expect(said).toContain("$31.00");
-    expect(said).toContain("(+13%)");
+    // This week against last, in words: never a bare sign beside last
+    // week's figure, which reads backwards.
+    expect(said.trim()).toBe("13% more than last week by now ($31.00)");
+    expect(said).not.toMatch(/[+−]\d/);
     expect(el.shadowRoot!.querySelectorAll(".kinds li")).toHaveLength(3);
   });
 });
@@ -443,7 +444,9 @@ describe("totals text", () => {
 
   it("says a change with its sign and percent", () => {
     const f = (n: number) => `$${n.toFixed(2)}`;
-    expect(changeText({ abs: -0.5, pct: -25 }, f, true)).toBe("−$0.50 (−25%)");
+    expect(changeText({ abs: -0.5, pct: -25 }, f, true)).toBe(
+      "$0.50 less (down 25%)"
+    );
     expect(changeText({ abs: 0, pct: 0 }, f, true)).toBe("no change");
     expect(changeText({ abs: 2, pct: null }, f, false)).toBe("new");
   });
@@ -510,7 +513,7 @@ describe("Totals before state history", () => {
     const shower = rows.find((r) => r.includes("Shower"))!;
     const unlabeled = rows.find((r) => r.includes("Unlabeled"))!;
     expect(shower).not.toContain("new");
-    expect(shower).toContain("+4×");
+    expect(shower).toContain("4× more");
     expect(unlabeled).not.toContain("new");
     expect(unlabeled).toContain("30 gal (≈ hourly)");
   });
@@ -571,7 +574,7 @@ describe("Totals headline, partly priced", () => {
     )!;
     expect(found.before).toBe("≥ $0.00");
     expect(found.change).toBe("");
-    expect(found.lines[0].change).toBe("+35%");
+    expect(found.lines[0].change).toBe("35% more");
   });
 });
 
@@ -615,6 +618,145 @@ describe("Totals headline, before the readings", () => {
       from: null,
     });
     expect(found.lines[0].before).toBe("≈ 380 ft³ · ≈ $16.20");
-    expect(found.change).toBe("+10%");
+    expect(found.change).toBe("10% more");
+  });
+});
+
+describe("Totals headline, like for like", () => {
+  const when = (ms: number) =>
+    new Date(ms).toLocaleString("en-US", {
+      timeZone: "UTC",
+      month: "short",
+      day: "numeric",
+      hour: "numeric",
+    });
+  const DEC9 = Date.UTC(2026, 11, 9, 15);
+
+  it("never gives a percent between a lower bound and a whole figure", async () => {
+    const { headline } = await import("../lib/totals");
+    // This week's readings begin Wednesday: its figures are at least.
+    const found = headline(
+      [
+        {
+          entity_id: "sensor.gas",
+          kind: "gas",
+          unit: "ft³",
+          now: {
+            amount: 1724,
+            cost: 19.26,
+            currency: "USD",
+            from_ms: DEC9,
+            approx: "earliest",
+          },
+          previous: { amount: 1910, cost: 21.4, currency: "USD" },
+        },
+      ],
+      (id) => id,
+      "en-US",
+      when
+    )!;
+    expect(found.now).toBe("≥ $19.26");
+    expect(found.change).toBe("");
+    expect(found.why).toBe("Gas: readings begin Dec 9, 3 PM");
+    expect(found.lines[0].now).toBe("≥ 1,724 ft³ · ≥ $19.26");
+    expect(found.lines[0].change).toBe("");
+    expect(found.lines[0].why).toBe("readings begin Dec 9, 3 PM");
+  });
+
+  it("compares by cost when both are priced by the same rule, ≈ or not", async () => {
+    const { headline } = await import("../lib/totals");
+    const found = headline(
+      [
+        {
+          entity_id: "sensor.grid",
+          kind: "electricity",
+          unit: "kWh",
+          now: { amount: 160, cost: 29.5, currency: "USD", approx: "earliest" },
+          previous: { amount: 152, cost: 28.17, currency: "USD", hourly: true },
+        },
+      ],
+      (id) => id,
+      "en-US",
+      when
+    )!;
+    expect(found.now).toBe("≈ $29.50");
+    expect(found.before).toBe("≈ $28.17");
+    expect(found.change).toBe("5% more");
+  });
+
+  it("compares amounts only when part of a side has no price, and says so", async () => {
+    const { headline } = await import("../lib/totals");
+    const found = headline(
+      [
+        {
+          entity_id: "sensor.gas",
+          kind: "gas",
+          unit: "ft³",
+          now: { amount: 1640, cost: 15, currency: "USD", partial_since: DEC9 },
+          previous: { amount: 1910, cost: 21.4, currency: "USD" },
+        },
+      ],
+      (id) => id,
+      "en-US",
+      when
+    )!;
+    expect(found.change).toBe("");
+    expect(found.why).toBe("part of it has no price");
+    expect(found.lines[0].basis).toBe("amount");
+    expect(found.lines[0].change).toBe("14% less");
+  });
+
+  it("says which meter had nothing then, and doesn't compare the sums", async () => {
+    const { headline } = await import("../lib/totals");
+    const found = headline(
+      [
+        {
+          entity_id: "sensor.grid",
+          kind: "electricity",
+          unit: "kWh",
+          now: { amount: 160, cost: 29.5, currency: "USD" },
+          previous: { amount: 152, cost: 28.17, currency: "USD" },
+        },
+        {
+          entity_id: "sensor.gas",
+          kind: "gas",
+          unit: "ft³",
+          now: { amount: 1724, cost: 19.26, currency: "USD" },
+          previous: null,
+        },
+      ],
+      (id) => id,
+      "en-US",
+      when
+    )!;
+    expect(found.change).toBe("");
+    expect(found.why).toBe("Gas had no readings then");
+    expect(found.lines[0].change).toBe("5% more");
+  });
+
+  it("treats hours with no readings as a lower bound", async () => {
+    const { headline } = await import("../lib/totals");
+    const found = headline(
+      [
+        {
+          entity_id: "sensor.grid",
+          kind: "electricity",
+          unit: "kWh",
+          now: {
+            amount: 160,
+            cost: 29.5,
+            currency: "USD",
+            gap: [DEC9 - 3 * 3_600_000, DEC9],
+          },
+          previous: { amount: 152, cost: 28.17, currency: "USD" },
+        },
+      ],
+      (id) => id,
+      "en-US",
+      when
+    )!;
+    expect(found.now).toBe("≥ $29.50");
+    expect(found.change).toBe("");
+    expect(found.lines[0].why).toBe("3 h from Dec 9, 12 PM not recorded");
   });
 });
