@@ -9,9 +9,11 @@ import {
   formatCost,
   formatEnergy,
   isPowerUnit,
+  noCostText,
 } from "../lib/format";
 import { colorFor } from "../lib/timeline";
 import type { Annotation, HassLike } from "../lib/types";
+import { noCost, noCostStyles } from "./no-cost";
 import { buttonStyles } from "./shared-styles";
 
 /** All annotations, with a live full-text search (label, note, tags,
@@ -49,6 +51,7 @@ export class AnnotationsList extends LitElement {
 
   static styles = [
     buttonStyles,
+    noCostStyles,
     css`
       :host {
         display: block;
@@ -193,9 +196,14 @@ export class AnnotationsList extends LitElement {
           ? html`<ul>
               ${shown.map((a) => {
                 const meters = a.entity_ids.length
-                  ? a.entity_ids
-                      .map((id) => `· ${meterText(hass, a, id)}`)
-                      .join(" ") + totalText(hass, a)
+                  ? a.entity_ids.map((id) => {
+                      const why = a.cost_missing?.[id];
+                      return html`·
+                      ${highlight(meterText(hass, a, id), terms)}${why &&
+                      a.end !== null
+                        ? html` · ${noCost(noCostText(why, timeOpts(hass)))}`
+                        : nothing} `;
+                    })
                   : "· General";
                 return html`<li
                   @click=${() =>
@@ -211,7 +219,8 @@ export class AnnotationsList extends LitElement {
                   <span class="meta">
                     <span class="label">${highlight(a.label, terms)}</span>
                     <span class="muted">
-                      · ${when(hass, a)} ${highlight(meters, terms)}
+                      · ${when(hass, a)}
+                      ${meters}${a.entity_ids.length ? totalText(hass, a) : ""}
                       ${a.tags.length
                         ? highlight(`· #${a.tags.join(" #")}`, terms)
                         : ""}
@@ -315,8 +324,7 @@ export function meterText(hass: HassLike, a: Annotation, id: string): string {
   const unit = entityUnit(hass, id);
   const part = a.parts?.[id];
   const first = a.entity_ids[0] === id;
-  if (a.entity_ids.length > 1 && part?.amount === 0 && part.start === null)
-    return `${name} no change`;
+  if (a.entity_ids.length > 1 && part?.amount === 0) return `${name} no change`;
   const saved = part?.amount ?? (first ? a.amount : null) ?? null;
   const amount = saved ?? a.estimated?.[id] ?? null;
   if (amount == null) return name;

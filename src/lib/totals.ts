@@ -2,30 +2,43 @@ import { niceTicks } from "./axis";
 import { formatCost } from "./format";
 import type { Change, Totals, TotalsFigures, TotalsRow } from "./types";
 
-/** "120 gal · 45 ft³ · 10.2 kWh", units in a steady order. */
+/** "120 gal · 45 ft³ · 10.2 kWh": each meter's use, units in a steady
+ * order. Never added across meters: two meters of one unit (a gateway's
+ * power and the grid import) are each named, "House 1.5 kWh · Grid import
+ * 1.52 kWh". */
 export function amountsText(
   amounts: Record<string, number>,
+  units: Record<string, string>,
+  name: (entityId: string) => string,
   locale?: string
 ): string {
   const order = ["gal", "L", "ft³", "m³", "CCF", "kWh"];
-  return Object.entries(amounts)
-    .filter(([, v]) => v > 0)
+  const unitOf = (id: string) => units[id] ?? "";
+  const shown = Object.entries(amounts).filter(([, v]) => v > 0);
+  const count = new Map<string, number>();
+  for (const [id] of shown)
+    count.set(unitOf(id), (count.get(unitOf(id)) ?? 0) + 1);
+  return shown
     .sort(
       ([a], [b]) =>
-        (order.indexOf(a) + 1 || 99) - (order.indexOf(b) + 1 || 99) ||
+        (order.indexOf(unitOf(a)) + 1 || 99) -
+          (order.indexOf(unitOf(b)) + 1 || 99) ||
+        unitOf(a).localeCompare(unitOf(b)) ||
         a.localeCompare(b)
     )
-    .map(
-      ([unit, v]) =>
-        `${v.toLocaleString(locale, { maximumFractionDigits: v >= 100 ? 0 : v >= 10 ? 1 : 2 })} ${unit}`
-    )
+    .map(([id, v]) => {
+      const text =
+        `${v.toLocaleString(locale, { maximumFractionDigits: v >= 100 ? 0 : v >= 10 ? 1 : 2 })} ${unitOf(id)}`.trim();
+      return (count.get(unitOf(id)) ?? 0) > 1 ? `${name(id)} ${text}` : text;
+    })
     .join(" · ");
 }
 
+/** "$1.20", or "≥ $1.20" when use before a price's history is left out. */
 export function costText(f: TotalsFigures, locale?: string): string {
-  return f.cost != null && f.currency
-    ? formatCost(f.cost, f.currency, locale)
-    : "";
+  if (f.cost == null || !f.currency) return "";
+  const money = formatCost(f.cost, f.currency, locale);
+  return f.partial_since ? `≥ ${money}` : money;
 }
 
 /** "+$0.20 (+50%)", "−2 (−40%)", "new", or "" with nothing to compare. */
@@ -69,18 +82,20 @@ export function chartMetric(totals: Totals, locale?: string): ChartMetric {
       format: (n) => formatCost(n, currency, locale),
       tick: (n, whole) => formatCost(n, currency, locale, whole ? 0 : 2),
     };
-  const units = new Set(
+  // An amount only for a single meter: different meters aren't added.
+  const meters = new Set(
     rows.flatMap((r) => [
       ...Object.keys(r.amounts),
       ...Object.keys(r.previous.amounts),
     ])
   );
-  if (units.size === 1) {
-    const [unit] = [...units];
+  if (meters.size === 1) {
+    const [meter] = [...meters];
+    const unit = totals.units?.[meter] ?? "";
     return {
       kind: "amount",
       title: `Used (${unit})`,
-      value: (f) => f.amounts[unit] ?? 0,
+      value: (f) => f.amounts[meter] ?? 0,
       format: (n) =>
         `${n.toLocaleString(locale, { maximumFractionDigits: 1 })} ${unit}`,
       tick: (n) => n.toLocaleString(locale, { maximumFractionDigits: 1 }),

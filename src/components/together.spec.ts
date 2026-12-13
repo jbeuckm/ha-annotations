@@ -288,7 +288,7 @@ describe("changes together", () => {
     await editor.snap();
     const text = (editor.shadowRoot!.textContent ?? "").replace(/\s+/g, " ");
     expect(text).toContain(
-      "Snapped to each meter's own change: Water 20 gal · Gas 18 ft³."
+      "Snapped to cover each meter's change: Water 20 gal · Gas 18 ft³."
     );
     editor.shadowRoot!.querySelector<HTMLInputElement>(
       "input[name=label]"
@@ -300,11 +300,11 @@ describe("changes together", () => {
     const create = sendMessagePromise.mock.calls
       .map(([m]) => m)
       .find((m) => m.type === "annotations/create")!;
-    // The span covers both meters' changes; each keeps its own.
+    // The span covers both meters' changes; each is measured over it.
     expect([create.start_ms, create.end_ms]).toEqual([W0, G0 + 11 * MIN]);
     expect(create.parts).toEqual({
-      "sensor.water": { amount: 20, start_ms: W0, end_ms: W0 + 11 * MIN },
-      "sensor.gas": { amount: 18, start_ms: G0, end_ms: G0 + 11 * MIN },
+      "sensor.water": { amount: 20, start_ms: W0, end_ms: G0 + 11 * MIN },
+      "sensor.gas": { amount: 18, start_ms: W0, end_ms: G0 + 11 * MIN },
     });
   });
 
@@ -433,7 +433,10 @@ describe("changes together", () => {
     );
 
     editor.shadowRoot!.querySelector<HTMLButtonElement>(".add-hinted")!.click();
-    await editor.updateComplete;
+    await until(
+      () => (editor.shadowRoot!.textContent ?? "").includes("Gas · 18 ft³"),
+      "the added gas measured over the widened span"
+    );
     expect(editor.shadowRoot!.querySelector(".together-hint")).toBeNull();
     const text = (editor.shadowRoot!.textContent ?? "").replace(/\s+/g, " ");
     expect(text).toContain("Gas · 18 ft³");
@@ -442,10 +445,78 @@ describe("changes together", () => {
       .map(([m]) => m)
       .find((m) => m.type === "annotations/create")!;
     expect(create.entity_ids).toEqual(["sensor.water", "sensor.gas"]);
-    expect(create.parts).toEqual({
-      "sensor.water": { amount: 20, start_ms: W0, end_ms: W0 + 11 * MIN },
-      "sensor.gas": { amount: 18, start_ms: G0, end_ms: G0 + 11 * MIN },
+    // The span widened to cover both changes; each part is over it.
+    expect([create.start_ms, create.end_ms]).toEqual([
+      T - 15 * MIN,
+      T + 35 * MIN,
+    ]);
+    expect(create.parts).toMatchObject({
+      "sensor.water": { amount: 20, start_ms: T - 15 * MIN },
+      "sensor.gas": { amount: 18, start_ms: T - 15 * MIN },
     });
+  });
+
+  it("offers to extend the span to a ticked meter's whole change", async () => {
+    // The span covers the water; the gas went on 6 min past it.
+    const W0 = T + MIN;
+    const G1 = W0 + 17 * MIN;
+    const { hass, sendMessagePromise } = fakeHass({
+      "annotations/parts": (msg) => {
+        const end = msg.end_ms as number;
+        return {
+          parts: {
+            "sensor.water": {
+              amount: 20,
+              start_ms: W0,
+              end_ms: W0 + 11 * MIN,
+              together: true,
+              span: { amount: 20 },
+              beyond: null,
+            },
+            "sensor.gas": {
+              amount: 18,
+              start_ms: W0 + MIN,
+              end_ms: G1,
+              together: true,
+              span: { amount: end >= G1 ? 18 : 12 },
+              beyond:
+                end >= G1
+                  ? null
+                  : { start_ms: msg.start_ms, end_ms: G1, extra: 6 },
+            },
+          },
+        };
+      },
+    });
+    withWater(hass);
+    const editor = document.createElement(
+      "annotation-editor"
+    ) as AnnotationEditor;
+    editor.hass = hass;
+    editor.candidates = ["sensor.water", "sensor.gas"];
+    editor.draft = {
+      start: W0,
+      end: W0 + 11 * MIN,
+      label: "",
+      note: "",
+      tags: [],
+      entity_ids: ["sensor.water", "sensor.gas"],
+    };
+    document.body.appendChild(editor);
+    const shown = () =>
+      (editor.shadowRoot?.textContent ?? "").replace(/\s+/g, " ");
+    await until(() => shown().includes("Extend"), "the hint");
+    // Gas over the span shown, with what extending would add.
+    expect(shown()).toContain("Gas · 12 ft³");
+    expect(shown()).toMatch(
+      /Gas continued until \d\d?:\d\d( [AP]M)? \(\+6 ft³\) · Extend/
+    );
+    editor.shadowRoot!.querySelector<HTMLButtonElement>(".extend")!.click();
+    await until(() => shown().includes("Gas · 18 ft³"), "extended");
+    expect(shown()).not.toContain("Extend");
+    expect(sendMessagePromise).toHaveBeenCalledWith(
+      expect.objectContaining({ type: "annotations/parts", end_ms: G1 })
+    );
   });
 
   it("lists every meter's own amount", async () => {

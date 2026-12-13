@@ -1,7 +1,7 @@
 import { LitElement, css, html, nothing } from "lit";
 import { CHANGED_EVENT, fetchTotals } from "../lib/api";
-import { dateText, timeOpts } from "../lib/axis";
-import { formatCost } from "../lib/format";
+import { dateText, dayTimeShort, timeOpts } from "../lib/axis";
+import { entityName, formatCost, noCostText } from "../lib/format";
 import {
   amountsText,
   changeText,
@@ -11,6 +11,7 @@ import {
   type ChartMetric,
 } from "../lib/totals";
 import type { HassLike, Totals, TotalsPeriod, TotalsRow } from "../lib/types";
+import { noCost, noCostStyles } from "./no-cost";
 import { buttonStyles } from "./shared-styles";
 
 const DAY = 86_400_000;
@@ -69,6 +70,7 @@ export class AnnotationsTotals extends LitElement {
 
   static styles = [
     buttonStyles,
+    noCostStyles,
     css`
       :host {
         display: block;
@@ -518,10 +520,13 @@ export class AnnotationsTotals extends LitElement {
         : changeText(r.change.count, (n) => `${n}×`, had);
     const direction =
       (r.change.cost?.abs ?? r.change.count?.abs ?? 0) > 0 ? "up" : "down";
-    const used = amountsText(r.amounts, locale);
+    const units = this._totals?.units ?? {};
+    const name = (id: string) => entityName(this.hass!, id);
+    const used = amountsText(r.amounts, units, name, locale);
+    const opts = timeOpts(this.hass);
     const before = [
       r.unlabeled ? "" : `${r.previous.count}×`,
-      amountsText(r.previous.amounts, locale),
+      amountsText(r.previous.amounts, units, name, locale),
       costText(r.previous, locale),
     ]
       .filter((p) => p)
@@ -537,14 +542,53 @@ export class AnnotationsTotals extends LitElement {
         ${r.unlabeled
           ? html`<span class="sub">meters' use outside any annotation</span>`
           : nothing}
+        ${(r.jumps ?? []).map(
+          (j) =>
+            html`<span class="sub jump"
+              >includes a jump of
+              ${j.amount.toLocaleString(locale, {
+                maximumFractionDigits: 1,
+              })}
+              ${j.unit} on ${dayTimeShort(j.at, opts)} ·
+              <a
+                href=${`/annotations?entity=${encodeURIComponent(j.entity_id)}&start=${j.at - 30 * 60_000}&end=${j.at + 30 * 60_000}`}
+                @click=${(ev: Event) => {
+                  ev.preventDefault();
+                  this.dispatchEvent(
+                    new CustomEvent("show-span", {
+                      detail: {
+                        entity_id: j.entity_id,
+                        start: j.at - 30 * 60_000,
+                        end: j.at + 30 * 60_000,
+                      },
+                      bubbles: true,
+                      composed: true,
+                    })
+                  );
+                }}
+                >View</a
+              ></span
+            >`
+        )}
         <span class="sub used-inline">${used}</span>
       </td>
       <td class="num">${r.unlabeled ? "" : r.count}</td>
       <td class="used-col">${used || html`<span class="muted">—</span>`}</td>
       <td class="num">
-        ${cost || html`<span class="muted">—</span>`}
+        ${cost ||
+        (r.why
+          ? noCost(noCostText(r.why, opts))
+          : html`<span class="muted">—</span>`)}
+        ${r.partial_since
+          ? html`<span class="sub partial"
+              >(partial: no price before
+              ${dayTimeShort(r.partial_since, opts)})</span
+            >`
+          : nothing}
         ${r.unpriced && cost
-          ? html`<span class="sub" title="Some have no price"
+          ? html`<span
+              class="sub"
+              title=${r.why ? noCostText(r.why, opts) : "Some have no price"}
               >+${r.unpriced} unpriced</span
             >`
           : nothing}
@@ -552,7 +596,11 @@ export class AnnotationsTotals extends LitElement {
       <td class="num change">
         ${change
           ? html`<span
-              class=${r.change.cost && change !== "no change" ? direction : ""}
+              class=${r.change.cost &&
+              change !== "no change" &&
+              change !== "new"
+                ? direction
+                : "new-or-same"}
               >${change}</span
             >`
           : nothing}

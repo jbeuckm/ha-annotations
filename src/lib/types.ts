@@ -69,8 +69,10 @@ export interface Annotation {
   /** What each meter's amount cost at the Energy dashboard's prices then,
    * where one applies. Computed when listed; not stored. */
   costs?: Record<string, Cost>;
-  /** Their total, one cost per Energy source. */
+  /** Their total, each energy carrier counted once. */
   cost?: { total: number; currency: string };
+  /** Why a meter that used something has no cost. Not stored. */
+  cost_missing?: Record<string, NoCost>;
   created?: number;
   updated?: number;
 }
@@ -86,14 +88,32 @@ export interface Cost {
   via?: string;
   price?: number;
   per?: string;
+  /** A power or energy sensor that is no Energy source, priced at the
+   * grid import price. */
+  grid_price?: boolean;
+  /** The entity is the Energy source's own meter. */
+  source_meter?: boolean;
+  /** "earliest": before the price's history, at its earliest price. */
+  approx?: string;
+  since?: number;
+}
+
+/** Why an amount has no cost. */
+export interface NoCost {
+  reason: "unmatched" | "no_price" | "no_price_before" | "no_price_then";
+  /** For no_price_before: when the price's history begins. */
+  since?: number | null;
 }
 
 /** One label's figures over a period. */
 export interface TotalsFigures {
   count: number;
+  /** Each meter's use, by entity id (never added across meters). */
   amounts: Record<string, number>;
   cost: number | null;
   currency: string | null;
+  /** Use before this had no price: the cost is at least this much. */
+  partial_since?: number | null;
 }
 
 export interface Change {
@@ -110,6 +130,10 @@ export interface TotalsRow extends TotalsFigures {
   entity_ids: string[];
   /** The meters' use outside any annotation. */
   unlabeled?: boolean;
+  /** Why one has no price. */
+  why?: NoCost | null;
+  /** On Unlabeled: single jumps that are most of a meter's use. */
+  jumps?: { entity_id: string; at: number; amount: number; unit: string }[];
   previous: TotalsFigures;
   change: {
     count: Change | null;
@@ -130,6 +154,8 @@ export interface Totals {
   currency: string;
   /** Whether the Energy dashboard has any prices. */
   priced: boolean;
+  /** Each meter's unit in `amounts`. */
+  units: Record<string, string>;
   rows: TotalsRow[];
 }
 
@@ -148,6 +174,12 @@ export interface FoundPart extends DraftPart {
   lag_ms?: number;
   /** It started with the others, as a change together would. */
   together: boolean;
+  /** What it used over the span itself: its amount on an annotation of
+   * that span. */
+  span?: { amount: number | null; average?: number; peak?: number };
+  /** Its own change runs past the span: the span covering both, and what
+   * extending to it adds. */
+  beyond?: { start_ms: number; end_ms: number; extra: number } | null;
 }
 
 /** Fields for creating or editing an annotation. */
@@ -209,7 +241,7 @@ export interface KnownChange {
   prompt?: "ask" | "suggest";
   prompt_default?: "ask" | "suggest";
   /** The typical (median) amount at today's Energy price. */
-  typical_cost?: { cost: number; currency: string };
+  typical_cost?: { cost: number; currency: string; grid_price?: boolean };
 }
 
 export interface StarterChange {

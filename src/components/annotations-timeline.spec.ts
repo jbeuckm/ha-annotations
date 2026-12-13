@@ -568,15 +568,14 @@ describe("annotation-editor", () => {
       ].find((b) => b.parentElement!.textContent!.includes("Gas"))!;
     gas().checked = true;
     gas().dispatchEvent(new Event("change"));
-    // One shared span on both charts, with each meter's own part marked.
+    // One shared span on both charts: each meter is measured over it.
     await until(
-      () => chart("sensor.gas")!.highlight?.part?.start === G0,
-      "the gas meter's own part"
+      () => chart("sensor.gas")!.highlight?.start === W0,
+      "the gas meter under the span"
     );
     expect(chart("sensor.gas")!.highlight).toMatchObject({
       start: chart("sensor.water")!.highlight!.start,
       end: chart("sensor.water")!.highlight!.end,
-      part: { start: G0, end: G0 + 11 * MIN },
     });
 
     gas().checked = false;

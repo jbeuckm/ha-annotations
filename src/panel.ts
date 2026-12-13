@@ -198,6 +198,22 @@ export class AnnotationsPanel extends LitElement {
     timeline.edit(annotation);
   }
 
+  /** A meter around a time on the timeline (Totals' "View" on a jump). */
+  private async _showSpan(span: {
+    entity_id: string;
+    start: number;
+    end: number;
+  }) {
+    this._tab = "timeline";
+    await this.updateComplete;
+    const timeline = this.renderRoot.querySelector(
+      "annotations-timeline"
+    ) as AnnotationsTimeline | null;
+    if (!timeline) return;
+    timeline.showEntity(span.entity_id);
+    timeline.setRange({ from: span.start, to: span.end });
+  }
+
   private _body() {
     switch (this._tab) {
       case "prompts":
@@ -219,6 +235,10 @@ export class AnnotationsPanel extends LitElement {
       case "totals":
         return html`<annotations-totals
           .hass=${this.hass}
+          @show-span=${(e: CustomEvent) =>
+            this._showSpan(
+              e.detail as { entity_id: string; start: number; end: number }
+            )}
         ></annotations-totals>`;
       case "settings":
         return html`<annotations-settings

@@ -688,8 +688,17 @@ export class AnnotationsTimeline extends LitElement {
   /** Open what a link asks for: `?entity=…&start=…&end=…&new=1`. */
   openLink(link: DeepLink): void {
     const range = deepLinkRange(link);
-    if (link.entity) this._plot(link.entity);
-    this.go(range ?? this.range, link.entity ?? this._focus);
+    const entities = link.entities?.length
+      ? link.entities
+      : link.entity
+        ? [link.entity]
+        : [];
+    for (const id of entities) this._plot(id);
+    // One entity is focused; several are shown side by side.
+    this.go(
+      range ?? this.range,
+      entities.length === 1 ? entities[0] : this._focus
+    );
     if (!link.create) return;
     this._editorAt = link.entity;
     this._openedEditor = true;
@@ -699,7 +708,7 @@ export class AnnotationsTimeline extends LitElement {
       label: link.label,
       note: link.note,
       tags: [],
-      entity_ids: link.entity ? [link.entity] : [],
+      entity_ids: entities,
       amount: null,
     };
   }
@@ -1107,7 +1116,13 @@ export class AnnotationsTimeline extends LitElement {
         ? Object.fromEntries(
             Object.entries(a.parts).map(([id, p]) => [
               id,
-              { amount: p.amount, start_ms: p.start, end_ms: p.end },
+              {
+                // Measured over the span when read, for one saved
+                // before each meter was ("≈", not stored).
+                amount: p.amount ?? a.estimated?.[id] ?? null,
+                start_ms: p.start ?? a.start,
+                end_ms: p.end ?? a.end,
+              },
             ])
           )
         : undefined,

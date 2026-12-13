@@ -16,19 +16,19 @@ function row(over: Partial<TotalsRow>): TotalsRow {
     one_offs: 0,
     unpriced: 0,
     entity_ids: ["sensor.water", "sensor.gas"],
-    amounts: { gal: 140, "ft³": 126 },
+    amounts: { "sensor.water": 140, "sensor.gas": 126 },
     cost: 3.27,
     currency: "USD",
     previous: {
       count: 5,
-      amounts: { gal: 100, "ft³": 90 },
+      amounts: { "sensor.water": 100, "sensor.gas": 90 },
       cost: 2.18,
       currency: "USD",
     },
     change: {
       count: { abs: 2, pct: 40 },
       cost: { abs: 1.09, pct: 50 },
-      amounts: { gal: { abs: 40, pct: 40 } },
+      amounts: { "sensor.water": { abs: 40, pct: 40 } },
     },
     ...over,
   };
@@ -43,6 +43,7 @@ const TOTALS: Totals = {
   include_one_offs: true,
   currency: "USD",
   priced: true,
+  units: { "sensor.water": "gal", "sensor.gas": "ft³" },
   rows: [
     row({}),
     row({
@@ -50,7 +51,7 @@ const TOTALS: Totals = {
       label: "Plumber",
       count: 1,
       one_offs: 1,
-      amounts: { gal: 40 },
+      amounts: { "sensor.water": 40 },
       cost: 0.5,
       previous: { count: 0, amounts: {}, cost: null, currency: null },
       change: {
@@ -64,9 +65,14 @@ const TOTALS: Totals = {
       label: "Unlabeled",
       unlabeled: true,
       count: 0,
-      amounts: { gal: 35 },
+      amounts: { "sensor.water": 35 },
       cost: 0.44,
-      previous: { count: 0, amounts: { gal: 30 }, cost: 0.38, currency: "USD" },
+      previous: {
+        count: 0,
+        amounts: { "sensor.water": 30 },
+        cost: 0.38,
+        currency: "USD",
+      },
       change: {
         count: null,
         cost: { abs: 0.06, pct: 15.8 },
@@ -120,6 +126,9 @@ describe("annotations-totals", () => {
     expect(rows[0]).toContain("last week: 5× · 100 gal · 90 ft³ · $2.18");
     expect(rows[1]).toContain("1 one-off");
     expect(rows[1]).toContain("new");
+    // Nothing before is not a rise: "new" is neutral, not red.
+    const fresh = el.shadowRoot!.querySelectorAll("tbody tr")[1];
+    expect(fresh.querySelector(".change .up")).toBeNull();
     expect(rows[2]).toContain("Unlabeled");
     expect(rows[2]).toContain("meters' use outside any annotation");
     expect(text(el)).toContain("Mon, Dec 7 – Sun, Dec 13");
@@ -195,6 +204,50 @@ describe("annotations-totals", () => {
     );
   });
 
+  it("shows a partial cost, why one has none, and a jump to look at", async () => {
+    const since = MON + 2 * DAY + 38 * 60_000;
+    const at = MON + 3 * DAY + 8 * 3_600_000;
+    const { el } = await mount({
+      ...TOTALS,
+      rows: [
+        row({
+          key: "dryer",
+          label: "Dryer",
+          cost: null,
+          unpriced: 2,
+          why: { reason: "unmatched" },
+          change: { count: null, cost: null, amounts: {} },
+        }),
+        row({
+          key: "__unlabeled__",
+          label: "Unlabeled",
+          unlabeled: true,
+          amounts: { "sensor.gas": 1400 },
+          cost: 12.5,
+          partial_since: since,
+          jumps: [{ entity_id: "sensor.gas", at, amount: 824, unit: "ft³" }],
+        }),
+      ],
+    });
+    const [dryer, rest] = [...el.shadowRoot!.querySelectorAll("tbody tr")];
+    const dash = dryer.querySelector<HTMLElement>("button.no-cost")!;
+    expect(dash.title).toBe("not matched to an Energy source");
+    dash.click();
+    expect(dash.hasAttribute("open")).toBe(true);
+    const t = (rest.textContent ?? "").replace(/\s+/g, " ");
+    expect(t).toContain("≥ $12.50");
+    expect(t).toContain("(partial: no price before Dec 9, 12:38 AM)");
+    expect(t).toContain("includes a jump of 824 ft³ on Dec 10, 8:00 AM · View");
+    const shown: unknown[] = [];
+    el.addEventListener("show-span", (e) =>
+      shown.push((e as CustomEvent).detail)
+    );
+    rest.querySelector<HTMLAnchorElement>(".jump a")!.click();
+    expect(shown).toEqual([
+      { entity_id: "sensor.gas", start: at - 1_800_000, end: at + 1_800_000 },
+    ]);
+  });
+
   it("says how to get costs when no price is set", async () => {
     const unpriced: Totals = {
       ...TOTALS,
@@ -218,10 +271,32 @@ describe("annotations-totals", () => {
 });
 
 describe("totals text", () => {
-  it("lists amounts in a steady order", () => {
-    expect(amountsText({ kWh: 10.24, gal: 140, "ft³": 0 })).toBe(
-      "140 gal · 10.2 kWh"
-    );
+  const UNITS = {
+    "sensor.gateway": "kWh",
+    "sensor.grid": "kWh",
+    "sensor.water": "gal",
+    "sensor.gas": "ft³",
+  };
+  const NAMES: Record<string, string> = {
+    "sensor.gateway": "Gateway",
+    "sensor.grid": "Grid import",
+  };
+  const name = (id: string) => NAMES[id] ?? id;
+
+  it("lists each meter's amount in a steady order", () => {
+    expect(
+      amountsText(
+        { "sensor.gateway": 10.24, "sensor.water": 140, "sensor.gas": 0 },
+        UNITS,
+        name
+      )
+    ).toBe("140 gal · 10.2 kWh");
+  });
+
+  it("never adds kWh from two meters: each is named", () => {
+    expect(
+      amountsText({ "sensor.gateway": 1.5, "sensor.grid": 1.52 }, UNITS, name)
+    ).toBe("Gateway 1.5 kWh · Grid import 1.52 kWh");
   });
 
   it("says a change with its sign and percent", () => {
@@ -236,11 +311,11 @@ describe("totals text", () => {
       ...TOTALS,
       rows: [
         row({
-          amounts: { gal: 10 },
+          amounts: { "sensor.water": 10 },
           cost: null,
           previous: {
             count: 1,
-            amounts: { gal: 5 },
+            amounts: { "sensor.water": 5 },
             cost: null,
             currency: null,
           },

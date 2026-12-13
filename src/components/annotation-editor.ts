@@ -2,7 +2,7 @@ import { LitElement, css, html, nothing } from "lit";
 import {
   deleteAnnotation,
   findParts,
-  priceItems,
+  priceWithReasons,
   proposeSpans,
   saveAnnotation,
   suggestLabels,
@@ -22,8 +22,15 @@ import {
   guessReasons,
   costSuffix,
   formatCost,
+  noCostText,
 } from "../lib/format";
-import { clockSpan, dateText, duration, timeOpts } from "../lib/axis";
+import {
+  clockSpan,
+  clockTime,
+  dateText,
+  duration,
+  timeOpts,
+} from "../lib/axis";
 import { annotationUrl } from "../lib/deeplink";
 import type {
   AnnotationDraft,
@@ -31,9 +38,11 @@ import type {
   DraftPart,
   FoundPart,
   HassLike,
+  NoCost,
   SpanProposal,
   Suggestion,
 } from "../lib/types";
+import { noCost, noCostStyles } from "./no-cost";
 import { buttonStyles } from "./shared-styles";
 
 /** What the editor holds now, sent as `editor-change` whenever it moves:
@@ -71,6 +80,8 @@ export class AnnotationEditor extends LitElement {
     _oneOff: { state: true },
     _copied: { state: true },
     _costs: { state: true },
+    _missing: { state: true },
+    _beyond: { state: true },
   };
 
   declare hass?: HassLike;
@@ -104,6 +115,10 @@ export class AnnotationEditor extends LitElement {
   declare _copied: string;
   /** Each meter's amount at the Energy dashboard's prices then. */
   declare _costs: Record<string, Cost>;
+  /** Why a meter that used something has no cost. */
+  declare _missing: Record<string, NoCost>;
+  /** Ticked meters whose own change runs past the span. */
+  declare _beyond: Record<string, NonNullable<FoundPart["beyond"]>>;
   private _costKey = "";
   private _peak: number | null = null;
   private _parts: AnnotationDraft["parts"] = undefined;
@@ -129,10 +144,13 @@ export class AnnotationEditor extends LitElement {
     this._oneOff = false;
     this._copied = "";
     this._costs = {};
+    this._missing = {};
+    this._beyond = {};
   }
 
   static styles = [
     buttonStyles,
+    noCostStyles,
     css`
       :host {
         display: block;
@@ -265,15 +283,17 @@ export class AnnotationEditor extends LitElement {
       this._hints = [];
       this._hintAnchor = null;
       this._copied = "";
+      this._beyond = {};
       void this._loadHints(this.draft);
-      // A new span with no amount yet (a link, a button, a typed time):
-      // measure it, so it shows "≈18 ft³" as a drag does.
+      // A new span with no amount yet (a link, a button, a typed time), or
+      // on several meters (a change together): measure each meter over
+      // it, so its amounts and costs show before saving, as a drag does.
       if (
         !this.draft.id &&
         this.draft.end !== null &&
-        this.draft.amount == null &&
-        !this.draft.parts &&
-        this.draft.entity_ids.length
+        this.draft.entity_ids.length &&
+        ((this.draft.amount == null && !this.draft.parts) ||
+          this.draft.entity_ids.length > 1)
       )
         void this._remeasure();
     }
@@ -352,17 +372,20 @@ export class AnnotationEditor extends LitElement {
     }
   }
 
-  /** Tick a hinted meter and fill in its own part (and the anchor's). */
+  /** Tick a hinted meter, and widen the span to cover its own change
+   * (and the anchor's), so its whole amount counts. */
   addHinted(id: string): void {
     const hint = this._hints.find((h) => h.id === id);
     if (!hint || this._entities.includes(id)) return;
-    const parts = { ...(this._parts ?? {}) };
-    const [primary] = this._entities;
-    if (primary && !parts[primary] && this._hintAnchor?.start_ms != null)
-      parts[primary] = partsOf({ [primary]: this._hintAnchor })[primary];
-    parts[id] = partsOf({ [id]: hint.part })[id];
-    this._parts = parts;
     this._entities = [...this._entities, id];
+    const spans = [hint.part, this._hintAnchor].filter(
+      (p): p is FoundPart => p?.start_ms != null && p.end_ms != null
+    );
+    if (this._end !== null && spans.length) {
+      this._start = Math.min(this._start, ...spans.map((p) => p.start_ms!));
+      this._end = Math.max(this._end, ...spans.map((p) => p.end_ms!));
+    }
+    void this._remeasure();
   }
 
   /** What this span most looks like, for new annotations only. */
@@ -564,7 +587,8 @@ export class AnnotationEditor extends LitElement {
   }
 
   /** Snap on several meters: each one's own change near the span (the way
-   * a change together is found), and the span over all of them. */
+   * a change together is found) sets the span, which then covers all of
+   * them; each meter is measured over it. */
   private async _snapParts(start: number, end: number): Promise<void> {
     if (!this.hass) return;
     const found = await findParts(this.hass, this._entities, start, end);
@@ -575,47 +599,42 @@ export class AnnotationEditor extends LitElement {
       this._snapped = "No clear change in that span.";
       return;
     }
-    this._parts = partsOf(found);
     this._start = Math.min(...changed.map((p) => p.start_ms as number));
     this._end = Math.max(...changed.map((p) => p.end_ms as number));
-    this._amount = found[this._entities[0]]?.amount ?? null;
-    this._snapped = `Snapped to each meter's own change: ${this._entities
+    this._parts = undefined;
+    await this._remeasure();
+    this._snapped = `Snapped to cover each meter's change: ${this._entities
       .map((id) => `${entityName(this.hass!, id)} ${this._partAmount(id)}`)
       .join(" · ")}.`;
   }
 
-  /** Tick or untick a meter. A meter ticked on a span gets its own change
-   * near it measured, as Snap would. */
+  /** Tick or untick a meter. A meter ticked on a span is measured over it
+   * (and told if its own change runs past it). */
   private async _tick(id: string, on: boolean): Promise<void> {
     this._entities = on
       ? [...this._entities, id]
       : this._entities.filter((x) => x !== id);
-    if (!on || !this.hass || this._end === null || this._entities.length < 2)
+    if (!this.hass || this._end === null || !this._entities.length) return;
+    if (!on) {
+      const { [id]: _gone, ...rest } = this._beyond;
+      this._beyond = rest;
       return;
-    const missing = this._entities.filter((e) => !this._parts?.[e]);
-    if (!missing.length) return;
-    const span = [this._start, this._end];
-    try {
-      const found = await findParts(
-        this.hass,
-        this._entities,
-        this._start,
-        this._end
-      );
-      // Only if nothing moved meanwhile.
-      if (span[0] !== this._start || span[1] !== this._end) return;
-      const fresh = partsOf(found);
-      const parts = { ...(this._parts ?? {}) };
-      for (const e of missing) if (fresh[e]) parts[e] = fresh[e];
-      this._parts = parts;
-      this.requestUpdate();
-    } catch {
-      // Measured when saved.
     }
+    await this._remeasure();
+  }
+
+  /** Widen the span to cover a meter's own change ("Extend"). */
+  extendTo(id: string): void {
+    const beyond = this._beyond[id];
+    if (!beyond || this._end === null) return;
+    this._start = Math.min(this._start, beyond.start_ms);
+    this._end = Math.max(this._end, beyond.end_ms);
+    this._snapped = "";
+    void this._remeasure();
   }
 
   /** The span from a chart's handles: live while dragging, and measured
-   * again (each meter over its own change near it) once dropped. */
+   * again (each meter over it) once dropped. */
   setSpan(start: number, end: number | null, done: boolean): void {
     if (start === this._start && end === this._end && !done) return;
     this._start = Math.round(start);
@@ -624,27 +643,35 @@ export class AnnotationEditor extends LitElement {
     this._amount = null;
     this._peak = null;
     this._parts = undefined;
+    this._beyond = {};
     this._snapped = "";
     void this._remeasure();
   }
 
-  /** Measure each ticked meter over its own change near the span, as Snap
-   * and a tick do, without moving the span. */
+  /** Measure each ticked meter over the span (a meter's difference, a
+   * power sensor's energy), without moving it, and note any meter whose
+   * own change runs past it. */
   private async _remeasure(): Promise<void> {
     const hass = this.hass;
     if (!hass || this._end === null || !this._entities.length) return;
     const span = [this._start, this._end];
+    const entities = [...this._entities];
     try {
-      const found = await findParts(
-        hass,
-        this._entities,
-        this._start,
-        this._end
-      );
+      const found = await findParts(hass, entities, this._start, this._end);
       if (span[0] !== this._start || span[1] !== this._end) return;
-      if (this._entities.length > 1) this._parts = partsOf(found);
-      this._amount = found[this._entities[0]]?.amount ?? null;
-      this._peak = found[this._entities[0]]?.peak ?? null;
+      const parts = spanParts(found, this._start, this._end);
+      if (!Object.keys(parts).length) return;
+      if (entities.length > 1) this._parts = { ...this._parts, ...parts };
+      const first = parts[entities[0]];
+      if (first) {
+        this._amount = first.amount;
+        this._peak = first.peak ?? null;
+      }
+      this._beyond = Object.fromEntries(
+        entities
+          .filter((id) => entities.length > 1 && found[id]?.beyond)
+          .map((id) => [id, found[id].beyond!])
+      );
       this.requestUpdate();
     } catch {
       // Measured when saved.
@@ -656,6 +683,7 @@ export class AnnotationEditor extends LitElement {
     this._amount = null;
     this._peak = null;
     this._parts = undefined;
+    this._beyond = {};
     if (moment) {
       this._end = null;
       return;
@@ -680,11 +708,12 @@ export class AnnotationEditor extends LitElement {
         (this._entities.length === 1 ? this._amount : null) ??
         null;
       if (amount == null || amount <= 0) continue;
+      // Every meter over the annotation's span.
       out.push({
         entity_id: id,
         amount,
-        start_ms: part?.start_ms ?? this._start,
-        end_ms: part?.end_ms ?? this._end,
+        start_ms: this._start,
+        end_ms: this._end,
       });
     }
     return out;
@@ -700,46 +729,40 @@ export class AnnotationEditor extends LitElement {
     this._costKey = key;
     if (!items.length) {
       this._costs = {};
+      this._missing = {};
       return;
     }
     try {
-      const found = await priceItems(this.hass, items);
+      const found = await priceWithReasons(this.hass, items);
       if (key !== this._costKey) return;
       const out: Record<string, Cost> = {};
+      const missing: Record<string, NoCost> = {};
       items.forEach((item, i) => {
-        const cost = found[i];
+        const cost = found.costs[i];
+        const why = found.reasons[i];
         if (cost) out[item.entity_id] = cost;
+        else if (why) missing[item.entity_id] = why;
       });
       this._costs = out;
+      this._missing = missing;
     } catch {
       this._costs = {};
+      this._missing = {};
     }
   }
 
-  /** " · total $0.47" when more than one meter is priced: one cost per
-   * Energy source, a cost meter's when there is one, as the server
-   * totals it. */
+  /** " · total $0.47" when more than one meter is priced: each energy
+   * carrier once (a cost meter's, else the Energy source meter's, else a
+   * power sensor's), as the server totals it. */
   private _costTotal(): string {
     const costs = this._entities
       .map((id) => this._costs[id])
       .filter((c): c is Cost => !!c);
     if (costs.length < 2) return "";
-    const currency = costs[0].currency;
-    if (costs.some((c) => c.currency !== currency)) return "";
-    const bySource = new Map<string, Cost>();
-    costs.forEach((c, i) => {
-      const key = c.source ?? `#${i}`;
-      const best = bySource.get(key);
-      const rank = (x: Cost) => [x.via === "cost_meter" ? 1 : 0, x.cost];
-      if (
-        !best ||
-        rank(c)[0] > rank(best)[0] ||
-        (rank(c)[0] === rank(best)[0] && c.cost > best.cost)
-      )
-        bySource.set(key, c);
-    });
-    const total = [...bySource.values()].reduce((a, c) => a + c.cost, 0);
-    return ` · total ${formatCost(total, currency, this.hass?.locale?.language)}`;
+    const total = carrierTotal(costs);
+    return total === null
+      ? ""
+      : ` · total ${formatCost(total, costs[0].currency, this.hass?.locale?.language)}`;
   }
 
   /** "≈18 ft³" for one meter over the span, once measured. */
@@ -777,7 +800,7 @@ export class AnnotationEditor extends LitElement {
    * change" for one that didn't change, or "" if not measured yet. */
   private _partAmount(id: string, part = this._parts?.[id]): string {
     if (!this.hass || !part || part.amount === null) return "";
-    if (part.amount === 0 && part.start_ms === null) return "no change";
+    if (part.amount === 0) return "no change";
     const unit = entityUnit(this.hass, id);
     // On a power sensor the amount is energy (W·h): kWh, with the average
     // and peak power when known.
@@ -790,14 +813,51 @@ export class AnnotationEditor extends LitElement {
     return formatAmount(part.amount, unit);
   }
 
-  /** " · 12 ft³ · $0.14" for a meter with its own part. */
-  private _partText(id: string): string {
+  /** " · 12 ft³ · $0.14" for a meter with its part, or " · 12 ft³ · —"
+   * with why it has no cost. */
+  private _partText(id: string) {
     const text = this._partAmount(id);
     if (!text) return "";
-    const cost = this._entities.includes(id)
-      ? costSuffix(this._costs[id], this.hass?.locale?.language)
-      : "";
-    return ` · ${text}${cost}`;
+    if (!this._entities.includes(id)) return ` · ${text}`;
+    const cost = costSuffix(this._costs[id], this.hass?.locale?.language);
+    const why = this._missing[id];
+    if (cost || !why) return ` · ${text}${cost}`;
+    return html` · ${text} · ${noCost(noCostText(why, timeOpts(this.hass)))}`;
+  }
+
+  /** "Gas meter continued until 8:47 (+2 ft³) · Extend" for a ticked meter
+   * whose own change runs past the span. */
+  private _beyondHints() {
+    const hass = this.hass;
+    if (!hass || this._end === null) return nothing;
+    return Object.entries(this._beyond)
+      .filter(([id]) => this._entities.includes(id))
+      .map(([id, b]) => {
+        const opts = timeOpts(hass);
+        const unit = entityUnit(hass, id);
+        const extra = isPowerUnit(unit)
+          ? formatEnergy(b.extra, unit)
+          : formatAmount(b.extra, unit);
+        const later = b.end_ms > (this._end as number);
+        const earlier = b.start_ms < this._start;
+        const what =
+          later && earlier
+            ? `ran ${clockSpan(b.start_ms, b.end_ms, opts)}`
+            : later
+              ? `continued until ${clockTime(b.end_ms, opts)}`
+              : `started at ${clockTime(b.start_ms, opts)}`;
+        return html`<div class="wide muted together-hint beyond" role="note">
+          <span>${entityName(hass, id)} ${what} (+${extra})</span>
+          ·
+          <button
+            type="button"
+            class="quiet extend"
+            @click=${() => this.extendTo(id)}
+          >
+            Extend
+          </button>
+        </div>`;
+      });
   }
 
   render() {
@@ -1037,6 +1097,7 @@ export class AnnotationEditor extends LitElement {
                 </button>
               </div>`
           )}
+        ${this._beyondHints()}
         ${this._entities.length
           ? html`<label
               class="check wide one-off"
@@ -1166,19 +1227,67 @@ export function keepSelection(best: SpanProposal, length: number): boolean {
   return length > LONG_SELECTION_MS && (best.cover ?? 1) < 0.5;
 }
 
-/** The parts to keep from annotations/parts: amount and span. */
-function partsOf(found: Record<string, FoundPart>): Record<string, DraftPart> {
+/** Each meter measured over the span, from annotations/parts: its amount
+ * on an annotation of that span (0 for one that didn't move). */
+function spanParts(
+  found: Record<string, FoundPart>,
+  start: number,
+  end: number
+): Record<string, DraftPart> {
   return Object.fromEntries(
     Object.entries(found).map(([id, p]) => [
       id,
       {
-        amount: p.amount,
-        start_ms: p.start_ms,
-        end_ms: p.end_ms,
-        ...(p.peak != null ? { peak: p.peak } : {}),
+        amount: p.span ? (p.span.amount ?? null) : p.amount,
+        start_ms: start,
+        end_ms: end,
+        ...((p.span?.peak ?? p.peak) != null
+          ? { peak: p.span?.peak ?? p.peak }
+          : {}),
       },
     ])
   );
+}
+
+/** What carrier a cost is for: "electricity" from
+ * "electricity:sensor.grid", else the cost's own source. */
+function carrierOf(cost: Cost, index: number): string {
+  if (!cost.source) return `#${index}`;
+  return cost.source.startsWith("cost:")
+    ? cost.source
+    : cost.source.split(":")[0];
+}
+
+/** A total over meters' costs counting each energy carrier once: a cost
+ * meter's, else the Energy source meter's, else one at its own source's
+ * price, else the largest. null across currencies. Exported for tests. */
+export function carrierTotal(costs: Cost[]): number | null {
+  if (!costs.length) return null;
+  const currency = costs[0].currency;
+  if (costs.some((c) => c.currency !== currency)) return null;
+  const metered = new Set(
+    costs.filter((c) => c.via !== "cost_meter").map(carrierOf)
+  );
+  const rank = (c: Cost) => [
+    c.via === "cost_meter" ? 1 : 0,
+    c.source_meter ? 1 : 0,
+    c.grid_price ? 0 : 1,
+    c.cost,
+  ];
+  const better = (a: Cost, b: Cost) => {
+    const [x, y] = [rank(a), rank(b)];
+    for (let i = 0; i < x.length; i++) if (x[i] !== y[i]) return x[i] > y[i];
+    return false;
+  };
+  const byCarrier = new Map<string, Cost>();
+  costs.forEach((c, i) => {
+    let key = carrierOf(c, i);
+    // An unpaired cost meter beside one metered carrier is its cost.
+    if (key.startsWith("cost:") && metered.size === 1) [key] = [...metered];
+    const best = byCarrier.get(key);
+    if (!best || better(c, best)) byCarrier.set(key, c);
+  });
+  return [...byCarrier.values()].reduce((a, c) => a + c.cost, 0);
 }
 
 if (!customElements.get("annotation-editor")) {

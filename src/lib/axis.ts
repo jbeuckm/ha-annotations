@@ -413,6 +413,15 @@ export function dayTime(ms: number, opts: TimeOpts = {}): string {
   }).format(ms);
 }
 
+/** "Dec 10, 00:38": a date and time without the weekday. */
+export function dayTimeShort(ms: number, opts: TimeOpts = {}): string {
+  return formatter(opts, {
+    month: "short",
+    day: "numeric",
+    ...hourFormat,
+  }).format(ms);
+}
+
 /** "07:22–07:35", with the day on the end time if it is another day. */
 export function clockSpan(
   start: number,

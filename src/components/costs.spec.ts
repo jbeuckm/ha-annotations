@@ -3,12 +3,12 @@ import "./annotation-chart";
 import "./annotation-editor";
 import "./annotations-library";
 import type { AnnotationChart } from "./annotation-chart";
-import type { AnnotationEditor } from "./annotation-editor";
+import { carrierTotal, type AnnotationEditor } from "./annotation-editor";
 import type { AnnotationsLibrary } from "./annotations-library";
 import { meterText, totalText } from "./annotations-list";
 import { lastChange } from "./quick-annotate";
 import { fakeHass, until } from "./test-hass";
-import { costSuffix, formatCost } from "../lib/format";
+import { costSuffix, formatCost, noCostText } from "../lib/format";
 import type { Annotation, Cost } from "../lib/types";
 
 const M = 60_000;
@@ -48,6 +48,73 @@ describe("costs", () => {
     expect(formatCost(0.2149, "USD", "en-US")).toBe("$0.21");
     expect(costSuffix(null)).toBe("");
     expect(costSuffix(cost(1.8), "en-US")).toBe(" · $1.80");
+  });
+
+  it("says a power sensor is at the grid price, and an earliest price", () => {
+    expect(costSuffix({ ...cost(0.18), grid_price: true }, "en-US")).toBe(
+      " · $0.18 at grid price"
+    );
+    expect(costSuffix({ ...cost(0.22), approx: "earliest" }, "en-US")).toBe(
+      " · ≈$0.22 (earliest known price)"
+    );
+  });
+
+  it("says why there is no cost", () => {
+    const opts = {
+      language: "en-US",
+      timeZone: "America/Chicago",
+      hour12: false,
+    };
+    expect(noCostText({ reason: "no_price" })).toBe("no price configured");
+    expect(noCostText({ reason: "unmatched" })).toBe(
+      "not matched to an Energy source"
+    );
+    expect(
+      noCostText(
+        { reason: "no_price_before", since: Date.UTC(2026, 11, 10, 6, 38) },
+        opts
+      )
+    ).toBe("no price before Dec 10, 00:38");
+  });
+
+  it("counts each carrier once, preferring the Energy source meter", () => {
+    const gateway: Cost = {
+      ...cost(0.18, "electricity:sensor.grid"),
+      grid_price: true,
+    };
+    const grid: Cost = {
+      ...cost(0.19, "electricity:sensor.grid"),
+      source_meter: true,
+    };
+    expect(carrierTotal([gateway, grid, cost(0.21)])).toBeCloseTo(0.4);
+    expect(carrierTotal([gateway, cost(0.21)])).toBeCloseTo(0.39);
+  });
+
+  it("shows why a meter has no cost in the List, on hover or a tap", async () => {
+    const { hass } = fakeHass({
+      "annotations/list": () => ({
+        annotations: [
+          {
+            ...SHOWER,
+            costs: { "sensor.water": cost(0.25, "water:sensor.water") },
+            cost_missing: { "sensor.gas": { reason: "no_price" } },
+          },
+        ],
+      }),
+    });
+    hass.locale = { language: "en-US" };
+    await import("./annotations-list");
+    const list = document.createElement("annotations-list") as HTMLElement & {
+      hass: unknown;
+    };
+    list.hass = hass;
+    document.body.appendChild(list);
+    await until(() => !!list.shadowRoot?.querySelector("button.no-cost"), "—");
+    const dash = list.shadowRoot!.querySelector<HTMLElement>("button.no-cost")!;
+    expect(dash.title).toBe("no price configured");
+    dash.click();
+    expect(dash.hasAttribute("open")).toBe(true);
+    expect(dash.textContent).toContain("no price configured");
   });
 
   it("shows each meter's cost and the total in the List", () => {
@@ -128,12 +195,13 @@ describe("costs", () => {
         entity_id: "sensor.water",
         amount: 20,
         start_ms: T,
-        end_ms: T + 10 * M,
+        end_ms: T + 15 * M,
       },
       {
         entity_id: "sensor.gas",
         amount: 18,
-        start_ms: T + M,
+        // Every meter over the annotation's span.
+        start_ms: T,
         end_ms: T + 15 * M,
       },
     ]);

@@ -2,6 +2,7 @@ import { energyEntities, keyRegistries, type Registries } from "./picker";
 import type {
   Annotation,
   Cost,
+  NoCost,
   Totals,
   TotalsPeriod,
   AnnotationDraft,
@@ -317,8 +318,10 @@ export async function fetchChangesTogether(
   return result.groups ?? [];
 }
 
-/** Each entity's own change near a span, measured as Snap measures it: a
- * meter that didn't change has amount 0 and no span. Saves nothing. */
+/** Each entity's own change near a span, measured as Snap measures it (a
+ * meter that didn't change has amount 0 and no span), with what it used
+ * over the span itself (`span`) and whether its change runs past it
+ * (`beyond`). Saves nothing. */
 export async function findParts(
   hass: HassLike,
   entityIds: string[],
@@ -455,15 +458,28 @@ export async function fetchEnergyEntities(
  * then (annotations/price): a cost, or null where no price applies. */
 export async function priceItems(
   hass: HassLike,
-  items: {
-    entity_id: string;
-    amount: number | null;
-    start_ms: number;
-    end_ms?: number | null;
-  }[]
+  items: PriceItem[]
 ): Promise<(Cost | null)[]> {
-  if (!items.length) return [];
-  const result = await send<{ costs: (Cost | null)[] }>(hass, {
+  return (await priceWithReasons(hass, items)).costs;
+}
+
+export interface PriceItem {
+  entity_id: string;
+  amount: number | null;
+  start_ms: number;
+  end_ms?: number | null;
+}
+
+/** As priceItems, with why each one without a cost has none. */
+export async function priceWithReasons(
+  hass: HassLike,
+  items: PriceItem[]
+): Promise<{ costs: (Cost | null)[]; reasons: (NoCost | null)[] }> {
+  if (!items.length) return { costs: [], reasons: [] };
+  const result = await send<{
+    costs: (Cost | null)[];
+    reasons?: (NoCost | null)[];
+  }>(hass, {
     type: `${DOMAIN}/price`,
     items: items.map((i) => ({
       ...i,
@@ -471,7 +487,8 @@ export async function priceItems(
       end_ms: i.end_ms == null ? null : Math.round(i.end_ms),
     })),
   });
-  return result.costs ?? [];
+  const costs = result.costs ?? [];
+  return { costs, reasons: result.reasons ?? costs.map(() => null) };
 }
 
 export interface TotalsQuery {

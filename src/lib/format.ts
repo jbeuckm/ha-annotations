@@ -1,4 +1,5 @@
-import type { HassLike, Suggestion } from "./types";
+import { dayTimeShort, type TimeOpts } from "./axis";
+import type { Cost, HassLike, NoCost, Suggestion } from "./types";
 
 export function entityName(hass: HassLike, entityId: string): string {
   const name = hass.states[entityId]?.attributes.friendly_name;
@@ -199,10 +200,50 @@ export function formatCost(
   }
 }
 
-/** " · $0.21" after an amount, or "" when no price applies. */
-export function costSuffix(
-  cost: { cost: number; currency: string } | null | undefined,
+/** "$0.21", "$0.18 at grid price" (a power sensor priced at the grid
+ * import price) or "≈$0.22 (earliest known price)" (before the price's
+ * history). */
+export function costLabel(
+  cost: Pick<Cost, "cost" | "currency" | "grid_price" | "approx">,
   locale?: string
 ): string {
-  return cost ? ` · ${formatCost(cost.cost, cost.currency, locale)}` : "";
+  const money = formatCost(cost.cost, cost.currency, locale);
+  return [
+    cost.approx ? `≈${money}` : money,
+    cost.grid_price ? " at grid price" : "",
+    cost.approx === "earliest" ? " (earliest known price)" : "",
+  ].join("");
+}
+
+/** " · $0.21" after an amount, or "" when no price applies. */
+export function costSuffix(
+  cost:
+    | Pick<Cost, "cost" | "currency" | "grid_price" | "approx">
+    | null
+    | undefined,
+  locale?: string
+): string {
+  return cost ? ` · ${costLabel(cost, locale)}` : "";
+}
+
+/** Why there is no cost: "no price configured", "no price before Dec 10,
+ * 00:38" or "not matched to an Energy source". */
+export function noCostText(
+  why: NoCost | null | undefined,
+  opts: TimeOpts = {}
+): string {
+  switch (why?.reason) {
+    case "unmatched":
+      return "not matched to an Energy source";
+    case "no_price":
+      return "no price configured";
+    case "no_price_before":
+      return why.since != null
+        ? `no price before ${dayTimeShort(why.since, opts)}`
+        : "no price then";
+    case "no_price_then":
+      return "no price recorded then";
+    default:
+      return "no price";
+  }
 }
