@@ -792,13 +792,21 @@ async def _async_meter_cost(
     factor = convert(1.0, meter_unit, per) if per else None
     if factor is None:
         return None
-    first = next((t for t, v in prices if v is not None), None)
     covered = held(prices, start_ms) is not None
+    first = next((t for t, v in prices if v is not None), None)
+    if not covered and first is None:
+        # Its history begins after the period, if at all.
+        found = await pricer.first_price(entity_id, start_ms)
+        if found is None:
+            return None
+        first = found[0]
     head = 0.0
+    currency = currency_of(attrs, pricer.currency)
     if not covered and first is not None and first > start_ms:
         # Before the price's history: the cost statistics over that part.
-        stat = await pricer.stat_price(source, start_ms, first)
-        used = counter_usage(points, start_ms, first) if stat else None
+        upto = min(first, end_ms)
+        stat = await pricer.stat_price(source, start_ms, upto)
+        used = counter_usage(points, start_ms, upto) if stat else None
         if stat is not None and used is not None:
             head = used * (convert(1.0, meter_unit, stat["per"]) or 1.0) * stat["price"]
             covered = True
@@ -811,9 +819,10 @@ async def _async_meter_cost(
 
     found = cost_of_increments(points, rate, start_ms, end_ms)
     if found is None:
-        return (head, currency_of(attrs, pricer.currency), None) if head else None
+        # Nothing priced: at least what the statistics gave, from nothing.
+        return head, currency, None if covered else first
     since = first if found["unpriced"] > 0 else None
-    return found["cost"] + head, currency_of(attrs, pricer.currency), since
+    return found["cost"] + head, currency, since
 
 
 async def async_totals(

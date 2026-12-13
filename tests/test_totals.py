@@ -388,6 +388,8 @@ def it_prices_unlabeled_use_where_it_can(house, monkeypatch):
     assert rest["amounts"] == {"sensor.water_meter": pytest.approx(35)}
     assert rest["cost"] == pytest.approx(0.25)
     assert rest["partial_since"] == since
+    # The week before had no price at all: its cost is a lower bound too.
+    assert rest["previous"]["partial_since"] == since
 
 
 def it_points_out_a_jump_in_unlabeled_use(house):
