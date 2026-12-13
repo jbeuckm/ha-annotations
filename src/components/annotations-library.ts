@@ -56,7 +56,8 @@ export class AnnotationsLibrary extends LitElement {
       .message {
         padding: 12px 16px 0;
       }
-      section {
+      section,
+      details.starters {
         padding: 8px 16px 12px;
         border-top: 1px solid var(--divider-color, #eee);
       }

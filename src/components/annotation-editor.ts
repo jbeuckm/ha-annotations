@@ -252,6 +252,10 @@ export class AnnotationEditor extends LitElement {
         gap: 4px;
         align-items: center;
       }
+      /* A long entity name wraps; its checkbox keeps its size. */
+      label.check input {
+        flex: none;
+      }
       .guess {
         border-style: solid;
         border-color: var(--primary-color, #03a9f4);
