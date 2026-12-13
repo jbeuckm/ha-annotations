@@ -652,7 +652,10 @@ export class AnnotationsTotals extends LitElement {
             >`
           : nothing}
         ${before
-          ? html`<span class="sub">last ${word}: ${before}</span>`
+          ? html`<span class="sub"
+              >last ${word}${this._totals?.so_far ? " so far" : ""}:
+              ${before}</span
+            >`
           : nothing}
       </td>
     </tr>`;
@@ -696,7 +699,9 @@ export class AnnotationsTotals extends LitElement {
                         <th class="num">Times</th>
                         <th class="used-col">Used</th>
                         <th class="num">Cost</th>
-                        <th class="num change">vs last ${word}</th>
+                        <th class="num change">
+                          vs last ${word}${t.so_far ? " so far" : ""}
+                        </th>
                       </tr>
                     </thead>
                     <tbody>
