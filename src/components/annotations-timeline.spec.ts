@@ -83,6 +83,9 @@ describe("annotations-timeline", () => {
     const show =
       el.shadowRoot!.querySelector<HTMLButtonElement>("button.show-energy")!;
     expect(show.textContent).toContain("Energy meters (2)");
+    // No chart shown: the chip doesn't look selected.
+    expect(show.classList.contains("primary")).toBe(false);
+    expect(show.getAttribute("aria-pressed")).toBeNull();
     // No tip about charts while there are none.
     expect(el.shadowRoot!.querySelector(".hint")).toBeNull();
     show.click();

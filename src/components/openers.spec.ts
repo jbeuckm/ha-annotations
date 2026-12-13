@@ -86,7 +86,8 @@ describe("first visit", () => {
     await until(() => !!$(el, ".open-favourites"), "favourites");
     const first = el.shadowRoot!.querySelector(".first-run .openers button")!;
     expect(first.textContent).toContain("★ Favourites (1)");
-    expect(first.classList.contains("primary")).toBe(true);
+    // Not filled in: nothing is shown yet, so nothing looks selected.
+    expect(first.classList.contains("primary")).toBe(false);
     $(el, ".open-favourites")!.click();
     await el.updateComplete;
     expect(el.rows()).toEqual(["sensor.temp"]);

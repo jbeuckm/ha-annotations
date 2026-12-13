@@ -729,14 +729,11 @@ export class AnnotationsTimeline extends LitElement {
     const recent = recentList(ctx, 12).filter((r) => has(r.id));
     const names = (ids: string[]) =>
       ids.map((id) => entityName(hass, id)).join(", ");
-    const opener = (
-      cls: string,
-      label: string,
-      ids: string[],
-      primary = false
-    ) =>
+    // Never filled in: a filled chip reads as selected, and these only open
+    // charts (none of them is "on" while its charts aren't shown).
+    const opener = (cls: string, label: string, ids: string[]) =>
       html`<button
-        class="${cls} ${firstRun ? "" : "chip"} ${primary ? "primary" : ""}"
+        class="${cls} ${firstRun ? "" : "chip"}"
         ?disabled=${!fresh(ids).length}
         title=${fresh(ids).length
           ? `Open ${names(fresh(ids))}`
@@ -752,15 +749,10 @@ export class AnnotationsTimeline extends LitElement {
       >
         ${firstRun ? nothing : html`<span class="muted">Open:</span>`}
         ${favourites.length
-          ? opener("open-favourites", "★ Favourites", favourites, firstRun)
+          ? opener("open-favourites", "★ Favourites", favourites)
           : nothing}
         ${energy.length || firstRun
-          ? opener(
-              "show-energy",
-              "Energy meters",
-              energy,
-              firstRun && !favourites.length
-            )
+          ? opener("show-energy", "Energy meters", energy)
           : nothing}
         ${annotated.length || firstRun
           ? opener("open-annotated", "Entities with annotations", annotated)
