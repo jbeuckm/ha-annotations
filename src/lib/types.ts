@@ -2,6 +2,7 @@ export interface HassEntityState {
   entity_id: string;
   state: string;
   attributes: Record<string, unknown>;
+  last_changed?: string;
 }
 
 export interface HassConnection {
@@ -21,6 +22,27 @@ export interface HassLike {
   config?: { time_zone?: string };
   user?: { is_admin?: boolean };
   themes?: { darkMode?: boolean };
+  /** The registries, as the frontend holds them (2023.x and later). */
+  areas?: Record<string, { area_id: string; name: string }>;
+  devices?: Record<
+    string,
+    {
+      id: string;
+      name?: string | null;
+      name_by_user?: string | null;
+      area_id?: string | null;
+    }
+  >;
+  entities?: Record<
+    string,
+    {
+      entity_id: string;
+      device_id?: string | null;
+      area_id?: string | null;
+      labels?: string[];
+      hidden?: boolean;
+    }
+  >;
 }
 
 /** An annotation as the annotations/* commands return it. Times are ms. */

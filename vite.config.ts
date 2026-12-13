@@ -6,9 +6,14 @@ export default defineConfig({
     emptyOutDir: false,
     sourcemap: false,
     lib: {
-      entry: "src/index.ts",
+      // Two modules that share nothing (no common chunk): the integration's
+      // frontend, and the optional more-info button.
+      entry: {
+        annotations: "src/index.ts",
+        "annotations-more-info": "src/more-info.ts",
+      },
       formats: ["es"],
-      fileName: () => "annotations.js",
+      fileName: (_format, name) => `${name}.js`,
     },
   },
   test: {

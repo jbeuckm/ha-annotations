@@ -180,6 +180,8 @@ function when(hass: HassLike, a: Annotation): string {
  * tests. */
 export function meterText(hass: HassLike, a: Annotation, id: string): string {
   const name = entityName(hass, id);
+  // A moment is just its time: no amount, no length.
+  if (a.end === null) return name;
   const unit = entityUnit(hass, id);
   const part = a.parts?.[id];
   const first = a.entity_ids[0] === id;

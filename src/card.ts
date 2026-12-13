@@ -1,6 +1,7 @@
 import { LitElement, css, html } from "lit";
 import "./components/annotations-timeline";
 import { colorScheme } from "./lib/format";
+import { parseHeight } from "./lib/heights";
 import type { HassLike } from "./lib/types";
 
 interface CardConfig {
@@ -8,6 +9,9 @@ interface CardConfig {
   title?: string;
   entities?: string[];
   hours_to_show?: number;
+  /** Each chart's height: S, M, L, XL or px. A height chosen on a chart
+   * (its menu or the bar under it) wins, per entity. */
+  chart_height?: string | number;
 }
 
 /** Lovelace card: the timeline for chosen entities, with drag-to-annotate.
@@ -37,12 +41,20 @@ export class AnnotationsCard extends LitElement {
     if (config.entities && !Array.isArray(config.entities)) {
       throw new Error("entities must be a list of entity ids");
     }
+    if (
+      config.chart_height !== undefined &&
+      parseHeight(config.chart_height) === null
+    ) {
+      throw new Error("chart_height must be S, M, L, XL or a number of px");
+    }
     this._config = config;
   }
 
   getCardSize(): number {
-    // Each chart is about three rows tall with its axes.
-    return 2 + (this._config?.entities?.length ?? 2) * 3;
+    // Each chart is about three rows (50 px each) tall with its axes.
+    const plot = parseHeight(this._config?.chart_height) ?? 76;
+    const rows = Math.max(3, Math.ceil((plot + 70) / 50));
+    return 2 + (this._config?.entities?.length ?? 2) * rows;
   }
 
   protected willUpdate(): void {
@@ -60,6 +72,7 @@ export class AnnotationsCard extends LitElement {
           ? this._config.entities
           : null}
         .hours=${this._config?.hours_to_show ?? 24}
+        .chartHeight=${parseHeight(this._config?.chart_height)}
       ></annotations-timeline>
     </ha-card>`;
   }

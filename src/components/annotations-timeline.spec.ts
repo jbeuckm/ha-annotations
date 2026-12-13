@@ -210,7 +210,7 @@ describe("annotations-timeline", () => {
       "annotations/list": () => ({ annotations: [SHOWER] }),
     });
     await until(() => first.el.rows().length === 1, "row");
-    first.el["_addEntity"]("sensor.water");
+    first.el.addEntity("sensor.water");
     expect(first.el.rows()).toEqual(["sensor.gas", "sensor.water"]);
     document.body.replaceChildren();
     // Next visit: no annotations in view any more on the gas, one on the
@@ -221,7 +221,7 @@ describe("annotations-timeline", () => {
       }),
     });
     await until(() => next.el.rows().includes("sensor.water"), "water row");
-    next.el["_addEntity"]("sensor.gas");
+    next.el.addEntity("sensor.gas");
     expect(next.el.rows()).toEqual(["sensor.gas", "sensor.water"]);
     window.localStorage.clear();
   });
@@ -234,11 +234,11 @@ describe("annotations-timeline", () => {
     expect(findEntity(hass, "s")).toBeNull();
     const { el } = await mount();
     el["_adding"] = true;
-    el["_addEntity"]("gas");
+    el.addEntity("gas");
     await el.updateComplete;
     expect(el.rows()).toContain("sensor.gas");
     el["_adding"] = true;
-    el["_addEntity"]("nothing like it");
+    el.addEntity("nothing like it");
     await el.updateComplete;
     expect(el.shadowRoot!.querySelector("[role=alert]")?.textContent).toMatch(
       /No sensor called “nothing like it”/
@@ -290,7 +290,11 @@ describe("annotations-timeline", () => {
       () => !!el.shadowRoot?.querySelector("annotation-chart:not([lane])"),
       "chart"
     );
-    expect(el.shadowRoot!.querySelector(".add")).toBeNull();
+    // No "+ Add entity" on a card, but "+ Add annotation".
+    expect(el.shadowRoot!.querySelector("input[list]")).toBeNull();
+    expect(
+      el.shadowRoot!.querySelector(".card-add .add-annotation")
+    ).not.toBeNull();
   });
 });
 
@@ -525,7 +529,11 @@ describe("annotation-editor", () => {
     const chart = (id: string) =>
       el.shadowRoot!.querySelector(`annotation-chart[entity-id="${id}"]`) as
         | (HTMLElement & {
-            highlight: { start: number; end: number | null } | null;
+            highlight: {
+              start: number;
+              end: number | null;
+              part?: { start: number; end: number | null } | null;
+            } | null;
           })
         | null;
     await until(() => !!chart("sensor.water") && !!chart("sensor.gas"));
@@ -536,7 +544,7 @@ describe("annotation-editor", () => {
       })
     );
     await until(() => !!chart("sensor.water")!.highlight, "the drag");
-    expect(chart("sensor.water")!.highlight).toEqual(drag);
+    expect(chart("sensor.water")!.highlight).toMatchObject(drag);
     expect(chart("sensor.gas")!.highlight).toBeNull();
 
     const editor = el.shadowRoot!.querySelector(
@@ -547,7 +555,7 @@ describe("annotation-editor", () => {
       () => chart("sensor.water")!.highlight?.start === W0,
       "the snapped span"
     );
-    expect(chart("sensor.water")!.highlight).toEqual({
+    expect(chart("sensor.water")!.highlight).toMatchObject({
       start: W0,
       end: W0 + 11 * MIN,
     });
@@ -560,13 +568,15 @@ describe("annotation-editor", () => {
       ].find((b) => b.parentElement!.textContent!.includes("Gas"))!;
     gas().checked = true;
     gas().dispatchEvent(new Event("change"));
+    // One shared span on both charts, with each meter's own part marked.
     await until(
-      () => chart("sensor.gas")!.highlight?.start === G0,
+      () => chart("sensor.gas")!.highlight?.part?.start === G0,
       "the gas meter's own part"
     );
-    expect(chart("sensor.gas")!.highlight).toEqual({
-      start: G0,
-      end: G0 + 11 * MIN,
+    expect(chart("sensor.gas")!.highlight).toMatchObject({
+      start: chart("sensor.water")!.highlight!.start,
+      end: chart("sensor.water")!.highlight!.end,
+      part: { start: G0, end: G0 + 11 * MIN },
     });
 
     gas().checked = false;

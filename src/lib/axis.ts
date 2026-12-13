@@ -362,7 +362,14 @@ export function valueAxis(
   const values = shown.map(([, v]) => v - base);
   const lo = Math.min(...values);
   const hi = Math.max(...values);
-  const most = Math.max(3, Math.min(5, Math.floor(height / 18) + 1));
+  // 3–5 ticks on a short chart; a taller one gets one every ~30 px.
+  const most = Math.max(
+    3,
+    Math.min(
+      height > 100 ? Math.min(12, Math.floor(height / 30) + 1) : 5,
+      Math.floor(height / 18) + 1
+    )
+  );
   const { ticks, decimals } = niceTicks(
     opts.cumulative ? Math.min(0, lo) : lo,
     hi,

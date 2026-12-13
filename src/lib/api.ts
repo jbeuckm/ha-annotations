@@ -1,3 +1,4 @@
+import { energyEntities, keyRegistries, type Registries } from "./picker";
 import type {
   Annotation,
   AnnotationDraft,
@@ -395,4 +396,51 @@ export async function setOptions(
     ...changes,
   });
   return result.options;
+}
+
+// ── registries and Energy preferences, for the entity picker ───────────
+
+/** Areas, devices, entities and labels: from hass where the frontend has
+ * them, else from the config/*_registry/list commands. Read-only. */
+export async function fetchRegistries(hass: HassLike): Promise<Registries> {
+  const list = async <T>(type: string): Promise<T[] | undefined> => {
+    try {
+      return await hass.connection.sendMessagePromise<T[]>({ type });
+    } catch {
+      return undefined;
+    }
+  };
+  const [areas, devices, entities, labels] = await Promise.all([
+    hass.areas
+      ? undefined
+      : list<{ area_id: string; name: string }>("config/area_registry/list"),
+    hass.devices
+      ? undefined
+      : list<Registries["devices"][string]>("config/device_registry/list"),
+    hass.entities
+      ? undefined
+      : list<Registries["entities"][string]>("config/entity_registry/list"),
+    list<{ label_id: string; name: string }>("config/label_registry/list"),
+  ]);
+  const keyed = keyRegistries({ areas, devices, entities, labels });
+  return {
+    areas: hass.areas ?? keyed.areas,
+    devices: hass.devices ?? keyed.devices,
+    entities: hass.entities ?? keyed.entities,
+    labels: keyed.labels,
+  };
+}
+
+/** The entities in the Energy dashboard (energy/get_prefs, read only). */
+export async function fetchEnergyEntities(
+  hass: HassLike
+): Promise<Set<string>> {
+  try {
+    return energyEntities(
+      await hass.connection.sendMessagePromise({ type: "energy/get_prefs" })
+    );
+  } catch {
+    // No Energy dashboard set up.
+    return new Set();
+  }
 }

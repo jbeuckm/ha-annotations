@@ -12,8 +12,8 @@ export const PERIODS: Array<{ label: string; ms: number }> = [
   { label: "7 d", ms: 7 * 24 * HOUR },
   { label: "30 d", ms: 30 * 24 * HOUR },
 ];
-const MIN_SPAN = 10 * 60_000;
-const MAX_SPAN = 366 * 24 * HOUR;
+export const MIN_SPAN = 10 * 60_000;
+export const MAX_SPAN = 366 * 24 * HOUR;
 
 /** Zoom by `factor` (<1 zooms in) keeping `center` in place. */
 export function zoom(range: Range, factor: number, center?: number): Range {

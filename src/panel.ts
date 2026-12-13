@@ -8,6 +8,7 @@ import type { AnnotationsTimeline } from "./components/annotations-timeline";
 import { colorScheme } from "./lib/format";
 import { syncDatapoints } from "./lib/api";
 import { HOUR } from "./lib/timeline";
+import { parseDeepLink } from "./lib/deeplink";
 import type { Annotation, HassLike } from "./lib/types";
 
 type Tab = "timeline" | "prompts" | "list" | "library" | "settings";
@@ -17,12 +18,15 @@ export class AnnotationsPanel extends LitElement {
   static properties = {
     hass: { attribute: false },
     narrow: { type: Boolean },
+    route: { attribute: false },
     _tab: { state: true },
     _pending: { state: true },
   };
 
   declare hass?: HassLike;
   declare narrow: boolean;
+  /** Home Assistant's route for the panel; it changes on navigation. */
+  declare route?: { path?: string };
   declare _tab: Tab;
   declare _pending: number;
 
@@ -117,7 +121,41 @@ export class AnnotationsPanel extends LitElement {
     this.style.colorScheme = colorScheme(this.hass);
   }
 
+  /** A link such as `/annotations?entity=sensor.gas_meter&start=-1h&new=1`:
+   * open the timeline focused on it, zoomed to the span, with the editor
+   * filled in when `new=1`. The query is then dropped from the address, so
+   * a reload doesn't open the editor again. */
+  private _link = "";
+  private async _openLink(): Promise<void> {
+    const search = window.location.search;
+    if (!search) {
+      this._link = "";
+      return;
+    }
+    if (search === this._link) return;
+    this._link = search;
+    const link = parseDeepLink(search, Date.now());
+    if (!link) return;
+    this._tab = "timeline";
+    await this.updateComplete;
+    const timeline = this.renderRoot.querySelector(
+      "annotations-timeline"
+    ) as AnnotationsTimeline | null;
+    if (!timeline) return;
+    try {
+      window.history.replaceState(
+        window.history.state,
+        "",
+        window.location.pathname + window.location.hash
+      );
+    } catch {
+      // The query stays in the address.
+    }
+    timeline.openLink(link);
+  }
+
   protected updated(): void {
+    void this._openLink();
     // Opening the panel catches up with Data Points edits and deletes, which
     // Data Points announces to no one. Nothing happens without it.
     if (this.hass && !this._synced) {
@@ -143,6 +181,8 @@ export class AnnotationsPanel extends LitElement {
       "annotations-timeline"
     ) as AnnotationsTimeline | null;
     if (!timeline) return;
+    // Its entities get a chart if they have none.
+    for (const id of annotation.entity_ids) timeline.showEntity(id);
     const end = annotation.end ?? annotation.start;
     const pad = Math.max(2 * HOUR, (end - annotation.start) * 2);
     timeline.setRange({ from: annotation.start - pad, to: end + pad });
@@ -173,6 +213,7 @@ export class AnnotationsPanel extends LitElement {
         ></annotations-settings>`;
       default:
         return html`<annotations-timeline
+          sync-url
           .hass=${this.hass}
         ></annotations-timeline>`;
     }

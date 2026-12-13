@@ -180,6 +180,16 @@ export class AnnotationEditor extends LitElement {
       .together-hint button {
         padding: 0 6px;
       }
+      .end-row,
+      .moment-kind {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px;
+        align-items: center;
+      }
+      .end-row input {
+        flex: 1;
+      }
       .guess .pct {
         opacity: 0.7;
         font-size: 0.85em;
@@ -495,6 +505,68 @@ export class AnnotationEditor extends LitElement {
     }
   }
 
+  /** The span from a chart's handles: live while dragging, and measured
+   * again (each meter over its own change near it) once dropped. */
+  setSpan(start: number, end: number | null, done: boolean): void {
+    if (start === this._start && end === this._end && !done) return;
+    this._start = Math.round(start);
+    this._end = end === null ? null : Math.round(end);
+    if (!done) return;
+    this._amount = null;
+    this._parts = undefined;
+    this._snapped = "";
+    void this._remeasure();
+  }
+
+  /** Measure each ticked meter over its own change near the span, as Snap
+   * and a tick do, without moving the span. */
+  private async _remeasure(): Promise<void> {
+    const hass = this.hass;
+    if (!hass || this._end === null || !this._entities.length) return;
+    const span = [this._start, this._end];
+    try {
+      const found = await findParts(
+        hass,
+        this._entities,
+        this._start,
+        this._end
+      );
+      if (span[0] !== this._start || span[1] !== this._end) return;
+      if (this._entities.length > 1) this._parts = partsOf(found);
+      this._amount = found[this._entities[0]]?.amount ?? null;
+      this.requestUpdate();
+    } catch {
+      // Measured when saved.
+    }
+  }
+
+  /** A moment becomes a range (10 minutes from it), or a range a moment. */
+  private _setMoment(moment: boolean) {
+    this._amount = null;
+    this._parts = undefined;
+    if (moment) {
+      this._end = null;
+      return;
+    }
+    this._end = this._start + 10 * 60_000;
+    void this._remeasure();
+  }
+
+  /** "≈18 ft³" for one meter over the span, once measured. */
+  private _measured(): string {
+    if (!this.hass || this._end === null || this._entities.length !== 1)
+      return "";
+    if (this._amount === null || this._amount === undefined) return "";
+    const id = this._entities[0];
+    const part = {
+      amount: this._amount,
+      start_ms: this._start,
+      end_ms: this._end,
+    };
+    const text = this._partAmount(id, part);
+    return text ? ` · ≈${text}` : "";
+  }
+
   focusLabel(): void {
     this.renderRoot
       .querySelector<HTMLInputElement>("input[name=label]")
@@ -551,11 +623,14 @@ export class AnnotationEditor extends LitElement {
         }
       }}
     >
-      <div class="muted">
+      <div class="muted heading">
         ${editing ? "Edit" : "New"}
         ${this._entities.length ? "annotation" : "general annotation"} ·
-        ${dateText(this._start, timeOpts(hass))},
-        ${clockSpan(this._start, this._end, timeOpts(hass))}
+        ${this._end === null ? "Moment · " : ""}${dateText(
+          this._start,
+          timeOpts(hass)
+        )},
+        ${clockSpan(this._start, this._end, timeOpts(hass))}${this._measured()}
       </div>
       <div class="grid">
         <label class="wide"
@@ -607,8 +682,9 @@ export class AnnotationEditor extends LitElement {
             </div>`
           : nothing}
         <label
-          >Start
+          >${this._end === null ? "At" : "Start"}
           <input
+            name="start"
             type="datetime-local"
             .value=${toLocalInput(this._start)}
             @change=${(e: Event) => {
@@ -622,21 +698,46 @@ export class AnnotationEditor extends LitElement {
             }}
           />
         </label>
-        <label
-          >End (empty for a moment)
-          <input
-            type="datetime-local"
-            .value=${this._end === null ? "" : toLocalInput(this._end)}
-            @change=${(e: Event) => {
-              const end = fromLocalInput((e.target as HTMLInputElement).value);
-              if (end !== this._end) {
-                this._amount = null;
-                this._parts = undefined;
-              }
-              this._end = end;
-            }}
-          />
-        </label>
+        ${this._end === null
+          ? html`<div class="moment-kind">
+              <span class="muted">A moment: one time, no length.</span>
+              <button
+                type="button"
+                class="make-range"
+                @click=${() => this._setMoment(false)}
+              >
+                Make it a range
+              </button>
+            </div>`
+          : html`<label
+              >End
+              <span class="end-row">
+                <input
+                  name="end"
+                  type="datetime-local"
+                  .value=${toLocalInput(this._end)}
+                  @change=${(e: Event) => {
+                    const end = fromLocalInput(
+                      (e.target as HTMLInputElement).value
+                    );
+                    if (end === null) return;
+                    if (end !== this._end) {
+                      this._amount = null;
+                      this._parts = undefined;
+                    }
+                    this._end = end;
+                  }}
+                />
+                <button
+                  type="button"
+                  class="quiet make-moment"
+                  title="Keep only the start: a moment"
+                  @click=${() => this._setMoment(true)}
+                >
+                  Make it a moment
+                </button>
+              </span>
+            </label>`}
         <label
           >Tags
           <input
@@ -655,14 +756,27 @@ export class AnnotationEditor extends LitElement {
           ].map(
             (id) =>
               html`<label class="check">
-                <input
-                  type="checkbox"
-                  .checked=${this._entities.includes(id)}
-                  @change=${(e: Event) =>
-                    void this._tick(id, (e.target as HTMLInputElement).checked)}
-                />
-                ${entityName(hass, id)}${this._partText(id)}
-              </label>`
+                  <input
+                    type="checkbox"
+                    .checked=${this._entities.includes(id)}
+                    @change=${(e: Event) =>
+                      void this._tick(
+                        id,
+                        (e.target as HTMLInputElement).checked
+                      )}
+                  />
+                  ${entityName(hass, id)}${this._partText(id)} </label
+                >${this.candidates.includes(id)
+                  ? nothing
+                  : html`<button
+                      type="button"
+                      class="quiet show-entity"
+                      title="Add a chart for ${entityName(hass, id)}"
+                      @click=${() =>
+                        this._emit("show-entity", { entityId: id })}
+                    >
+                      Chart
+                    </button>`}`
           )}
           <input
             class="attach"
@@ -743,6 +857,15 @@ export class AnnotationEditor extends LitElement {
               Snap to change
             </button>`
           : nothing}
+        <button
+          type="button"
+          class="zoom-to"
+          title="Show this span with a little either side"
+          @click=${() =>
+            this._emit("zoom-to", { start: this._start, end: this._end })}
+        >
+          Zoom to selection
+        </button>
         <button
           type="button"
           class="quiet"

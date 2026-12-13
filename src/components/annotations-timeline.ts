@@ -30,6 +30,7 @@ import {
   entitiesWithAnnotations,
   isGeneral,
   lastPeriod,
+  linePath,
   pan,
   plottedEntities,
   shownPoints,
@@ -37,6 +38,25 @@ import {
   zoom,
   type Range,
 } from "../lib/timeline";
+import { fetchRange, spanRange, within } from "../lib/zoom";
+import type { Span } from "../lib/handles";
+import {
+  DEFAULT_PLOT,
+  MAX_PLOT,
+  MIN_PLOT,
+  SIZES,
+  clampPlot,
+  focusPlot,
+  loadHeights,
+  saveHeight,
+  sizeName,
+} from "../lib/heights";
+import {
+  deepLinkRange,
+  parseViewHash,
+  viewHash,
+  type DeepLink,
+} from "../lib/deeplink";
 import type {
   Annotation,
   AnnotationDraft,
@@ -48,6 +68,16 @@ import type {
 import type { EditorState } from "./annotation-editor";
 import "./annotation-chart";
 import "./annotation-editor";
+import "./entity-picker";
+import {
+  deleteView,
+  lastView,
+  loadViews,
+  noteRecent,
+  saveView,
+  setLastView,
+  type SavedView,
+} from "../lib/picker";
 import { buttonStyles } from "./shared-styles";
 
 /** The timeline graph: every annotation in a period as bands, and a chart
@@ -59,6 +89,12 @@ export class AnnotationsTimeline extends LitElement {
     entities: { attribute: false },
     hours: { type: Number },
     range: { attribute: false },
+    chartHeight: { attribute: false },
+    syncUrl: { type: Boolean, attribute: "sync-url" },
+    _focus: { state: true },
+    _heights: { state: true },
+    _focusHeight: { state: true },
+    _full: { state: true },
     _annotations: { state: true },
     _history: { state: true },
     _added: { state: true },
@@ -66,6 +102,10 @@ export class AnnotationsTimeline extends LitElement {
     _draft: { state: true },
     _labels: { state: true },
     _adding: { state: true },
+    _views: { state: true },
+    _view: { state: true },
+    _viewRows: { state: true },
+    _naming: { state: true },
     _loading: { state: true },
     _changes: { state: true },
     _showChanges: { state: true },
@@ -80,6 +120,20 @@ export class AnnotationsTimeline extends LitElement {
   declare entities: string[] | null;
   declare hours: number;
   declare range: Range;
+  /** The card's `chart_height`: each chart's plot height unless one was
+   * chosen for that entity. */
+  declare chartHeight: number | null;
+  /** The panel keeps the period and focus in the URL's hash, so back and
+   * forward step through them. */
+  declare syncUrl: boolean;
+  /** The one entity shown, tall, in the focus view; null for all. */
+  declare _focus: string | null;
+  /** Plot heights chosen per entity (S–XL or dragged), remembered. */
+  declare _heights: Record<string, number>;
+  /** The focused chart's height once dragged (not remembered). */
+  declare _focusHeight: number | null;
+  /** Full screen (or, where that isn't offered, filling the window). */
+  declare _full: boolean;
   declare _annotations: Annotation[];
   declare _history: Record<string, HistoryPoint[]>;
   declare _added: string[];
@@ -87,6 +141,15 @@ export class AnnotationsTimeline extends LitElement {
   declare _draft: AnnotationDraft | null;
   declare _labels: string[];
   declare _adding: boolean;
+  /** Saved views ("Utilities", "Basement"): named sets of charts, kept in
+   * this browser. */
+  declare _views: SavedView[];
+  /** The view shown, or null for the automatic one (entities with
+   * annotations in view, plus those added). */
+  declare _view: string | null;
+  declare _viewRows: string[] | null;
+  /** Typing a name to save the charts as a view. */
+  declare _naming: boolean;
   declare _loading: boolean;
   declare _changes: Record<string, UnlabeledChange[]>;
   declare _showChanges: boolean;
@@ -101,7 +164,16 @@ export class AnnotationsTimeline extends LitElement {
    * and each meter's own part, for the highlight on each chart. */
   declare _live: EditorState | null;
 
-  private _loadedKey = "";
+  /** What history and annotations were fetched for: a period with room
+   * either side (zooming in and small pans need no new fetch). */
+  private _fetched: Range | null = null;
+  private _fetchedRows = "";
+  private _reloadTimer?: ReturnType<typeof setTimeout>;
+  /** The last chosen period length, for Reset zoom. */
+  private _preset = 24 * HOUR;
+  /** The hash last written or read, and when one was last pushed. */
+  private _hash = "";
+  private _pushedAt = 0;
   /** Each reload's number: an older one finishing late is dropped, so
    * jumping to an item's range shows that range's history. */
   private _reloads = 0;
@@ -114,6 +186,12 @@ export class AnnotationsTimeline extends LitElement {
     this.entities = null;
     this.hours = 24;
     this.range = lastPeriod(24 * HOUR, Date.now());
+    this.chartHeight = null;
+    this.syncUrl = false;
+    this._focus = null;
+    this._heights = {};
+    this._focusHeight = null;
+    this._full = false;
     this._annotations = [];
     this._history = {};
     this._added = [];
@@ -122,6 +200,10 @@ export class AnnotationsTimeline extends LitElement {
     this._live = null;
     this._labels = [];
     this._adding = false;
+    this._views = [];
+    this._view = null;
+    this._viewRows = null;
+    this._naming = false;
     this._loading = false;
     this._changes = {};
     // Off until asked for: the chart shows your own annotations first.
@@ -185,8 +267,12 @@ export class AnnotationsTimeline extends LitElement {
         fill: var(--primary-text-color);
         pointer-events: none;
       }
-      .lane rect {
+      .lane rect,
+      .lane path {
         cursor: pointer;
+      }
+      .lane .moment-hit {
+        fill: transparent;
       }
       .lane g:focus-visible {
         outline: none;
@@ -194,6 +280,77 @@ export class AnnotationsTimeline extends LitElement {
       .lane g:focus-visible rect {
         stroke: var(--primary-color, #03a9f4);
         stroke-width: 2;
+      }
+      :host([full]) {
+        position: fixed;
+        inset: 0;
+        z-index: 8;
+        overflow: auto;
+        background: var(--card-background-color, #fff);
+      }
+      :host(:fullscreen) {
+        overflow: auto;
+        background: var(--card-background-color, #fff);
+      }
+      .focus-bar {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 4px 12px;
+        padding: 0 16px 8px;
+      }
+      .resize {
+        height: 12px;
+        margin: 2px 0 0 ${GUTTER}px;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        cursor: ns-resize;
+        touch-action: none;
+        border-radius: 6px;
+      }
+      .resize span {
+        width: 40px;
+        height: 4px;
+        border-radius: 2px;
+        background: var(--divider-color, #ccc);
+      }
+      .resize:hover span,
+      .resize:focus-visible span {
+        background: var(--primary-color, #03a9f4);
+      }
+      .resize:focus-visible {
+        outline: none;
+      }
+      select.size {
+        padding: 2px 4px;
+        border-radius: 12px;
+      }
+      .strip {
+        padding: 2px 16px 4px;
+        border-top: 1px solid var(--divider-color, #eee);
+      }
+      .strip-name {
+        padding: 0 4px;
+        font-size: 0.85em;
+      }
+      .strip-plot {
+        display: block;
+        width: calc(100% - ${GUTTER}px);
+        margin-left: ${GUTTER}px;
+        height: 22px;
+      }
+      .strip-line {
+        fill: none;
+        stroke: var(--secondary-text-color, #666);
+        stroke-width: 1.2;
+        vector-effect: non-scaling-stroke;
+      }
+      .strip-change {
+        fill: none;
+        stroke: var(--secondary-text-color, #777);
+        stroke-dasharray: 2 2;
+        vector-effect: non-scaling-stroke;
       }
       .row {
         padding: 4px 16px 8px;
@@ -293,6 +450,16 @@ export class AnnotationsTimeline extends LitElement {
         vertical-align: middle;
         box-sizing: border-box;
       }
+      .key.range {
+        background: rgba(59, 130, 246, 0.25);
+        border-left: 1px solid #3b82f6;
+        border-right: 1px solid #3b82f6;
+      }
+      .key.moment {
+        width: 2px;
+        margin: 0 8px 0 6px;
+        background: #3b82f6;
+      }
       .key.dashed {
         border: 1px dashed var(--secondary-text-color, #777);
       }
@@ -329,7 +496,19 @@ export class AnnotationsTimeline extends LitElement {
       });
       this._laneObserver.observe(this);
     }
-    if (!this.entities) this._loadRows();
+    if (!this.entities) {
+      this._loadRows();
+      this._views = loadViews();
+      const last = lastView();
+      if (last) this._useView(last);
+    }
+    this._heights = loadHeights();
+    if (this.syncUrl) {
+      window.addEventListener("popstate", this._onPopState);
+      this._readHash();
+    }
+    document.addEventListener("fullscreenchange", this._onFullscreen);
+    this.addEventListener("keydown", this._onEscape);
   }
 
   /** The panel remembers the rows you added or removed, and their order,
@@ -380,6 +559,184 @@ export class AnnotationsTimeline extends LitElement {
     this._laneObserver?.disconnect();
     this._unsubscribe?.();
     this._unsubscribe = undefined;
+    clearTimeout(this._reloadTimer);
+    this._reloadTimer = undefined;
+    window.removeEventListener("popstate", this._onPopState);
+    document.removeEventListener("fullscreenchange", this._onFullscreen);
+    this.removeEventListener("keydown", this._onEscape);
+  }
+
+  // ── period, focus and the URL ──────────────────────────────────────────
+
+  /** Show `range` (and `focus`), as the person asked: written to the URL
+   * in the panel. A burst of zooming or panning is one history entry. */
+  go(range: Range, focus: string | null = this._focus): void {
+    const focusChanged = focus !== this._focus;
+    this.range = range;
+    this._focus = focus;
+    this._writeHash(focusChanged);
+  }
+
+  private _writeHash(push: boolean) {
+    if (!this.syncUrl) return;
+    const hash = viewHash({ range: this.range, focus: this._focus });
+    if (hash === this._hash) return;
+    this._hash = hash;
+    const url = `${window.location.pathname}${window.location.search}${hash}`;
+    const now = Date.now();
+    try {
+      if (push || now - this._pushedAt > 1500) {
+        window.history.pushState(window.history.state, "", url);
+      } else {
+        window.history.replaceState(window.history.state, "", url);
+      }
+    } catch {
+      // History unavailable: back and forward leave the panel as it is.
+    }
+    this._pushedAt = now;
+  }
+
+  /** The period and focus in the URL, from back, forward or a reload. */
+  private _readHash() {
+    const hash = window.location.hash;
+    if (hash === this._hash) return;
+    this._hash = hash;
+    const view = parseViewHash(hash);
+    if (view.range) this.range = view.range;
+    this._focus = view.focus;
+    if (view.focus) this._plot(view.focus);
+  }
+
+  private _onPopState = () => this._readHash();
+
+  private _onFullscreen = () => {
+    if (!document.fullscreenElement && this._full) this._full = false;
+  };
+
+  private _onEscape = (ev: KeyboardEvent) => {
+    if (ev.key === "Escape" && this._full && !this._draft) {
+      void this._setFull(false);
+    }
+  };
+
+  /** Full screen where the browser offers it, else fill the window (an
+   * iPhone has no full screen for a page element). */
+  private async _setFull(on: boolean) {
+    this._full = on;
+    try {
+      if (on && document.fullscreenEnabled && !document.fullscreenElement)
+        await this.requestFullscreen();
+      else if (!on && document.fullscreenElement === this)
+        await document.exitFullscreen();
+    } catch {
+      // Filling the window instead.
+    }
+  }
+
+  /** Make sure `id` has a chart (a link may name one not shown). */
+  private _plot(id: string) {
+    if (this.entities) return;
+    if (this._removed.includes(id))
+      this._removed = this._removed.filter((e) => e !== id);
+    if (!this._added.includes(id)) this._added = [...this._added, id];
+  }
+
+  /** Show one entity tall, with the General lane and the others as thin
+   * strips; null goes back to every chart. */
+  focusOn(id: string | null): void {
+    if (id) this._plot(id);
+    this._focusHeight = null;
+    if (!id && this._full) void this._setFull(false);
+    this.go(this.range, id);
+  }
+
+  /** Open what a link asks for: `?entity=…&start=…&end=…&new=1`. */
+  openLink(link: DeepLink): void {
+    const range = deepLinkRange(link);
+    if (link.entity) this._plot(link.entity);
+    this.go(range ?? this.range, link.entity ?? this._focus);
+    if (!link.create) return;
+    this._editorAt = link.entity;
+    this._openedEditor = true;
+    this._draft = {
+      start: link.start ?? Math.round(Date.now() / 60_000) * 60_000,
+      end: link.end,
+      label: link.label,
+      note: link.note,
+      tags: [],
+      entity_ids: link.entity ? [link.entity] : [],
+      amount: null,
+    };
+  }
+
+  private _onRangeRequest(ev: CustomEvent) {
+    ev.stopPropagation();
+    this.go((ev.detail as { range: Range }).range);
+  }
+
+  private _zoomTo(start: number, end: number | null) {
+    this.go(spanRange(start, end));
+  }
+
+  // ── chart heights ──────────────────────────────────────────────────────
+
+  /** A row's plot height: tall when focused, else as chosen. */
+  plotFor(id: string): number {
+    if (this._focus === id) {
+      const viewport = window.innerHeight || 800;
+      if (this._full) return clampPlot(viewport * 0.8 - 120);
+      return (
+        this._focusHeight ?? Math.max(this._chosen(id), focusPlot(viewport))
+      );
+    }
+    return this._chosen(id);
+  }
+
+  private _chosen(id: string): number {
+    return this._heights[id] ?? this.chartHeight ?? DEFAULT_PLOT;
+  }
+
+  private _setHeight(id: string, px: number, remember = true) {
+    if (this._focus === id) {
+      this._focusHeight = clampPlot(px);
+      return;
+    }
+    this._heights = remember
+      ? saveHeight(id, px)
+      : { ...this._heights, [id]: clampPlot(px) };
+  }
+
+  /** Drag the bar under a chart to make it taller or shorter. */
+  private _resizeStart(ev: PointerEvent, id: string) {
+    if (ev.button !== 0) return;
+    ev.preventDefault();
+    const bar = ev.currentTarget as HTMLElement;
+    bar.setPointerCapture?.(ev.pointerId);
+    const y0 = ev.clientY;
+    const px0 = this.plotFor(id);
+    let last = px0;
+    const move = (e: PointerEvent) => {
+      last = clampPlot(px0 + e.clientY - y0);
+      this._setHeight(id, last, false);
+    };
+    const up = () => {
+      bar.removeEventListener("pointermove", move);
+      bar.removeEventListener("pointerup", up);
+      bar.removeEventListener("pointercancel", up);
+      if (last !== px0) this._setHeight(id, last);
+    };
+    bar.addEventListener("pointermove", move);
+    bar.addEventListener("pointerup", up);
+    bar.addEventListener("pointercancel", up);
+  }
+
+  private _resizeKey(ev: KeyboardEvent, id: string) {
+    const step = ev.shiftKey ? 80 : 20;
+    const now = this.plotFor(id);
+    if (ev.key === "ArrowDown") this._setHeight(id, now + step);
+    else if (ev.key === "ArrowUp") this._setHeight(id, now - step);
+    else return;
+    ev.preventDefault();
   }
 
   protected willUpdate(changed: Map<string, unknown>): void {
@@ -390,12 +747,14 @@ export class AnnotationsTimeline extends LitElement {
       changed.has("range") && changed.get("range") !== undefined;
     if (changed.has("hours") && !rangeMoved && this.hours) {
       this.range = lastPeriod(this.hours * HOUR, Date.now());
+      this._preset = this.hours * HOUR;
     }
   }
 
   private _openedEditor = false;
 
   protected updated(): void {
+    this.toggleAttribute("full", this._full);
     if (this._openedEditor && this._draft) {
       this._openedEditor = false;
       void this._focusEditor();
@@ -405,11 +764,35 @@ export class AnnotationsTimeline extends LitElement {
       this._subscribed = true;
       void this._subscribe();
     }
-    const key = `${this.range.from}|${this.range.to}|${this.rows().join(",")}`;
-    if (key !== this._loadedKey) {
-      this._loadedKey = key;
+    if (!this._fetched) {
+      // The first load (or after a save) at once.
       void this.reload();
+    } else if (this._stale() && !this._reloadTimer) {
+      // While zooming or panning, once it pauses.
+      this._reloadTimer = setTimeout(() => {
+        this._reloadTimer = undefined;
+        if (this._stale()) void this.reload();
+      }, 200);
     }
+  }
+
+  /** History is needed for a period (or rows) not fetched yet, or the
+   * fetch was much wider than what is shown now (zoomed far in: unlabeled
+   * changes are found again for the narrower period). */
+  private _stale(): boolean {
+    const fetched = this._fetched;
+    const span = this.range.to - this.range.from;
+    return (
+      !fetched ||
+      !within(this.range, fetched) ||
+      fetched.to - fetched.from > 8 * span ||
+      this.rows().join(",") !== this._fetchedRows
+    );
+  }
+
+  /** Fetch again on the next update (something was saved). */
+  private _invalidate() {
+    this._fetched = null;
   }
 
   private async _subscribe() {
@@ -419,7 +802,7 @@ export class AnnotationsTimeline extends LitElement {
       this._unsubscribe = await subscribe.call(
         this.hass!.connection,
         () => {
-          this._loadedKey = "";
+          this._invalidate();
           void this.reload();
         },
         CHANGED_EVENT
@@ -447,8 +830,10 @@ export class AnnotationsTimeline extends LitElement {
    * an annotation doesn't reorder the charts). */
   rows(): string[] {
     if (this.entities) return this.entities;
+    if (this._viewRows)
+      return plottedEntities(this._viewRows, this._added, this._removed);
     const rows = plottedEntities(
-      entitiesWithAnnotations(this._annotations),
+      entitiesWithAnnotations(this._inView()),
       this._added,
       this._removed
     );
@@ -460,10 +845,21 @@ export class AnnotationsTimeline extends LitElement {
     return rows.sort((a, b) => this._order.indexOf(a) - this._order.indexOf(b));
   }
 
+  /** Annotations in the period shown (more are fetched either side). */
+  private _inView(list: Annotation[] = this._annotations): Annotation[] {
+    const { from, to } = this.range;
+    return list.filter((a) => a.start <= to && (a.end ?? a.start) >= from);
+  }
+
   async reload(): Promise<void> {
     if (!this.hass) return;
     const hass = this.hass;
-    const { from, to } = this.range;
+    clearTimeout(this._reloadTimer);
+    this._reloadTimer = undefined;
+    const fetched = fetchRange(this.range, Date.now());
+    this._fetched = fetched;
+    this._fetchedRows = this.rows().join(",");
+    const { from, to } = fetched;
     const reload = ++this._reloads;
     this._loading = true;
     try {
@@ -481,6 +877,7 @@ export class AnnotationsTimeline extends LitElement {
       this._annotations = annotations;
       this._labels = labels.labels;
       const rows = this.rows();
+      this._fetchedRows = rows.join(",");
       const history = await fetchHistory(hass, rows, from, to).catch(
         () => ({})
       );
@@ -489,14 +886,20 @@ export class AnnotationsTimeline extends LitElement {
     } finally {
       if (reload === this._reloads) this._loading = false;
     }
-    void this._loadChanges();
+    void this._loadChanges(fetched);
   }
 
   /** Unlabeled changes on each row, for periods up to a week. */
-  private async _loadChanges(): Promise<void> {
+  private async _loadChanges(
+    range: Range = this._fetched ?? this.range
+  ): Promise<void> {
     const hass = this.hass;
-    const { from, to } = this.range;
-    if (!hass || !this._showChanges || to - from > 8 * 24 * HOUR) {
+    const { from, to } = range;
+    if (
+      !hass ||
+      !this._showChanges ||
+      this.range.to - this.range.from > 8 * 24 * HOUR
+    ) {
       this._changes = {};
       return;
     }
@@ -530,11 +933,12 @@ export class AnnotationsTimeline extends LitElement {
   }
 
   setRange(range: Range): void {
-    this.range = range;
+    this.go(range);
   }
 
   private _period(ms: number) {
-    this.range = lastPeriod(ms, Date.now());
+    this._preset = ms;
+    this.go(lastPeriod(ms, Date.now()));
   }
 
   private _onAnnotate(ev: CustomEvent) {
@@ -677,7 +1081,9 @@ export class AnnotationsTimeline extends LitElement {
   /** The span highlighted on a row while the editor is open: that meter's
    * own part if it has one, else the annotation's span; nothing on a meter
    * that isn't ticked. `id` "" is the General lane. */
-  highlightFor(id: string): { start: number; end: number | null } | null {
+  highlightFor(
+    id: string
+  ): { start: number; end: number | null; part?: Span | null } | null {
     const draft = this._draft;
     if (!draft) return null;
     const live =
@@ -695,25 +1101,44 @@ export class AnnotationsTimeline extends LitElement {
         : { start: live.start, end: live.end };
     }
     if (!live.entity_ids.includes(id)) return null;
+    // One shared span on every ticked chart (its handles move it on all of
+    // them), with this meter's own change marked under it.
     const part = live.parts?.[id];
-    if (
+    const own =
       part &&
       part.start_ms !== null &&
       part.end_ms !== null &&
       part.end_ms > part.start_ms
-    )
-      return { start: part.start_ms, end: part.end_ms };
-    return { start: live.start, end: live.end };
+        ? { start: part.start_ms, end: part.end_ms }
+        : null;
+    return { start: live.start, end: live.end, part: own };
+  }
+
+  /** A chart's handles moved the selection: the editor follows. */
+  private _onEdge(ev: CustomEvent) {
+    ev.stopPropagation();
+    const { start, end, done } = ev.detail as {
+      start: number;
+      end: number | null;
+      done: boolean;
+    };
+    const editor = this.renderRoot.querySelector("annotation-editor") as
+      | (HTMLElement & {
+          setSpan?: (s: number, e: number | null, d: boolean) => void;
+        })
+      | null;
+    editor?.setSpan?.(start, end, done);
   }
 
   private _closeEditor() {
     this._draft = null;
     this._editorAt = null;
-    this._loadedKey = "";
+    this._invalidate();
     void this.reload();
   }
 
-  private _addEntity(value: string) {
+  /** Add a chart by a typed entity id or name (scripts, tests). */
+  addEntity(value: string): void {
     const text = value.trim();
     if (!text || !this.hass) return;
     const id = findEntity(this.hass, text);
@@ -722,23 +1147,144 @@ export class AnnotationsTimeline extends LitElement {
       return;
     }
     this._addError = "";
-    this._removed = this._removed.filter((e) => e !== id);
-    if (!this._added.includes(id)) this._added = [...this._added, id];
-    this._adding = false;
-    this._saveRows();
+    this.addEntities([id]);
   }
 
   private _removeEntity(id: string) {
+    if (this._viewRows && this._view) {
+      this._viewRows = this._viewRows.filter((e) => e !== id);
+      this._added = this._added.filter((e) => e !== id);
+      this._views = saveView({ name: this._view, rows: this._viewRows });
+      return;
+    }
     this._added = this._added.filter((e) => e !== id);
     if (!this._removed.includes(id)) this._removed = [...this._removed, id];
     this._saveRows();
+  }
+
+  /** Charts for entities picked in the picker (in a saved view, they join
+   * the view). */
+  addEntities(ids: string[]): void {
+    noteRecent(ids);
+    if (this._viewRows && this._view) {
+      const rows = this._viewRows;
+      this._viewRows = [...rows, ...ids.filter((id) => !rows.includes(id))];
+      this._views = saveView({ name: this._view, rows: this._viewRows });
+    } else {
+      this._removed = this._removed.filter((e) => !ids.includes(e));
+      this._added = [
+        ...this._added,
+        ...ids.filter((id) => !this._added.includes(id)),
+      ];
+      this._saveRows();
+    }
+    this._adding = false;
+  }
+
+  /** Make sure an entity has a chart, as when its name is tapped in an
+   * annotation (List, editor, readout). */
+  showEntity(id: string): void {
+    if (this.entities || this.rows().includes(id)) return;
+    noteRecent([id]);
+    this._plot(id);
+    this._saveRows();
+  }
+
+  /** Switch to a saved view by name; null (or an unknown name) goes back
+   * to the automatic charts. Remembered as the last view used. */
+  private _useView(name: string | null) {
+    const view = name ? this._views.find((v) => v.name === name) : undefined;
+    this._view = view ? view.name : null;
+    this._viewRows = view ? [...view.rows] : null;
+    if (view) {
+      this._added = [];
+      this._removed = [];
+    } else {
+      this._loadRows();
+    }
+    setLastView(this._view);
+  }
+
+  private _saveAsView(name: string) {
+    const text = name.trim();
+    if (!text) return;
+    this._views = saveView({ name: text, rows: this.rows() });
+    this._naming = false;
+    const saved = this._views.find(
+      (v) => v.name.toLowerCase() === text.toLowerCase()
+    );
+    this._useView(saved?.name ?? text);
+  }
+
+  private _renderViews() {
+    return html`<span class="views">
+      <select
+        aria-label="View"
+        title="Saved views: named sets of charts, kept in this browser"
+        @change=${(e: Event) => {
+          const select = e.target as HTMLSelectElement;
+          if (select.value === SAVE_VIEW) {
+            this._naming = true;
+            select.value = this._view ?? "";
+            return;
+          }
+          this._useView(select.value || null);
+        }}
+      >
+        <option value="" ?selected=${!this._view}>
+          View: with annotations
+        </option>
+        ${this._views.map(
+          (v) =>
+            html`<option value=${v.name} ?selected=${this._view === v.name}>
+              View: ${v.name} (${v.rows.length})
+            </option>`
+        )}
+        <option value=${SAVE_VIEW}>Save these charts as a view…</option>
+      </select>
+      ${this._naming
+        ? html`<input
+              class="view-name"
+              aria-label="Name for this view"
+              placeholder="e.g. Utilities"
+              autofocus
+              @keydown=${(e: KeyboardEvent) => {
+                if (e.key === "Enter")
+                  this._saveAsView((e.target as HTMLInputElement).value);
+                if (e.key === "Escape") this._naming = false;
+              }}
+            /><button
+              class="save-view"
+              @click=${(e: Event) =>
+                this._saveAsView(
+                  (
+                    (e.target as HTMLElement)
+                      .previousElementSibling as HTMLInputElement
+                  ).value
+                )}
+            >
+              Save view
+            </button>`
+        : this._view
+          ? html`<button
+              class="quiet delete-view"
+              title="Delete the view “${this._view}” (the charts stay)"
+              @click=${() => {
+                this._views = deleteView(this._view!);
+                this._useView(null);
+              }}
+            >
+              Delete view
+            </button>`
+          : nothing}
+    </span>`;
   }
 
   private _renderLane() {
     // Drawn at its real size (not stretched), so text keeps its shape.
     const width = Math.max(100, this._laneWidth);
     const range = this.range;
-    const sorted = [...this._annotations].sort((a, b) => a.start - b.start);
+    const sorted = this._inView().sort((a, b) => a.start - b.start);
     // Stack overlapping bands into up to three tracks.
     const trackEnds: number[] = [];
     const placed = sorted.map((a) => {
@@ -779,8 +1325,19 @@ export class AnnotationsTimeline extends LitElement {
               this.edit(a);
             }
           }}>
-          <rect x=${x0} y=${y} width=${w} height="9" rx="2" fill=${colorFor(a)} fill-opacity="0.8"><title>${a.label}</title></rect>
-          ${w > a.label.length * 6.2 + 6 ? svg`<text x=${x0 + 3} y=${y + 8}>${a.label}</text>` : nothing}
+          ${
+            a.end === null
+              ? svg`<path d="M${x0} ${y - 1}l5.5 5.5-5.5 5.5-5.5-5.5z" fill=${colorFor(a)}><title>${a.label}</title></path>
+              <rect class="moment-hit" x=${x0 - 12} y=${y} width="24" height="9"></rect>`
+              : svg`<rect x=${x0} y=${y} width=${w} height="9" rx="2" fill=${colorFor(a)} fill-opacity="0.8"><title>${a.label}</title></rect>`
+          }
+          ${
+            a.end === null
+              ? nothing
+              : w > a.label.length * 6.2 + 6
+                ? svg`<text x=${x0 + 3} y=${y + 8}>${a.label}</text>`
+                : nothing
+          }
         </g>`;
       })}
     </svg>`;
@@ -830,6 +1387,8 @@ export class AnnotationsTimeline extends LitElement {
   /** What the marks mean, while unlabeled changes are shown. */
   private _legend() {
     return html`<div class="legend muted" role="note">
+      <span><i class="key range"></i>an annotated range (two edges)</span>
+      <span><i class="key moment"></i>an annotated moment (one time)</span>
       <span
         ><i class="key dashed"></i>an unlabeled change: tap it to say what it
         was</span
@@ -858,7 +1417,7 @@ export class AnnotationsTimeline extends LitElement {
   /** The editor, hidden when nothing is being edited. It sits under the
    * chart it was opened from (rows are ordered with CSS, so the one editor
    * moves without being re-created), else above the charts. */
-  private _renderEditor(rows: string[]) {
+  private _renderEditor(rows: string[], candidates: string[]) {
     const at = this._editorAt ? rows.indexOf(this._editorAt) : -1;
     return html`<annotation-editor
       ?hidden=${!this._draft}
@@ -866,9 +1425,18 @@ export class AnnotationsTimeline extends LitElement {
       .hass=${this.hass}
       .draft=${this._draft}
       .labels=${this._labelsFor(this._draft?.entity_ids[0])}
-      .candidates=${rows}
+      .candidates=${candidates}
       @editor-change=${(ev: CustomEvent) =>
         (this._live = ev.detail as EditorState)}
+      @show-entity=${(ev: CustomEvent) =>
+        this.showEntity((ev.detail as { entityId: string }).entityId)}
+      @zoom-to=${(ev: CustomEvent) => {
+        const { start, end } = ev.detail as {
+          start: number;
+          end: number | null;
+        };
+        this._zoomTo(start, end);
+      }}
       @saved=${this._closeEditor}
       @deleted=${this._closeEditor}
       @cancel=${() => {
@@ -878,13 +1446,133 @@ export class AnnotationsTimeline extends LitElement {
     ></annotation-editor>`;
   }
 
+  /** A chart's height (S–XL) and Focus, or Full screen when focused. */
+  private _rowTools(id: string, name: string) {
+    const focused = this._focus === id;
+    const size =
+      focused && this._focusHeight === null ? null : sizeName(this.plotFor(id));
+    return html`<select
+        class="size"
+        aria-label="Height of ${name}"
+        title="Chart height"
+        @change=${(e: Event) => {
+          const value = (e.target as HTMLSelectElement).value;
+          const chosen = SIZES.find((s) => s.name === value);
+          if (chosen) this._setHeight(id, chosen.px);
+        }}
+      >
+        ${size
+          ? nothing
+          : html`<option value="" selected>
+              ${focused ? "Tall" : "Custom"}
+            </option>`}
+        ${SIZES.map(
+          (s) =>
+            html`<option value=${s.name} ?selected=${size === s.name}>
+              ${s.name}
+            </option>`
+        )}
+      </select>
+      ${focused
+        ? html`<button
+            class="full"
+            aria-pressed=${this._full ? "true" : "false"}
+            title=${this._full ? "Leave full screen" : "Fill the screen"}
+            @click=${() => void this._setFull(!this._full)}
+          >
+            ${this._full ? "Exit full screen" : "Full screen"}
+          </button>`
+        : html`<button
+            class="focus"
+            aria-label="Focus on ${name}"
+            title="Show only ${name}, tall"
+            @click=${() => this.focusOn(id)}
+          >
+            Focus
+          </button>`}`;
+  }
+
+  /** The bar under a chart: drag it (or use the arrow keys) to make the
+   * chart taller or shorter. Remembered per entity. */
+  private _resizeBar(id: string, name: string) {
+    return html`<div
+      class="resize"
+      role="separator"
+      aria-orientation="horizontal"
+      tabindex="0"
+      aria-label="Height of ${name}: drag, or press the up and down arrow keys"
+      aria-valuenow=${this.plotFor(id)}
+      aria-valuemin=${MIN_PLOT}
+      aria-valuemax=${MAX_PLOT}
+      title="Drag to make the chart taller or shorter"
+      @pointerdown=${(e: PointerEvent) => this._resizeStart(e, id)}
+      @keydown=${(e: KeyboardEvent) => this._resizeKey(e, id)}
+    >
+      <span></span>
+    </div>`;
+  }
+
+  /** In the focus view, every other chart as a thin strip: its line, its
+   * annotations and its unlabeled changes, lined up with the tall chart.
+   * Tap its name to focus on it instead. */
+  private _renderStrip(id: string, visible: Annotation[]) {
+    const hass = this.hass!;
+    const name = entityName(hass, id);
+    const width = Math.max(100, this._laneWidth);
+    const h = 22;
+    const range = this.range;
+    const path = linePath(this._history[id] ?? [], range, width, h, 3);
+    const bands = visible.filter((a) => a.entity_ids.includes(id));
+    const changes = (this._showChanges ? (this._changes[id] ?? []) : []).filter(
+      (c) => c.start_ms <= range.to && c.end_ms >= range.from
+    );
+    const x = (ms: number) => xOf(ms, range, width);
+    return html`<div class="strip" style="order: ${10_000}">
+      <button
+        class="quiet strip-name"
+        title="Focus on ${name}"
+        @click=${() => this.focusOn(id)}
+      >
+        ${name}
+      </button>
+      <svg
+        class="strip-plot"
+        viewBox="0 0 ${width} ${h}"
+        preserveAspectRatio="none"
+        role="img"
+        aria-label="${name}: ${bands.length} ${bands.length === 1
+          ? "annotation"
+          : "annotations"} and ${changes.length} unlabeled ${changes.length ===
+        1
+          ? "change"
+          : "changes"} in view"
+      >
+        ${bands.map((a) => {
+          const x0 = Math.max(0, x(a.start));
+          const w = Math.max(2, Math.min(width, x(a.end ?? a.start)) - x0);
+          return svg`<rect x=${x0} y="0" width=${w} height=${h} fill=${colorFor(a)} fill-opacity="0.3"><title>${a.label}</title></rect>`;
+        })}
+        ${changes.map((c) => {
+          const x0 = x(c.start_ms);
+          const w = Math.max(2, x(c.end_ms) - x0);
+          return svg`<rect class="strip-change" x=${x0} y="1" width=${w} height=${h - 2}></rect>`;
+        })}
+        ${path ? svg`<path class="strip-line" d=${path}></path>` : nothing}
+      </svg>
+    </div>`;
+  }
+
   render() {
     const hass = this.hass;
     if (!hass) return nothing;
     const range = this.range;
-    const rows = this.rows();
-    const general = this._annotations.filter(isGeneral);
+    const all = this.rows();
+    const focus = this._focus && all.includes(this._focus) ? this._focus : null;
+    const rows = focus ? [focus] : all;
+    const visible = this._inView();
+    const general = visible.filter(isGeneral);
     const span = range.to - range.from;
+    const preset = PERIODS.some((p) => Math.abs(span - p.ms) < 60_000);
     const time = timeOpts(hass);
     const when = (ms: number, date: boolean) =>
       new Date(ms).toLocaleString(time.language, {
@@ -901,6 +1589,8 @@ export class AnnotationsTimeline extends LitElement {
     const sameDay = a.y === b.y && a.mo === b.mo && a.d === b.d;
     // The period's start and end, in HA's time zone and 12/24 h.
     const label = `${when(range.from, true)} – ${when(range.to, !sameDay)}`;
+    const inView = (c: UnlabeledChange) =>
+      c.start_ms <= range.to && c.end_ms >= range.from;
     return html`<nav aria-label="Period">
         ${PERIODS.map(
           (p) =>
@@ -913,36 +1603,60 @@ export class AnnotationsTimeline extends LitElement {
         )}
         <span class="range">${label}</span>
         <span class="steps">
+          ${preset
+            ? nothing
+            : html`<button
+                class="reset"
+                title="Back to the last ${duration(this._preset)}"
+                @click=${() => this._period(this._preset)}
+              >
+                Reset zoom
+              </button>`}
           <button
             aria-label="Back ${duration(span / 2)}"
             title="Back ${duration(span / 2)}"
-            @click=${() => (this.range = pan(range, -0.5))}
+            @click=${() => this.go(pan(range, -0.5))}
           >
             ‹
           </button>
           <button
+            class="zoom-out"
             aria-label="Zoom out to ${duration(span * 2)}"
-            title="Zoom out to ${duration(span * 2)}"
-            @click=${() => (this.range = zoom(range, 2))}
+            title="Zoom out to ${duration(
+              span * 2
+            )} (Ctrl/⌘ + scroll, or pinch)"
+            @click=${() => this.go(zoom(range, 2))}
           >
             −
           </button>
           <button
+            class="zoom-in"
             aria-label="Zoom in to ${duration(span / 2)}"
-            title="Zoom in to ${duration(span / 2)}"
-            @click=${() => (this.range = zoom(range, 0.5))}
+            title="Zoom in to ${duration(span / 2)} (Ctrl/⌘ + scroll, or pinch)"
+            @click=${() => this.go(zoom(range, 0.5))}
           >
             +
           </button>
           <button
             aria-label="Forward ${duration(span / 2)}"
             title="Forward ${duration(span / 2)}"
-            @click=${() => (this.range = pan(range, 0.5))}
+            @click=${() => this.go(pan(range, 0.5))}
           >
             ›
           </button>
         </span>
       </nav>
+      ${focus
+        ? html`<div class="focus-bar">
+            <button class="back" @click=${() => this.focusOn(null)}>
+              ‹ All charts
+            </button>
+            <span class="muted"
+              >${entityName(hass, focus)} · Ctrl/⌘ + scroll or pinch to zoom,
+              drag the time axis to pan</span
+            >
+          </div>`
+        : nothing}
       ${this._renderLane()}
       ${this.entities
         ? nothing
@@ -963,13 +1677,15 @@ export class AnnotationsTimeline extends LitElement {
               .highlight=${this.highlightFor("")}
               @annotate=${this._onAnnotate}
               @edit-annotation=${this._onEdit}
+              @edge-change=${this._onEdge}
             ></annotation-chart>
           </div>`}
       ${this._hint && !this.entities
         ? html`<div class="hint" role="note">
             <span
               >Drag across a chart to annotate. Hover, or press and hold on a
-              phone, to read the values.</span
+              phone, to read the values. Ctrl/⌘ + scroll or pinch to zoom; drag
+              the time axis to pan.</span
             >
             <button class="quiet" @click=${() => this._dismissHint()}>
               Got it
@@ -977,112 +1693,135 @@ export class AnnotationsTimeline extends LitElement {
           </div>`
         : nothing}
       <div class="rows">
-        ${this._renderEditor(rows)}
+        ${this._renderEditor(rows, all)}
         ${rows.length
-          ? rows.map(
-              (id, index) =>
-                html`<div class="row" style="order: ${2 * index}">
-                  <header>
-                    <span class="name">${entityName(hass, id)}</span>
-                    ${this._periodNote(id)} ${this._rateToggle(id)}
-                    ${this.entities
-                      ? nothing
-                      : html`<button
-                          class="quiet remove"
-                          aria-label="Remove ${entityName(
-                            hass,
-                            id
-                          )} from the graph"
-                          @click=${() => this._removeEntity(id)}
-                        >
-                          ✕
-                        </button>`}
-                  </header>
-                  <annotation-chart
-                    entity-id=${id}
-                    .range=${range}
-                    .points=${this._history[id] ?? []}
-                    .annotations=${this._annotations.filter((a) =>
-                      a.entity_ids.includes(id)
+          ? rows.map((id, index) => {
+              const name = entityName(hass, id);
+              return html`<div
+                class="row ${focus ? "focused" : ""}"
+                style="order: ${2 * index}"
+              >
+                <header>
+                  <span class="name">${name}</span>
+                  ${this._periodNote(id)} ${this._rateToggle(id)}
+                  ${this._rowTools(id, name)}
+                  ${this.entities || focus
+                    ? nothing
+                    : html`<button
+                        class="quiet remove"
+                        aria-label="Remove ${name} from the graph"
+                        @click=${() => this._removeEntity(id)}
+                      >
+                        ✕
+                      </button>`}
+                </header>
+                <annotation-chart
+                  entity-id=${id}
+                  .range=${range}
+                  .plotHeight=${this.plotFor(id)}
+                  .points=${this._history[id] ?? []}
+                  .annotations=${visible.filter((a) =>
+                    a.entity_ids.includes(id)
+                  )}
+                  .general=${general}
+                  .highlight=${this.highlightFor(id)}
+                  .changes=${this._showChanges
+                    ? (this._changes[id] ?? []).filter(inView)
+                    : []}
+                  .names=${Object.fromEntries(
+                    all.map((r) => [r, entityName(hass, r)])
+                  )}
+                  .unit=${entityUnit(hass, id)}
+                  .cumulative=${isCumulative(hass, id)}
+                  .rate=${this._rate.includes(id)}
+                  .time=${time}
+                  @annotate=${this._onAnnotate}
+                  @edit-annotation=${this._onEdit}
+                  @range-request=${this._onRangeRequest}
+                  @edge-change=${this._onEdge}
+                  @show-entity=${(ev: CustomEvent) =>
+                    this.showEntity(
+                      (ev.detail as { entityId: string }).entityId
                     )}
-                    .general=${general}
-                    .highlight=${this.highlightFor(id)}
-                    .changes=${this._showChanges
-                      ? (this._changes[id] ?? [])
-                      : []}
-                    .names=${Object.fromEntries(
-                      rows.map((r) => [r, entityName(hass, r)])
-                    )}
-                    .unit=${entityUnit(hass, id)}
-                    .cumulative=${isCumulative(hass, id)}
-                    .rate=${this._rate.includes(id)}
-                    .time=${time}
-                    @annotate=${this._onAnnotate}
-                    @edit-annotation=${this._onEdit}
-                  ></annotation-chart>
-                </div>`
-            )
+                ></annotation-chart>
+                ${this._resizeBar(id, name)}
+              </div>`;
+            })
           : html`<div class="empty muted">
               ${this._loading
                 ? "Loading…"
                 : "No annotations in this period. Add an entity below, then drag across its chart to annotate."}
             </div>`}
+        ${focus
+          ? all
+              .filter((id) => id !== focus)
+              .map((id) => this._renderStrip(id, visible))
+          : nothing}
       </div>
       ${this.entities
-        ? nothing
-        : html`<div class="add">
-            ${this._adding
-              ? html`<input
-                    list="annotations-entities"
-                    placeholder="sensor.…"
-                    aria-label="Entity to add"
-                    @keydown=${(e: KeyboardEvent) => {
-                      if (e.key === "Enter")
-                        this._addEntity((e.target as HTMLInputElement).value);
-                    }}
-                    @change=${(e: Event) =>
-                      this._addEntity((e.target as HTMLInputElement).value)}
-                  />
-                  ${this._addError
-                    ? html`<span class="error" role="alert"
-                        >${this._addError}</span
-                      >`
-                    : nothing}
-                  <datalist id="annotations-entities">
-                    ${numericEntities(hass).map(
-                      (id) =>
-                        html`<option value=${id}>
-                          ${entityName(hass, id)}
-                        </option>`
-                    )}
-                  </datalist>`
-              : html`<button @click=${() => (this._adding = true)}>
-                  + Add entity
-                </button>`}
+        ? html`<div class="add card-add">
             ${rows.length
-              ? html`<button @click=${() => this._newAnnotation(rows[0])}>
-                  + New annotation
+              ? html`<button
+                  class="add-annotation"
+                  @click=${() => this._newAnnotation(rows[0])}
+                >
+                  + Add annotation
                 </button>`
               : nothing}
-            <label class="muted toggle">
-              <input
-                type="checkbox"
-                .checked=${this._showChanges}
-                @change=${(e: Event) => {
-                  this._showChanges = (e.target as HTMLInputElement).checked;
-                  this._saveRows();
-                  void this._loadChanges();
-                }}
-              />
-              Show unlabeled changes
-            </label>
-            ${this._showChanges ? this._legend() : nothing}
             <span class="muted"
-              >Drag across a chart to annotate a span; tap for a moment; tap a
-              dashed change to say what it was. Use the General lane for things
-              on no entity, like a holiday.</span
+              >Drag across a chart to annotate; Ctrl/⌘ + scroll or pinch to
+              zoom.</span
             >
-          </div>`}`;
+          </div>`
+        : html`${this._adding
+              ? html`<annotations-entity-picker
+                  .hass=${hass}
+                  .shown=${all}
+                  .annotated=${entitiesWithAnnotations(this._annotations)}
+                  @add-entities=${(e: CustomEvent) =>
+                    this.addEntities((e.detail as { ids: string[] }).ids)}
+                  @close=${() => (this._adding = false)}
+                ></annotations-entity-picker>`
+              : nothing}
+            <div class="add">
+              ${this._adding
+                ? nothing
+                : html`<button
+                    class="add-entity"
+                    @click=${() => (this._adding = true)}
+                  >
+                    + Add entity
+                  </button>`}
+              ${this._renderViews()}
+              ${this._addError
+                ? html`<span class="error" role="alert"
+                    >${this._addError}</span
+                  >`
+                : nothing}
+              ${rows.length
+                ? html`<button @click=${() => this._newAnnotation(rows[0])}>
+                    + New annotation
+                  </button>`
+                : nothing}
+              <label class="muted toggle">
+                <input
+                  type="checkbox"
+                  .checked=${this._showChanges}
+                  @change=${(e: Event) => {
+                    this._showChanges = (e.target as HTMLInputElement).checked;
+                    this._saveRows();
+                    void this._loadChanges();
+                  }}
+                />
+                Show unlabeled changes
+              </label>
+              ${this._showChanges ? this._legend() : nothing}
+              <span class="muted"
+                >Drag across a chart to annotate a span; tap for a moment; tap a
+                dashed change to say what it was. Use the General lane for
+                things on no entity, like a holiday.</span
+              >
+            </div>`}`;
   }
 }
 
@@ -1105,6 +1844,7 @@ export function findEntity(hass: HassLike, text: string): string | null {
 }
 
 const GROUP_COLORS = 6;
+const SAVE_VIEW = "\u0000save";
 const ROWS_KEY = "annotations.timeline.rows";
 const HINT_KEY = "annotations.timeline.hint";
 
