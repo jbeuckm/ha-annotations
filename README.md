@@ -821,6 +821,36 @@ Tap a change together, pick a guess and save:
 
 ## Changes
 
+### 0.4.3
+
+Fixes from a review panel on a real home
+([review](docs/review-0.4.2-panel.md)):
+
+- **Charts stay put.** Charts are kept in this browser, not only this
+  tab. A save or delete on another device (or by anyone on the same login)
+  no longer adds or drops a chart under the pointer; entities with
+  annotations join when you choose a period or save one yourself.
+- **The period survives a reload.** The timeline no longer drops back to
+  Last 24 h on a reload. **Today** is kept as Today (`#day=today`), and
+  the period button last chosen is remembered in this browser, as **Per
+  hour** and a dismissed tip already were.
+- **One-offs are never suggested.** A label saved with "One-off (don't
+  learn from it)" no longer shows in **Label as**, the Annotate dialog or
+  notification buttons.
+- **No chip looks selected while nothing is shown.** The chart openers
+  (Energy meters, Favourites) are no longer drawn filled in.
+- **A moment made now is drawn whole** at the plot's right edge, in
+  charts, the General lane and the overview.
+- **Totals:** room between **Times** and **Used** (no more "1 4.45 kWh"),
+  and the chart's legend lists only bars that are drawn.
+- **Keyboard and screen readers:** List rows are buttons that Tab reaches
+  and Enter or Space opens; the editor's, the Annotate dialog's and the
+  List's fields are named by their visible words.
+- **Short spans on touch:** the two edge handles sit side by side instead
+  of one over the other, so both can be grabbed.
+- **Brand icon:** Settings → Updates and Devices & services show an icon
+  for Annotations (Home Assistant 2026.3 or later).
+
 ### 0.4.2
 
 From the owner's answers to the 0.4.1 review:
