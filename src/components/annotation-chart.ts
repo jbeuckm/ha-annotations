@@ -937,11 +937,16 @@ export class AnnotationChart extends LitElement {
     const band = target.closest?.("[data-annotation]");
     const mark = target.closest?.("[data-change]");
     this._press = {
+      // The band under the pointer, or else the annotation at that time:
+      // the plotted line and dots sit on top of a band, and a tap on them
+      // is still a tap on the annotation.
       annotation: band
         ? [...this.annotations].find(
             (a) => a.id === band.getAttribute("data-annotation")
           )
-        : undefined,
+        : mark
+          ? undefined
+          : this._annotationAt(this._x(ev), ev.pointerType === "touch"),
       change: mark
         ? this._layout?.changes[Number(mark.getAttribute("data-i"))]?.c
         : undefined,
@@ -1231,6 +1236,30 @@ export class AnnotationChart extends LitElement {
   }
 
   /** The narrowest change drawn at x, if any. */
+  /** The annotation drawn at plot x `px`: the narrowest band that covers
+   * it, else the nearest moment within a finger's (or pointer's) reach. */
+  private _annotationAt(px: number, touch: boolean): Annotation | undefined {
+    let best: Annotation | undefined;
+    let bestW = Infinity;
+    const reach = touch ? 12 : 6;
+    for (const a of this.annotations) {
+      if (a.end === null) {
+        const d = Math.abs(xOf(a.start, this.range, this._pw) - px);
+        if (d <= reach && d < bestW) {
+          best = a;
+          bestW = d;
+        }
+        continue;
+      }
+      const { x, w } = this._band(a.start, a.end);
+      if (px >= x && px <= x + w && w < bestW) {
+        best = a;
+        bestW = w;
+      }
+    }
+    return best;
+  }
+
   private _changeAt(px: number): UnlabeledChange | undefined {
     let best: UnlabeledChange | undefined;
     let bestW = Infinity;

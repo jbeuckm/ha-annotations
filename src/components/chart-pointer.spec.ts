@@ -107,6 +107,31 @@ describe("pressing on an annotation band", () => {
     expect(got.edit).toEqual([{ annotation: shower }]);
   });
 
+  it("opens the annotation on a tap on its line, not only its band", async () => {
+    const chart = gas();
+    document.body.appendChild(chart);
+    await chart.updateComplete;
+    const got = listen(chart);
+    const p = pointer(chart);
+    const line = chart.shadowRoot!.querySelector("path.line")!;
+    p.send("pointerdown", 7 * H + 6 * M, line, true);
+    p.send("pointerup", 7 * H + 6 * M, line, true);
+    expect(got.annotate).toEqual([]);
+    expect(got.edit).toEqual([{ annotation: shower }]);
+  });
+
+  it("still notes a moment on a tap away from any annotation", async () => {
+    const chart = gas();
+    document.body.appendChild(chart);
+    await chart.updateComplete;
+    const got = listen(chart);
+    const p = pointer(chart);
+    p.send("pointerdown", 15 * H);
+    p.send("pointerup", 15 * H);
+    expect(got.edit).toEqual([]);
+    expect(got.annotate).toHaveLength(1);
+  });
+
   it("opens nothing when a finger lifts after press-and-hold", async () => {
     const chart = gas();
     document.body.appendChild(chart);
