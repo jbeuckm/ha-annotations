@@ -327,12 +327,15 @@ export class AnnotationsTimeline extends LitElement {
         align-items: center;
         gap: 6px;
         padding: 8px 16px;
-        /* Kept in view while the charts scroll under it. */
+        background: var(--card-background-color, #fff);
+        border-bottom: 1px solid var(--divider-color, #e0e0e0);
+      }
+      /* The toolbar and the save note under it, kept in view while the
+       * charts scroll under them: the note never covers a form's Save. */
+      .top-bar {
         position: sticky;
         top: 0;
         z-index: 4;
-        background: var(--card-background-color, #fff);
-        border-bottom: 1px solid var(--divider-color, #e0e0e0);
       }
       nav .period-select,
       nav details.more {
@@ -660,8 +663,10 @@ export class AnnotationsTimeline extends LitElement {
         gap: 4px;
       }
       .snackbar {
-        position: sticky;
-        bottom: 12px;
+        position: absolute;
+        top: calc(100% + 6px);
+        left: 0;
+        right: 0;
         z-index: 5;
         display: flex;
         align-items: center;
@@ -2014,6 +2019,23 @@ export class AnnotationsTimeline extends LitElement {
     this._flashOn(a.id);
     window.clearTimeout(this._savedTimer);
     this._saved = null;
+    // Bring the saved one (not another under the pointer) into view.
+    void this.updateComplete.then(() => this._scrollToFlash(a.id));
+  }
+
+  private async _scrollToFlash(id: string) {
+    for (const chart of this.renderRoot.querySelectorAll<
+      HTMLElement & { updateComplete?: Promise<unknown> }
+    >("annotation-chart")) {
+      await chart.updateComplete;
+      const found = chart.shadowRoot?.querySelector(
+        `[data-annotation="${CSS.escape(id)}"]`
+      );
+      if (found) {
+        chart.scrollIntoView?.({ block: "nearest", behavior: "smooth" });
+        return;
+      }
+    }
   }
 
   private _renderSaved() {
@@ -2685,105 +2707,111 @@ export class AnnotationsTimeline extends LitElement {
         action: () => (this._hint = true),
       },
     ];
-    return html`<nav aria-label="Period">
-        <select
-          class="period-select"
-          aria-label="Period"
-          @change=${(e: Event) => {
-            const v = (e.target as HTMLSelectElement).value;
-            if (v === "today" || v === "yesterday") this._day(v);
-            else if (v) this._period(Number(v));
-          }}
-        >
-          ${periodValue
-            ? nothing
-            : html`<option value="" selected>${duration(span)}</option>`}
-          <option value="today" ?selected=${day === "today"}>Today</option>
-          <option value="yesterday" ?selected=${day === "yesterday"}>
-            Yesterday
-          </option>
+    return html`<div class="top-bar">
+        <nav aria-label="Period">
+          <select
+            class="period-select"
+            aria-label="Period"
+            @change=${(e: Event) => {
+              const v = (e.target as HTMLSelectElement).value;
+              if (v === "today" || v === "yesterday") this._day(v);
+              else if (v) this._period(Number(v));
+            }}
+          >
+            ${periodValue
+              ? nothing
+              : html`<option value="" selected>${duration(span)}</option>`}
+            <option value="today" ?selected=${day === "today"}>Today</option>
+            <option value="yesterday" ?selected=${day === "yesterday"}>
+              Yesterday
+            </option>
+            ${PERIODS.map(
+              (p) =>
+                html`<option
+                  value=${String(p.ms)}
+                  ?selected=${!day && Math.abs(span - p.ms) < 60_000}
+                >
+                  ${p.label}
+                </option>`
+            )}
+          </select>
+          ${(["today", "yesterday"] as const).map(
+            (which) =>
+              html`<button
+                class="day-${which}"
+                aria-pressed=${day === which ? "true" : "false"}
+                @click=${() => this._day(which)}
+              >
+                ${which === "today" ? "Today" : "Yesterday"}
+              </button>`
+          )}
           ${PERIODS.map(
             (p) =>
-              html`<option
-                value=${String(p.ms)}
-                ?selected=${!day && Math.abs(span - p.ms) < 60_000}
+              html`<button
+                aria-pressed=${!day && Math.abs(span - p.ms) < 60_000
+                  ? "true"
+                  : "false"}
+                @click=${() => this._period(p.ms)}
               >
                 ${p.label}
-              </option>`
+              </button>`
           )}
-        </select>
-        ${(["today", "yesterday"] as const).map(
-          (which) =>
-            html`<button
-              class="day-${which}"
-              aria-pressed=${day === which ? "true" : "false"}
-              @click=${() => this._day(which)}
+          <span class="range">${label}</span>
+          ${this.entities ? nothing : this._barsToggle()}
+          ${this._renderCompare()}
+          ${menu({
+            label: "More: move, zoom, unlabeled changes",
+            className: "more",
+            items: more,
+          })}
+          <span class="steps">
+            ${preset
+              ? nothing
+              : html`<button
+                  class="reset"
+                  title="Back to the last ${duration(this._preset)}"
+                  @click=${() => this._period(this._preset)}
+                >
+                  Reset zoom
+                </button>`}
+            <button
+              aria-label="Back ${duration(span / 2)}"
+              title="Back ${duration(span / 2)}"
+              @click=${() => this.go(pan(range, -0.5))}
             >
-              ${which === "today" ? "Today" : "Yesterday"}
-            </button>`
-        )}
-        ${PERIODS.map(
-          (p) =>
-            html`<button
-              aria-pressed=${!day && Math.abs(span - p.ms) < 60_000
-                ? "true"
-                : "false"}
-              @click=${() => this._period(p.ms)}
+              ‹
+            </button>
+            <button
+              class="zoom-out"
+              aria-label="Zoom out to ${duration(span * 2)}"
+              title="Zoom out to ${duration(
+                span * 2
+              )} (Ctrl/⌘ + scroll, or pinch)"
+              @click=${() => this.go(zoom(range, 2))}
             >
-              ${p.label}
-            </button>`
-        )}
-        <span class="range">${label}</span>
-        ${this.entities ? nothing : this._barsToggle()} ${this._renderCompare()}
-        ${menu({
-          label: "More: move, zoom, unlabeled changes",
-          className: "more",
-          items: more,
-        })}
-        <span class="steps">
-          ${preset
-            ? nothing
-            : html`<button
-                class="reset"
-                title="Back to the last ${duration(this._preset)}"
-                @click=${() => this._period(this._preset)}
-              >
-                Reset zoom
-              </button>`}
-          <button
-            aria-label="Back ${duration(span / 2)}"
-            title="Back ${duration(span / 2)}"
-            @click=${() => this.go(pan(range, -0.5))}
-          >
-            ‹
-          </button>
-          <button
-            class="zoom-out"
-            aria-label="Zoom out to ${duration(span * 2)}"
-            title="Zoom out to ${duration(
-              span * 2
-            )} (Ctrl/⌘ + scroll, or pinch)"
-            @click=${() => this.go(zoom(range, 2))}
-          >
-            −
-          </button>
-          <button
-            class="zoom-in"
-            aria-label="Zoom in to ${duration(span / 2)}"
-            title="Zoom in to ${duration(span / 2)} (Ctrl/⌘ + scroll, or pinch)"
-            @click=${() => this.go(zoom(range, 0.5))}
-          >
-            +
-          </button>
-          <button
-            aria-label="Forward ${duration(span / 2)}"
-            title="Forward ${duration(span / 2)}"
-            @click=${() => this.go(pan(range, 0.5))}
-          >
-            ›
-          </button>
-        </span>
-      </nav>
+              −
+            </button>
+            <button
+              class="zoom-in"
+              aria-label="Zoom in to ${duration(span / 2)}"
+              title="Zoom in to ${duration(
+                span / 2
+              )} (Ctrl/⌘ + scroll, or pinch)"
+              @click=${() => this.go(zoom(range, 0.5))}
+            >
+              +
+            </button>
+            <button
+              aria-label="Forward ${duration(span / 2)}"
+              title="Forward ${duration(span / 2)}"
+              @click=${() => this.go(pan(range, 0.5))}
+            >
+              ›
+            </button>
+          </span>
+        </nav>
+        ${this._renderSaved()}
+      </div>
       ${focus
         ? html`<div class="focus-bar">
             <button class="back" @click=${() => this.focusOn(null)}>
@@ -2816,6 +2844,7 @@ export class AnnotationsTimeline extends LitElement {
               .range=${range}
               .time=${time}
               .annotations=${general}
+              .flash=${this._flash}
               .highlight=${this.highlightFor("")}
               @annotate=${this._onAnnotate}
               @edit-annotation=${this._onEdit}
@@ -3008,8 +3037,7 @@ export class AnnotationsTimeline extends LitElement {
                     How to annotate
                   </button>`
                 : nothing}
-            </div>`}
-      ${this._renderSaved()}`;
+            </div>`} `;
   }
 }
 

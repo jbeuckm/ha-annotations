@@ -352,6 +352,37 @@ describe("annotations-timeline", () => {
     expect(next.el.shadowRoot!.querySelector(".hint")).toBeNull();
   });
 
+  it("shows the annotation just saved, a general note, not another", async () => {
+    const note = {
+      ...SHOWER,
+      id: "n1",
+      label: "Furnace filter",
+      start: SHOWER.start + 60_000,
+      end: null,
+      entity_ids: [],
+    };
+    const { el } = await mount({
+      "annotations/list": () => ({ annotations: [SHOWER, note] }),
+    });
+    await el.updateComplete;
+    el["_onSaved"](
+      new CustomEvent("saved", {
+        detail: { annotation: note, undo: null },
+        cancelable: true,
+      })
+    );
+    await el.updateComplete;
+    el.shadowRoot!.querySelector<HTMLButtonElement>(
+      ".snackbar button"
+    )!.click();
+    await el.updateComplete;
+    expect(el["_flash"]).toBe("n1");
+    const lane = el.shadowRoot!.querySelector<
+      HTMLElement & { flash: string | null }
+    >("annotation-chart[lane]")!;
+    expect(lane.flash).toBe("n1");
+  });
+
   it("says an annotation was saved, with Show and Undo, and highlights it", async () => {
     const { el } = await mount({
       "annotations/list": () => ({ annotations: [SHOWER] }),

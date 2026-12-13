@@ -2215,7 +2215,7 @@ export class AnnotationChart extends LitElement {
               return svg`<g>${this._moment(a, 6, height - 6)}
               ${shown ? svg`<text class="band-label" x=${x + 7} y=${height / 2 + 4}>${a.label}</text>` : nothing}</g>`;
             return svg`<g>
-            <rect class="band" data-annotation=${a.id} x=${x} y="4" width=${w} height=${height - 8} rx="3"
+            <rect class="band ${this.flash === a.id ? "flash" : ""}" data-annotation=${a.id} x=${x} y="4" width=${w} height=${height - 8} rx="3"
               fill=${colorFor(a)} fill-opacity="0.35" stroke=${colorFor(a)} stroke-opacity="0.8"
               tabindex="0" role="button" aria-label=${`Edit ${a.label}, ${formatSpan(a.start, a.end, time.language, time.timeZone)}`}
               @click=${(ev: MouseEvent) => notPointer(ev) && this._edit(a, ev)}
