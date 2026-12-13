@@ -187,12 +187,18 @@ charts, and Annotations doesn't patch them.
   PM – now") until you page back. Every
   annotation in the period is a band. Each entity that has annotations in
   view gets its own chart; **+ Add entity** plots another one, and ✕ hides
-  one.
+  one. A chart stays while you zoom, page or switch tabs, for the visit.
+  On a first visit, with no chart yet, **Show my Energy meters** plots the
+  Energy dashboard's meters in one click, or **Choose entities…** opens
+  the picker.
   - **Drag across a chart** (mouse or touch) to annotate a span, or tap to
     annotate a moment. A drag may start on an existing band: it makes a
-    new annotation over it. Tap a band without moving to edit or delete
-    it (Delete asks in the editor). A one-line tip says this until you
-    dismiss it.
+    new annotation over it. Tap a band without moving (anywhere in it,
+    also on its line) to edit or delete it. A tip says this until you
+    dismiss it; **How to annotate** brings it back.
+  - **Undo.** Saving or deleting shows Home Assistant's toast with
+    **Undo**: a new annotation is deleted again, an edited one goes back
+    to how it was, a deleted one comes back (with a new id).
   - **‹ › − +** go back or forward half the period, or zoom; their
     tooltips say by how much ("Back 12 h").
   - **Axes.** Each chart has times along the bottom, sized to the period
@@ -225,7 +231,8 @@ charts, and Annotations doesn't patch them.
     notes, tags and entity names and ids, with matches highlighted and a
     date range (each item with its date and each meter's amount, "Water
     meter 20 gal · Gas meter 18 ft³"; opening one jumps the timeline
-    there), the **Library**, **Totals** (see below) and **Settings**.
+    there), **Totals** (see below), the **Library**, **What was that?**
+    and **Settings**. ← → move between the tabs.
   - **Power** annotations are energy: the sauna is "10.2 kWh", with "avg
     6.8 kW · peak 7 kW" in the readout and the editor. Energy and cost
     meters are measured over the annotation's span (or the power sensor's
@@ -693,13 +700,13 @@ SupportsResponse.OPTIONAL`, returning the stored event with its `id`),
 
 ## Screenshots
 
-From an end-to-end run in a test Home Assistant with demo sensors. Those
-of the panel's charts were retaken for 0.3.1; some of the others are from
-earlier versions.
+From an end-to-end run in a test Home Assistant with demo sensors. 01, 17,
+18, 19, 61, 78, 90, 96 and 99 were retaken for 0.4.1; the others are from
+earlier versions and show the older tab order and editor.
 
 |                                                                                                                                                                                      |                                                                                                                               |
 | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------- |
-| ![](docs/screenshots/01-panel-timeline-empty.png) The panel opens on the last 24 hours.                                                                                              | ![](docs/screenshots/02-gas-drag.png) Dragging across this morning's shower on the gas meter.                                 |
+| ![](docs/screenshots/01-panel-timeline-empty.png) A first visit: **Show my Energy meters**.                                                                                          | ![](docs/screenshots/02-gas-drag.png) Dragging across this morning's shower on the gas meter.                                 |
 | ![](docs/screenshots/03-gas-snapped.png) **Snap to change** narrows it to 18 ft³, 11:01–11:12 AM; typing goes on in the label.                                                       | ![](docs/screenshots/04-gas-shower-saved.png) Saved as "Shower", tagged "hot water".                                          |
 | ![](docs/screenshots/06-temperature-moment-editor.png) Tapping the temperature drop to note a moment.                                                                                | ![](docs/screenshots/07-temperature-window-open-saved.png) Saved as "Window open".                                            |
 | ![](docs/screenshots/08-assist-read-back.png) Assist: "the power spike at 1 was the dryer" is read back.                                                                             | ![](docs/screenshots/09-assist-saved.png) Saved after "yes".                                                                  |
@@ -764,6 +771,40 @@ Tap a change together, pick a guess and save:
 
 ## Changes
 
+### 0.4.1
+
+From a first-time user's review ([docs/review-0.4-ux.md](docs/review-0.4-ux.md)):
+
+- **First visit.** With no chart, the timeline says what it's for and
+  offers **Show my Energy meters** (one click) or **Choose entities…**,
+  instead of tips about charts that aren't there.
+- **Tapping an annotation** anywhere in its band opens it, also where its
+  line is drawn on top; on a phone such a tap made a new moment.
+- **Charts stay** while you zoom, page or open something from the List;
+  before, a period with no annotations took every chart away.
+- **Undo** after saving or deleting, in Home Assistant's toast; Delete no
+  longer asks first.
+- **The editor** is a card with a heading, on the page's background (its
+  secondary text was below 4.5:1 on grey), with its fields in the order of
+  the questions: what happened, on which entities, when (with **Snap to
+  change** beside the times), a note, then tags and one-off. "Zoom to
+  selection" is **Zoom to it**.
+- **The Annotate dialog** (tile, button card, more-info) offers the
+  entity's own labels first.
+- **Totals** says "· so far" for a period in progress, and what it's
+  compared with.
+- **One add button**: the footer's "+ New annotation" (a moment on the
+  first chart) and its permanent instructions are gone; **+ Add
+  annotation** offers every charted entity. **Clear charts** asks first.
+  The General lane looks like a place to drag.
+- **Tabs** in the order of the jobs (Timeline, List, Totals, Library, What
+  was that?, Settings), with keyboard ← → / Home / End.
+- **Settings**: the option is called 'Ask "What was that?" about new
+  changes' everywhere (it was "Look for changes" in Configure), **More
+  options…** opens the integration's page, and the per-entity minimum's
+  placeholder reads "auto". The Library folds starter guesses away while
+  they are off.
+
 ### 0.4.0
 
 - **Cost per annotation** from the Energy dashboard's prices (fixed, a
@@ -821,7 +862,7 @@ one electricity cost.
 ### 0.3.2
 
 - **Zoom and pan** on the panel's timeline and the card: Ctrl/⌘ + scroll
-  or pinch at the pointer, − +, Zoom to selection, dragging the time
+  or pinch at the pointer, − +, Zoom to it, dragging the time
   axis, Shift + scroll. The period is in the address, so Back works.
   Zoomed in, readings are dots. History is fetched with room either side,
   so zooming in needs no new fetch.
