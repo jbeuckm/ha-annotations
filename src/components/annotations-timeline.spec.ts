@@ -74,12 +74,15 @@ describe("annotations-timeline", () => {
       }),
     });
     await until(
-      () => !!el.shadowRoot?.querySelector("button.show-energy"),
-      "Show my Energy meters"
+      () =>
+        !!el.shadowRoot
+          ?.querySelector("button.show-energy")
+          ?.textContent?.includes("(2)"),
+      "Energy meters"
     );
     const show =
       el.shadowRoot!.querySelector<HTMLButtonElement>("button.show-energy")!;
-    expect(show.textContent).toContain("Show my Energy meters (2)");
+    expect(show.textContent).toContain("Energy meters (2)");
     // No tip about charts while there are none.
     expect(el.shadowRoot!.querySelector(".hint")).toBeNull();
     show.click();

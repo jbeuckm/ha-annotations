@@ -45,6 +45,22 @@ import type {
 } from "../lib/types";
 import { noCost, noCostStyles } from "./no-cost";
 import { buttonStyles } from "./shared-styles";
+import {
+  CONTEXT_EVENT,
+  currentContext,
+  loadContext,
+  rankContext,
+} from "../lib/entity-context";
+import { rankEntities, type EntityGroup } from "../lib/rank";
+import "./star-button";
+
+const GROUP_SHORT: Record<EntityGroup, string> = {
+  favourite: "★ Favourite",
+  meter: "Meter",
+  annotated: "Annotated",
+  recent: "Recent",
+  other: "",
+};
 
 /** What the editor holds now, sent as `editor-change` whenever it moves:
  * the span, the ticked meters and each one's own part. */
@@ -246,6 +262,11 @@ export class AnnotationEditor extends LitElement {
       }
       input.attach {
         width: 12em;
+      }
+      .entity-choice {
+        display: inline-flex;
+        align-items: center;
+        gap: 2px;
       }
       label.check {
         display: inline-flex;
@@ -828,6 +849,29 @@ export class AnnotationEditor extends LitElement {
       : "";
   }
 
+  private _onContext = () => this.requestUpdate();
+
+  connectedCallback(): void {
+    super.connectedCallback();
+    window.addEventListener(CONTEXT_EVENT, this._onContext);
+    if (this.hass) void loadContext(this.hass).catch(() => undefined);
+  }
+
+  disconnectedCallback(): void {
+    window.removeEventListener(CONTEXT_EVENT, this._onContext);
+    super.disconnectedCallback();
+  }
+
+  /** The entities listed under "On": those ticked, then favourites (offered
+   * first), then the charted ones. */
+  entityChoices(): string[] {
+    const hass = this.hass;
+    const favourites = currentContext().favourites.filter(
+      (id) => hass?.states[id]
+    );
+    return [...new Set([...this._entities, ...favourites, ...this.candidates])];
+  }
+
   focusLabel(): void {
     this.renderRoot
       .querySelector<HTMLInputElement>("input[name=label]")
@@ -990,12 +1034,14 @@ export class AnnotationEditor extends LitElement {
           : nothing}
         <fieldset class="wide entities">
           <legend class="muted">On</legend>
-          ${[
-            ...this._entities,
-            ...this.candidates.filter((id) => !this._entities.includes(id)),
-          ].map(
+          ${this.entityChoices().map(
             (id) =>
-              html`<label class="check">
+              html`<span class="entity-choice"
+                ><annotations-star
+                  .hass=${hass}
+                  entity-id=${id}
+                ></annotations-star
+                ><label class="check">
                   <input
                     type="checkbox"
                     .checked=${this._entities.includes(id)}
@@ -1016,7 +1062,8 @@ export class AnnotationEditor extends LitElement {
                         this._emit("show-entity", { entityId: id })}
                     >
                       Chart
-                    </button>`}`
+                    </button>`}</span
+              >`
           )}
           <input
             class="attach"
@@ -1038,13 +1085,22 @@ export class AnnotationEditor extends LitElement {
             }}
           />
           <datalist id="annotation-editor-entities">
-            ${Object.keys(hass.states)
-              .filter((id) => !this._entities.includes(id))
-              .sort()
-              .map(
+            ${rankEntities(
+              hass,
+              Object.keys(hass.states).filter(
+                (id) => !this._entities.includes(id)
+              ),
+              rankContext()
+            ).flatMap((g) =>
+              g.ids.map(
                 (id) =>
-                  html`<option value=${id}>${entityName(hass, id)}</option>`
-              )}
+                  html`<option value=${id}>
+                    ${GROUP_SHORT[g.group]
+                      ? `${GROUP_SHORT[g.group]} · `
+                      : ""}${entityName(hass, id)}
+                  </option>`
+              )
+            )}
           </datalist>
           ${this._entities.length
             ? nothing

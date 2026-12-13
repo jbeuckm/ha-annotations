@@ -1,28 +1,33 @@
 import { LitElement, css, html, nothing } from "lit";
+import { fetchLibrary, fetchRegistries, fetchWatched } from "../lib/api";
 import {
-  fetchEnergyEntities,
-  fetchLibrary,
-  fetchRegistries,
-  fetchWatched,
-} from "../lib/api";
+  CONTEXT_EVENT,
+  currentContext,
+  loadContext,
+  rankContext,
+} from "../lib/entity-context";
 import {
   EMPTY_REGISTRIES,
   buildItems,
   facets,
   filterItems,
+  groupTitle,
   kindName,
+  labelGroups,
   presets,
-  recentEntities,
   type PickItem,
   type Registries,
 } from "../lib/picker";
 import type { HassLike } from "../lib/types";
 import { buttonStyles } from "./shared-styles";
+import "./star-button";
 
 /** Pick entities to chart: search by name, id, area or device; filter by
- * area, type, device or label; presets (Energy dashboard, meters, with
- * annotations, watched); tick several and add them at once, or add all in
- * an area or of a type. Keyboard: type to search, ↑ ↓ to move, Space to
+ * area, type, device or label; presets (favourites, meters, with
+ * annotations, Energy dashboard, watched) and Home Assistant's labels, each
+ * one click; tick several and add them at once, or add all in an area or
+ * of a type. Listed in groups: favourites, meters, with annotations,
+ * recent, the rest; ☆ stars one. Keyboard: type to search, ↑ ↓ to move, Space to
  * tick, Enter to add. Emits `add-entities` {ids} and `close`. */
 export class EntityPicker extends LitElement {
   static properties = {
@@ -30,7 +35,6 @@ export class EntityPicker extends LitElement {
     shown: { attribute: false },
     annotated: { attribute: false },
     _registries: { state: true },
-    _energy: { state: true },
     _watched: { state: true },
     _known: { state: true },
     _text: { state: true },
@@ -49,7 +53,6 @@ export class EntityPicker extends LitElement {
   /** Entities with annotations in what the timeline has loaded. */
   declare annotated: string[];
   declare _registries: Registries;
-  declare _energy: Set<string>;
   declare _watched: Array<{ entity_id: string; enabled: boolean }>;
   declare _known: Set<string>;
   declare _text: string;
@@ -67,7 +70,6 @@ export class EntityPicker extends LitElement {
     this.shown = [];
     this.annotated = [];
     this._registries = EMPTY_REGISTRIES;
-    this._energy = new Set();
     this._watched = [];
     this._known = new Set();
     this._text = "";
@@ -165,25 +167,52 @@ export class EntityPicker extends LitElement {
       .spacer {
         flex: 1;
       }
+      li.group-title {
+        cursor: default;
+        position: sticky;
+        top: 0;
+        z-index: 1;
+        padding: 4px 8px;
+        font-size: 0.8em;
+        font-weight: 600;
+        text-transform: uppercase;
+        letter-spacing: 0.04em;
+        color: var(--secondary-text-color);
+        background: var(--secondary-background-color, #f3f3f3);
+      }
+      details.ha-labels {
+        margin-top: 8px;
+      }
+      details.ha-labels summary {
+        cursor: pointer;
+        color: var(--secondary-text-color);
+      }
     `,
   ];
 
+  private _onContext = () => this.requestUpdate();
+
   connectedCallback(): void {
     super.connectedCallback();
+    window.addEventListener(CONTEXT_EVENT, this._onContext);
     void this._load();
+  }
+
+  disconnectedCallback(): void {
+    window.removeEventListener(CONTEXT_EVENT, this._onContext);
+    super.disconnectedCallback();
   }
 
   private async _load() {
     const hass = this.hass;
     if (!hass) return;
-    const [registries, energy, watched, library] = await Promise.all([
+    const [registries, , watched, library] = await Promise.all([
       fetchRegistries(hass).catch(() => EMPTY_REGISTRIES),
-      fetchEnergyEntities(hass),
+      loadContext(hass, true),
       fetchWatched(hass).catch(() => []),
       fetchLibrary(hass).catch(() => null),
     ]);
     this._registries = registries;
-    this._energy = energy;
     this._watched = watched;
     this._known = new Set(library?.known.map((k) => k.entity_id) ?? []);
   }
@@ -191,18 +220,22 @@ export class EntityPicker extends LitElement {
   /** Every chartable entity, sorted; the filtered ones are `_matches`. */
   private _items(): PickItem[] {
     if (!this.hass) return [];
-    const annotated = new Set([
+    const ctx = currentContext();
+    const rank = rankContext(ctx, [
       ...this.annotated,
       ...this._known,
       ...this._watched.map((w) => w.entity_id),
     ]);
     return buildItems(this.hass, this._registries, {
-      annotated,
-      energy: this._energy,
+      annotated: new Set(rank.annotated),
+      energy: ctx.energy,
       watched: new Set(
         this._watched.filter((w) => w.enabled).map((w) => w.entity_id)
       ),
-      recent: recentEntities(),
+      recent: rank.recent,
+      favourites: rank.favourites,
+      consumers: rank.consumers,
+      producers: rank.producers,
     });
   }
 
@@ -300,6 +333,12 @@ export class EntityPicker extends LitElement {
       ...p,
       ids: p.ids.filter((id) => !this.shown.includes(id)),
     }));
+    const labels = labelGroups(all)
+      .map((l) => ({
+        ...l,
+        ids: l.ids.filter((id) => !this.shown.includes(id)),
+      }))
+      .filter((l) => l.ids.length);
     const fresh = matches.filter((i) => !this.shown.includes(i.id));
     const areaName = f.areas.find((a) => a.id === this._area)?.name;
     const hidden = all.length - usable.length;
@@ -335,6 +374,24 @@ export class EntityPicker extends LitElement {
                 </button>`
             )}
           </div>`
+        : nothing}
+      ${labels.length
+        ? html`<details class="ha-labels" ?open=${labels.length <= 8}>
+            <summary>Home Assistant labels (${labels.length})</summary>
+            <div class="presets" role="group" aria-label="Labels">
+              ${labels.map(
+                (l) =>
+                  html`<button
+                    class="chip open-label"
+                    ?disabled=${!l.ids.length}
+                    title="Open all ${l.ids.length} with the label ${l.name}"
+                    @click=${() => this._emitAdd(l.ids)}
+                  >
+                    ${l.name}: open all (${l.ids.length})
+                  </button>`
+              )}
+            </div>
+          </details>`
         : nothing}
       <div class="filters" role="group" aria-label="Filters">
         ${this._select("Area", this._area, f.areas, (v) => (this._area = v))}
@@ -382,44 +439,55 @@ export class EntityPicker extends LitElement {
           ? matches.slice(0, 200).map((item, index) => {
               const on = this.shown.includes(item.id);
               const ticked = this._ticked.includes(item.id);
-              return html`<li
-                id="pick-${item.id}"
-                role="option"
-                class=${index === this._active ? "active" : ""}
-                aria-selected=${ticked ? "true" : "false"}
-                aria-disabled=${on ? "true" : "false"}
-                @click=${() => this._toggle(item.id)}
-                @dblclick=${() => this._emitAdd([item.id])}
-              >
-                <input
-                  type="checkbox"
-                  tabindex="-1"
-                  aria-hidden="true"
-                  .checked=${ticked || on}
-                  ?disabled=${on}
-                />
-                <span class="item">
-                  <span>${item.name}</span>
-                  <span class="sub"
-                    >${[
-                      item.id,
-                      item.area,
-                      item.device,
-                      `${kindName(item.kind)}${item.unit ? ` · ${item.unit}` : ""}`,
-                      item.available ? null : "unavailable",
-                    ]
-                      .filter((p) => p)
-                      .join(" · ")}</span
-                  >
-                </span>
-                ${on
-                  ? html`<span class="badge">shown</span>`
-                  : item.annotated
-                    ? html`<span class="badge">annotated</span>`
-                    : item.energy
-                      ? html`<span class="badge">energy</span>`
-                      : nothing}
-              </li>`;
+              const heading =
+                index === 0 || matches[index - 1].group !== item.group
+                  ? html`<li role="presentation" class="group-title">
+                      ${groupTitle(item.group)}
+                    </li>`
+                  : nothing;
+              return html`${heading}
+                <li
+                  id="pick-${item.id}"
+                  role="option"
+                  class=${index === this._active ? "active" : ""}
+                  aria-selected=${ticked ? "true" : "false"}
+                  aria-disabled=${on ? "true" : "false"}
+                  @click=${() => this._toggle(item.id)}
+                  @dblclick=${() => this._emitAdd([item.id])}
+                >
+                  <input
+                    type="checkbox"
+                    tabindex="-1"
+                    aria-hidden="true"
+                    .checked=${ticked || on}
+                    ?disabled=${on}
+                  />
+                  <span class="item">
+                    <span>${item.name}</span>
+                    <span class="sub"
+                      >${[
+                        item.id,
+                        item.area,
+                        item.device,
+                        `${kindName(item.kind)}${item.unit ? ` · ${item.unit}` : ""}`,
+                        item.available ? null : "unavailable",
+                      ]
+                        .filter((p) => p)
+                        .join(" · ")}</span
+                    >
+                  </span>
+                  <annotations-star
+                    .hass=${this.hass}
+                    entity-id=${item.id}
+                  ></annotations-star>
+                  ${on
+                    ? html`<span class="badge">shown</span>`
+                    : item.annotated
+                      ? html`<span class="badge">annotated</span>`
+                      : item.energy
+                        ? html`<span class="badge">energy</span>`
+                        : nothing}
+                </li>`;
             })
           : html`<li aria-disabled="true">No entities match.</li>`}
       </ul>

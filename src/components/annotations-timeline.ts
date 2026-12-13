@@ -3,7 +3,6 @@ import {
   CHANGED_EVENT,
   fetchChanges,
   fetchChangesTogether,
-  fetchEnergyConsumers,
   fetchHistory,
   fetchLabels,
   listAnnotations,
@@ -74,12 +73,28 @@ import {
   deleteView,
   lastView,
   loadViews,
+  mergeViews,
   noteRecent,
+  replaceViews,
   saveView,
   setLastView,
+  setViewsImported,
+  viewsImported,
   type SavedView,
 } from "../lib/picker";
+import { fetchViews, storeViews } from "../lib/api";
+import {
+  CONTEXT_EVENT,
+  canEdit,
+  currentContext,
+  loadContext,
+  rankContext,
+  recentList,
+} from "../lib/entity-context";
+import { usageMeters } from "../lib/rank";
+import { agoText } from "../lib/format";
 import { buttonStyles } from "./shared-styles";
+import "./star-button";
 
 /** The timeline graph: every annotation in a period as bands, and a chart
  * row for each entity that has annotations in view (plus any you add).
@@ -117,6 +132,7 @@ export class AnnotationsTimeline extends LitElement {
     _live: { state: true },
     _confirmClear: { state: true },
     _energy: { state: true },
+    _recentOpen: { state: true },
   };
 
   declare hass?: HassLike;
@@ -166,6 +182,8 @@ export class AnnotationsTimeline extends LitElement {
   declare _confirmClear: boolean;
   /** The Energy dashboard's entities, offered when there is no chart. */
   declare _energy: string[];
+  /** The Recent list is open. */
+  declare _recentOpen: boolean;
   /** What the open editor holds now (after Snap, a tick): its span, meters
    * and each meter's own part, for the highlight on each chart. */
   declare _live: EditorState | null;
@@ -220,6 +238,7 @@ export class AnnotationsTimeline extends LitElement {
     this._hint = false;
     this._confirmClear = false;
     this._energy = [];
+    this._recentOpen = false;
   }
 
   static styles = [
@@ -416,6 +435,27 @@ export class AnnotationsTimeline extends LitElement {
       .first-run .small {
         font-size: 0.85em;
       }
+      .openers {
+        display: inline-flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 6px;
+      }
+      .recent-list {
+        list-style: none;
+        margin: 4px 0;
+        padding: 0;
+        display: flex;
+        flex-direction: column;
+        gap: 2px;
+        flex-basis: 100%;
+      }
+      .recent-list li {
+        display: flex;
+        gap: 8px;
+        align-items: baseline;
+        flex-wrap: wrap;
+      }
       .first-actions {
         display: flex;
         flex-wrap: wrap;
@@ -542,6 +582,8 @@ export class AnnotationsTimeline extends LitElement {
       this._views = loadViews();
       const last = lastView();
       if (last) this._useView(last);
+      void this._loadServerViews();
+      window.addEventListener(CONTEXT_EVENT, this._onContext);
     }
     this._heights = loadHeights();
     if (this.syncUrl) {
@@ -553,18 +595,167 @@ export class AnnotationsTimeline extends LitElement {
     this._tick = setInterval(this._roll, 60_000);
   }
 
+  private _onContext = () => this.requestUpdate();
+
   private _energyLoaded = false;
   private _loadEnergy() {
     const hass = this.hass;
     if (!hass || this._energyLoaded) return;
     this._energyLoaded = true;
-    fetchEnergyConsumers(hass)
-      .then((ids) => (this._energy = firstRunEntities(hass, ids)))
+    loadContext(hass)
+      .then((ctx) => {
+        const energy = firstRunEntities(hass, ctx.consumers);
+        // No Energy dashboard: the usage meters the house has.
+        this._energy = energy.length
+          ? energy
+          : firstRunEntities(hass, usageMeters(hass, rankContext(ctx)));
+      })
       .catch(() => undefined);
   }
 
+  /** Saved views live on the server, so they follow the user to every
+   * browser. This browser's own views are brought in once; its copy stays
+   * as a fallback (and is all a non-admin, who can't save there, has). */
+  private async _loadServerViews() {
+    const hass = this.hass;
+    if (!hass) return;
+    let server: SavedView[];
+    try {
+      const got = await fetchViews(hass);
+      server = got.views;
+      const local = loadViews();
+      if (canEdit(hass) && !viewsImported() && local.length) {
+        const merged = mergeViews(server, local);
+        server = (await storeViews(hass, merged)).views;
+        setViewsImported();
+      } else if (!got.stored) {
+        return;
+      }
+    } catch {
+      return; // This browser's copy.
+    }
+    replaceViews(server);
+    this._views = server;
+    const last = lastView();
+    if (last && !this._view && server.some((v) => v.name === last))
+      this._useView(last);
+  }
+
+  /** Save the views on the server (an admin) and in this browser. */
+  private _persistViews(views: SavedView[]) {
+    this._views = views;
+    const hass = this.hass;
+    if (!hass || !canEdit(hass)) return;
+    storeViews(hass, views)
+      .then(() => setViewsImported())
+      .catch(() => undefined);
+  }
+
+  /** One click to open a set of charts: favourites, Energy meters, every
+   * entity with annotations, or one from Recent (newest first). */
+  private _renderOpeners(firstRun: boolean) {
+    const hass = this.hass;
+    if (!hass) return nothing;
+    const ctx = currentContext();
+    const has = (id: string) => Boolean(hass.states[id]);
+    const shown = new Set(this.rows());
+    const fresh = (ids: string[]) => ids.filter((id) => !shown.has(id));
+    const favourites = ctx.favourites.filter(has);
+    const energy = this._energy.filter(has);
+    const annotated = [
+      ...new Set([
+        ...ctx.activity.map((a) => a.entity_id),
+        ...entitiesWithAnnotations(this._annotations),
+      ]),
+    ].filter(has);
+    const recent = recentList(ctx, 12).filter((r) => has(r.id));
+    const names = (ids: string[]) =>
+      ids.map((id) => entityName(hass, id)).join(", ");
+    const opener = (
+      cls: string,
+      label: string,
+      ids: string[],
+      primary = false
+    ) =>
+      html`<button
+        class="${cls} ${firstRun ? "" : "chip"} ${primary ? "primary" : ""}"
+        ?disabled=${!fresh(ids).length}
+        title=${fresh(ids).length
+          ? `Open ${names(fresh(ids))}`
+          : "All shown already"}
+        @click=${() => this.addEntities(fresh(ids))}
+      >
+        ${label} (${ids.length})
+      </button>`;
+    return html`<span
+        class="openers ${firstRun ? "first-actions" : ""}"
+        role="group"
+        aria-label="Open charts"
+      >
+        ${firstRun ? nothing : html`<span class="muted">Open:</span>`}
+        ${favourites.length
+          ? opener("open-favourites", "★ Favourites", favourites, firstRun)
+          : nothing}
+        ${energy.length || firstRun
+          ? opener(
+              "show-energy",
+              "Energy meters",
+              energy,
+              firstRun && !favourites.length
+            )
+          : nothing}
+        ${annotated.length || firstRun
+          ? opener("open-annotated", "Entities with annotations", annotated)
+          : nothing}
+        ${recent.length || firstRun
+          ? html`<button
+              class="open-recent ${firstRun ? "" : "chip"}"
+              aria-expanded=${this._recentOpen ? "true" : "false"}
+              aria-controls="recent-list"
+              ?disabled=${!recent.length}
+              title=${recent.length
+                ? "Entities viewed or annotated lately, newest first"
+                : "Nothing viewed or annotated yet"}
+              @click=${() => (this._recentOpen = !this._recentOpen)}
+            >
+              Recent ${this._recentOpen ? "▴" : "▾"}
+            </button>`
+          : nothing}
+        ${firstRun
+          ? html`<button
+              class=${energy.length || favourites.length
+                ? "choose"
+                : "primary choose"}
+              @click=${() => this._openPicker()}
+            >
+              Choose entities…
+            </button>`
+          : nothing}
+      </span>
+      ${this._recentOpen && recent.length
+        ? html`<ul id="recent-list" class="recent-list" aria-label="Recent">
+            ${recent.map(
+              (r) =>
+                html`<li>
+                  <button
+                    class="quiet open-one"
+                    ?disabled=${shown.has(r.id)}
+                    @click=${() => this.addEntities([r.id])}
+                  >
+                    ${entityName(hass, r.id)}
+                  </button>
+                  <span class="muted"
+                    >${r.why === "annotated" ? "annotated" : "viewed"}
+                    ${agoText(r.at)}${shown.has(r.id) ? " · shown" : ""}</span
+                  >
+                </li>`
+            )}
+          </ul>`
+        : nothing}`;
+  }
+
   /** No chart yet (a first visit, or after Clear charts): say what the
-   * panel is for and offer the Energy dashboard's meters. */
+   * panel is for and offer one click to the likely charts. */
   private _renderEmpty() {
     const hass = this.hass;
     if (!hass) return nothing;
@@ -577,25 +768,14 @@ export class AnnotationsTimeline extends LitElement {
         Each entity gets a chart of its history. Drag across a chart to note
         what happened then ("that was the shower"), or tap for a moment.
       </p>
-      <div class="first-actions">
-        ${energy.length
-          ? html`<button
-              class="primary show-energy"
-              title=${names}
-              @click=${() => this.addEntities(energy)}
-            >
-              Show my Energy meters (${energy.length})
-            </button>`
-          : nothing}
-        <button
-          class=${energy.length ? "choose" : "primary choose"}
-          @click=${() => this._openPicker()}
-        >
-          Choose entities…
-        </button>
-      </div>
+      ${this._renderOpeners(true)}
       ${energy.length
-        ? html`<p class="muted small">${names}, from the Energy dashboard.</p>`
+        ? html`<p class="muted small">
+            Energy meters:
+            ${names}${currentContext().consumers.length
+              ? ", from the Energy dashboard"
+              : ""}.
+          </p>`
         : nothing}
     </div>`;
   }
@@ -652,6 +832,7 @@ export class AnnotationsTimeline extends LitElement {
     this._reloadTimer = undefined;
     clearInterval(this._tick);
     this._tick = undefined;
+    window.removeEventListener(CONTEXT_EVENT, this._onContext);
     window.removeEventListener("popstate", this._onPopState);
     document.removeEventListener("fullscreenchange", this._onFullscreen);
     this.removeEventListener("keydown", this._onEscape);
@@ -1281,6 +1462,8 @@ export class AnnotationsTimeline extends LitElement {
     this._editorAt = null;
     this._invalidate();
     void this.reload();
+    // Recent and "Entities with annotations" follow what was just saved.
+    if (this.hass) void loadContext(this.hass, true).catch(() => undefined);
   }
 
   /** Add a chart by a typed entity id or name (scripts, tests). */
@@ -1367,7 +1550,7 @@ export class AnnotationsTimeline extends LitElement {
   saveViewChanges(): void {
     if (!this._view) return;
     this._viewRows = this.rows();
-    this._views = saveView({ name: this._view, rows: this._viewRows });
+    this._persistViews(saveView({ name: this._view, rows: this._viewRows }));
   }
 
   /** Back to the charts the view was saved with. */
@@ -1393,7 +1576,7 @@ export class AnnotationsTimeline extends LitElement {
   private _saveAsView(name: string) {
     const text = name.trim();
     if (!text) return;
-    this._views = saveView({ name: text, rows: this.rows() });
+    this._persistViews(saveView({ name: text, rows: this.rows() }));
     this._naming = false;
     const saved = this._views.find(
       (v) => v.name.toLowerCase() === text.toLowerCase()
@@ -1405,7 +1588,7 @@ export class AnnotationsTimeline extends LitElement {
     return html`<span class="views">
       <select
         aria-label="View"
-        title="Saved views: named sets of charts, kept in this browser"
+        title="Saved views: named sets of charts, kept in Home Assistant so they follow you to any browser"
         @change=${(e: Event) => {
           const select = e.target as HTMLSelectElement;
           if (select.value === SAVE_VIEW) {
@@ -1474,7 +1657,7 @@ export class AnnotationsTimeline extends LitElement {
                 class="quiet delete-view"
                 title="Delete the view “${this._view}” (the charts stay)"
                 @click=${() => {
-                  this._views = deleteView(this._view!);
+                  this._persistViews(deleteView(this._view!));
                   this._useView(null);
                 }}
               >
@@ -1931,6 +2114,12 @@ export class AnnotationsTimeline extends LitElement {
                 style="order: ${2 * index}"
               >
                 <header>
+                  ${this.entities
+                    ? nothing
+                    : html`<annotations-star
+                        .hass=${hass}
+                        entity-id=${id}
+                      ></annotations-star>`}
                   <span class="name">${name}</span>
                   ${this._periodNote(id)} ${this._rateToggle(id)}
                   ${this._rowTools(id, name)}
@@ -2021,6 +2210,7 @@ export class AnnotationsTimeline extends LitElement {
                     + Add entity
                   </button>`}
               ${this._renderViews()}
+              ${rows.length ? this._renderOpeners(false) : nothing}
               ${rows.length
                 ? this._confirmClear
                   ? html`<span class="confirm" role="alert"

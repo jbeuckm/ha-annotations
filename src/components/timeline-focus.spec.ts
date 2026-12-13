@@ -192,7 +192,7 @@ describe("adding entities and views", () => {
       ...picker.shadowRoot!.querySelectorAll("button.preset"),
     ].map((b) => b.textContent!.trim());
     expect(presets).toContain("Everything with annotations (1)");
-    expect(presets).toContain("Meters (gas, water, energy) (2)");
+    expect(presets).toContain("Meters (energy, power, gas, water) (2)");
     expect(presets).toContain("Watched entities (1)");
     picker._text = "wat";
     await picker.updateComplete;

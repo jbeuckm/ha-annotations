@@ -22,6 +22,10 @@ import { clockSpan, clockTime, timeOpts } from "../lib/axis";
 import { deepLinkUrl } from "../lib/deeplink";
 import type { HassLike } from "../lib/types";
 import { buttonStyles } from "./shared-styles";
+import { CONTEXT_EVENT, loadContext, rankContext } from "../lib/entity-context";
+import { chartable } from "../lib/picker";
+import { rankEntities } from "../lib/rank";
+import "./star-button";
 
 type When = "now" | "last" | "range";
 
@@ -312,6 +316,18 @@ export class QuickAnnotate extends LitElement {
       input[type="radio"] {
         width: auto;
       }
+      .on-row {
+        display: flex;
+        align-items: flex-end;
+        gap: 4px;
+      }
+      .on-row .field {
+        flex: 1;
+      }
+      select {
+        width: 100%;
+        font: inherit;
+      }
     `,
   ];
 
@@ -322,6 +338,31 @@ export class QuickAnnotate extends LitElement {
     this.renderRoot
       .querySelector<HTMLInputElement>("input[name=label]")
       ?.focus();
+    const hass = this.hass;
+    if (!hass) return;
+    window.addEventListener(CONTEXT_EVENT, this._onContext);
+    void loadContext(hass).catch(() => undefined);
+    await this._loadFor();
+  }
+
+  private _onContext = () => this.requestUpdate();
+
+  disconnectedCallback(): void {
+    window.removeEventListener(CONTEXT_EVENT, this._onContext);
+    super.disconnectedCallback();
+  }
+
+  /** Another entity chosen under "On" (or none: general). */
+  async choose(entityId: string | null): Promise<void> {
+    if (entityId === this.entityId) return;
+    this.entityId = entityId;
+    this._last = undefined;
+    if (this._when === "last") this._when = "now";
+    await this._loadFor();
+  }
+
+  /** The entity's own labels and its last change. */
+  private async _loadFor(): Promise<void> {
     const hass = this.hass;
     if (!hass) return;
     // This entity's own labels first (most used), then the latest others.
@@ -432,6 +473,58 @@ export class QuickAnnotate extends LitElement {
     navigate(url);
   }
 
+  protected updated(): void {
+    // Set after its options are there (a value set before them is lost).
+    const select = this.renderRoot.querySelector<HTMLSelectElement>(
+      "select[name=entity]"
+    );
+    if (select) select.value = this.entityId ?? "";
+  }
+
+  /** "On": the entity, chosen from favourites, meters, those with
+   * annotations and recent first, or none for a general annotation. */
+  private _renderOn(hass: HassLike) {
+    const ids = Object.values(hass.states)
+      .filter((st) => chartable(st))
+      .map((st) => st.entity_id);
+    if (this.entityId && !ids.includes(this.entityId)) ids.push(this.entityId);
+    const groups = rankEntities(hass, ids, rankContext());
+    return html`<div class="on-row">
+      <label class="field on"
+        >On
+        <select
+          name="entity"
+          @change=${(e: Event) =>
+            void this.choose((e.target as HTMLSelectElement).value || null)}
+        >
+          <option value="" ?selected=${!this.entityId}>
+            No entity (a general annotation)
+          </option>
+          ${groups.map(
+            (g) =>
+              html`<optgroup label=${g.title}>
+                ${g.ids.map(
+                  (id) =>
+                    html`<option value=${id} ?selected=${id === this.entityId}>
+                      ${g.group === "favourite" ? "★ " : ""}${entityName(
+                        hass,
+                        id
+                      )}
+                    </option>`
+                )}
+              </optgroup>`
+          )}
+        </select>
+      </label>
+      ${this.entityId
+        ? html`<annotations-star
+            .hass=${hass}
+            entity-id=${this.entityId}
+          ></annotations-star>`
+        : nothing}
+    </div>`;
+  }
+
   render() {
     const hass = this.hass;
     if (!hass) return nothing;
@@ -482,6 +575,7 @@ export class QuickAnnotate extends LitElement {
               )}
             </div>`
           : nothing}
+        ${this._renderOn(hass)}
         <fieldset>
           <legend class="muted">When</legend>
           <label class="choice"
