@@ -118,6 +118,7 @@ export class AnnotationsSettings extends LitElement {
       fetchOptions(hass).catch(() => null),
     ]);
     this._options = options;
+    if (options) this._announce(options);
     this._watched = watched;
     this._sync = sync;
     if (sync) this._syncError = "";
@@ -138,6 +139,18 @@ export class AnnotationsSettings extends LitElement {
   private async _setOption(changes: Partial<Options>) {
     if (!this.hass) return;
     this._options = await setOptions(this.hass, changes);
+    this._announce(this._options);
+  }
+
+  /** Tells the panel, which shows the What was that? tab only while on. */
+  private _announce(options: Options) {
+    this.dispatchEvent(
+      new CustomEvent("options-changed", {
+        detail: options,
+        bubbles: true,
+        composed: true,
+      })
+    );
   }
 
   private _suggestions(admin: boolean) {
@@ -163,6 +176,7 @@ export class AnnotationsSettings extends LitElement {
         changes like it. On: also guesses like "maybe furnace cycle?" in the
         editor and in prompts.
       </p>
+      <h3 id="prompts">"What was that?" prompts</h3>
       <label>
         <input
           type="checkbox"
@@ -179,7 +193,7 @@ export class AnnotationsSettings extends LitElement {
       <p class="muted">
         ${options.detect
           ? "On: changes on the entities ticked under Ask below are collected in the What was that? tab (and sent to the phones chosen in Configure)."
-          : "Off: nothing is collected or asked, and the What was that? tab stays empty. The entities below keep their choices for when you turn it on."}
+          : "Off: nothing is collected or asked, and the What was that? tab is hidden. Tick this to bring it back. The entities below keep their choices for when you turn it on."}
       </p>
     </section>`;
   }

@@ -7,7 +7,12 @@ import "./components/annotations-totals";
 import "./components/annotations-timeline";
 import type { AnnotationsTimeline } from "./components/annotations-timeline";
 import { colorScheme } from "./lib/format";
-import { listAnnotations, syncDatapoints } from "./lib/api";
+import {
+  fetchOptions,
+  fetchPending,
+  listAnnotations,
+  syncDatapoints,
+} from "./lib/api";
 import { HOUR } from "./lib/timeline";
 import { parseDeepLink } from "./lib/deeplink";
 import type { Annotation, HassLike } from "./lib/types";
@@ -15,7 +20,8 @@ import type { Annotation, HassLike } from "./lib/types";
 type Tab = "timeline" | "prompts" | "list" | "library" | "totals" | "settings";
 
 /** In the order of the jobs: look and annotate, find, add up, what's been
- * learned, the optional prompts, then settings. */
+ * learned, the optional prompts, then settings. "What was that?" is left out
+ * while prompts are off and none are waiting; Settings turns them on. */
 const TABS: [Tab, string][] = [
   ["timeline", "Timeline"],
   ["list", "List"],
@@ -33,6 +39,7 @@ export class AnnotationsPanel extends LitElement {
     route: { attribute: false },
     _tab: { state: true },
     _pending: { state: true },
+    _promptsOn: { state: true },
   };
 
   declare hass?: HassLike;
@@ -41,12 +48,31 @@ export class AnnotationsPanel extends LitElement {
   declare route?: { path?: string };
   declare _tab: Tab;
   declare _pending: number;
+  /** Whether "What was that?" prompts are on; null until known. */
+  declare _promptsOn: boolean | null;
 
   constructor() {
     super();
     this.narrow = false;
     this._tab = "timeline";
     this._pending = 0;
+    this._promptsOn = null;
+  }
+
+  /** The tabs shown: "What was that?" only while prompts are on, or while
+   * some are still waiting from when they were. */
+  get tabs(): [Tab, string][] {
+    const prompts = this._promptsOn === true || this._pending > 0;
+    return TABS.filter(([t]) => t !== "prompts" || prompts);
+  }
+
+  private _optionsRead = false;
+  private async _readOptions(): Promise<void> {
+    if (!this.hass) return;
+    const options = await fetchOptions(this.hass).catch(() => null);
+    this._promptsOn = options?.detect ?? null;
+    const pending = await fetchPending(this.hass).catch(() => null);
+    if (pending) this._pending = pending.length;
   }
 
   static styles = css`
@@ -176,6 +202,12 @@ export class AnnotationsPanel extends LitElement {
 
   protected updated(): void {
     void this._openLink();
+    if (this.hass && !this._optionsRead) {
+      this._optionsRead = true;
+      void this._readOptions();
+    }
+    // Hidden while selected (prompts turned off elsewhere): back to Timeline.
+    if (!this.tabs.some(([t]) => t === this._tab)) this._tab = "timeline";
     // Opening the panel catches up with Data Points edits and deletes, which
     // Data Points announces to no one. Nothing happens without it.
     if (this.hass && !this._synced) {
@@ -206,20 +238,21 @@ export class AnnotationsPanel extends LitElement {
   /** WAI-ARIA tabs: ← → move along them (wrapping), Home and End go to
    * the first and last; the tab moved to is shown and focused. */
   private async _tabKey(ev: KeyboardEvent) {
-    const i = TABS.findIndex(([t]) => t === this._tab);
+    const tabs = this.tabs;
+    const i = tabs.findIndex(([t]) => t === this._tab);
     const next =
       ev.key === "ArrowRight"
-        ? (i + 1) % TABS.length
+        ? (i + 1) % tabs.length
         : ev.key === "ArrowLeft"
-          ? (i - 1 + TABS.length) % TABS.length
+          ? (i - 1 + tabs.length) % tabs.length
           : ev.key === "Home"
             ? 0
             : ev.key === "End"
-              ? TABS.length - 1
+              ? tabs.length - 1
               : -1;
     if (next < 0) return;
     ev.preventDefault();
-    this._tab = TABS[next][0];
+    this._tab = tabs[next][0];
     await this.updateComplete;
     this.renderRoot.querySelector<HTMLElement>(`#tab-${this._tab}`)?.focus();
   }
@@ -284,6 +317,8 @@ export class AnnotationsPanel extends LitElement {
       case "settings":
         return html`<annotations-settings
           .hass=${this.hass}
+          @options-changed=${(e: CustomEvent) =>
+            (this._promptsOn = (e.detail as { detect: boolean }).detect)}
         ></annotations-settings>`;
       default:
         return html`<annotations-timeline
@@ -307,7 +342,7 @@ export class AnnotationsPanel extends LitElement {
           aria-label="Annotations"
           @keydown=${(ev: KeyboardEvent) => void this._tabKey(ev)}
         >
-          ${TABS.map(([tab, label]) =>
+          ${this.tabs.map(([tab, label]) =>
             this._tabButton(tab, label, tab === "prompts" ? this._pending : 0)
           )}
         </div>
