@@ -1,0 +1,251 @@
+import { afterEach, describe, expect, it } from "vitest";
+import "./annotations-totals";
+import type { AnnotationsTotals } from "./annotations-totals";
+import { fakeHass, until } from "./test-hass";
+import { amountsText, changeText, chartMetric } from "../lib/totals";
+import type { Totals, TotalsRow } from "../lib/types";
+
+const DAY = 86_400_000;
+const MON = Date.UTC(2026, 11, 7, 6); // Monday, midnight in Chicago
+
+function row(over: Partial<TotalsRow>): TotalsRow {
+  return {
+    key: "shower",
+    label: "Shower",
+    count: 7,
+    one_offs: 0,
+    unpriced: 0,
+    entity_ids: ["sensor.water", "sensor.gas"],
+    amounts: { gal: 140, "ft³": 126 },
+    cost: 3.27,
+    currency: "USD",
+    previous: {
+      count: 5,
+      amounts: { gal: 100, "ft³": 90 },
+      cost: 2.18,
+      currency: "USD",
+    },
+    change: {
+      count: { abs: 2, pct: 40 },
+      cost: { abs: 1.09, pct: 50 },
+      amounts: { gal: { abs: 40, pct: 40 } },
+    },
+    ...over,
+  };
+}
+
+const TOTALS: Totals = {
+  period: "week",
+  start: MON,
+  end: MON + 7 * DAY,
+  previous_start: MON - 7 * DAY,
+  previous_end: MON,
+  include_one_offs: true,
+  currency: "USD",
+  priced: true,
+  rows: [
+    row({}),
+    row({
+      key: "plumber",
+      label: "Plumber",
+      count: 1,
+      one_offs: 1,
+      amounts: { gal: 40 },
+      cost: 0.5,
+      previous: { count: 0, amounts: {}, cost: null, currency: null },
+      change: {
+        count: { abs: 1, pct: null },
+        cost: { abs: 0.5, pct: null },
+        amounts: {},
+      },
+    }),
+    row({
+      key: "__unlabeled__",
+      label: "Unlabeled",
+      unlabeled: true,
+      count: 0,
+      amounts: { gal: 35 },
+      cost: 0.44,
+      previous: { count: 0, amounts: { gal: 30 }, cost: 0.38, currency: "USD" },
+      change: {
+        count: null,
+        cost: { abs: 0.06, pct: 15.8 },
+        amounts: {},
+      },
+    }),
+  ],
+};
+
+async function mount(totals = TOTALS) {
+  const { hass, sendMessagePromise } = fakeHass({
+    "annotations/totals": (msg) => ({
+      ...totals,
+      include_one_offs: msg.include_one_offs,
+      rows: msg.include_one_offs
+        ? totals.rows
+        : totals.rows.filter((r) => !r.one_offs),
+    }),
+  });
+  hass.locale = { language: "en-US" };
+  hass.config = { time_zone: "America/Chicago" };
+  const el = document.createElement("annotations-totals") as AnnotationsTotals;
+  el.hass = hass;
+  document.body.appendChild(el);
+  await until(() => !!el.shadowRoot?.querySelector("tbody tr"), "rows");
+  return { el, sendMessagePromise };
+}
+
+const text = (el: Element) =>
+  (el.shadowRoot!.textContent ?? "").replace(/\s+/g, " ");
+
+afterEach(() => document.body.replaceChildren());
+
+describe("annotations-totals", () => {
+  it("lists each label's count, amounts, cost and change", async () => {
+    const { el, sendMessagePromise } = await mount();
+    expect(sendMessagePromise).toHaveBeenCalledWith(
+      expect.objectContaining({
+        type: "annotations/totals",
+        period: "week",
+        include_one_offs: true,
+      })
+    );
+    const rows = [...el.shadowRoot!.querySelectorAll("tbody tr")].map((r) =>
+      (r.textContent ?? "").replace(/\s+/g, " ").trim()
+    );
+    expect(rows[0]).toContain("Shower");
+    expect(rows[0]).toContain("140 gal · 126 ft³");
+    expect(rows[0]).toContain("$3.27");
+    expect(rows[0]).toContain("+$1.09 (+50%)");
+    expect(rows[0]).toContain("last week: 5× · 100 gal · 90 ft³ · $2.18");
+    expect(rows[1]).toContain("1 one-off");
+    expect(rows[1]).toContain("new");
+    expect(rows[2]).toContain("Unlabeled");
+    expect(rows[2]).toContain("meters' use outside any annotation");
+    expect(text(el)).toContain("Mon, Dec 7 – Sun, Dec 13");
+  });
+
+  it("draws a bar per label with its axis titled and in the currency", async () => {
+    const { el } = await mount();
+    const chart = el.shadowRoot!.querySelector("figure")!;
+    expect(chart.querySelector("figcaption")!.textContent).toContain(
+      "Cost (USD) per label"
+    );
+    expect(chart.querySelector(".axis-title")!.textContent).toBe("Cost (USD)");
+    expect(chart.querySelector(".y-title")!.textContent).toBe("Label");
+    const ticks = [...chart.querySelectorAll(".axis span")].map(
+      (s) => s.textContent
+    );
+    expect(ticks[0]).toBe("$0.00");
+    expect(chart.querySelectorAll(".track")).toHaveLength(3);
+    const widths = [...chart.querySelectorAll<HTMLElement>(".bar")].map((b) =>
+      parseFloat(b.style.width)
+    );
+    // The costliest is the longest, and each is in proportion.
+    expect(widths[0]).toBeGreaterThan(widths[1]);
+    expect(widths[1] / widths[0]).toBeCloseTo(0.5 / 3.27, 2);
+    expect(text(el)).toContain("This week");
+    expect(text(el)).toContain("Previous week");
+  });
+
+  it("leaves one-offs out when unticked", async () => {
+    const { el, sendMessagePromise } = await mount();
+    const box = el.shadowRoot!.querySelector<HTMLInputElement>(".one-offs")!;
+    box.checked = false;
+    box.dispatchEvent(new Event("change"));
+    await until(() => !text(el).includes("Plumber"), "no plumber");
+    expect(sendMessagePromise).toHaveBeenLastCalledWith(
+      expect.objectContaining({ include_one_offs: false })
+    );
+  });
+
+  it("asks for the period chosen, and steps back a period", async () => {
+    const { el, sendMessagePromise } = await mount();
+    const month = [
+      ...el.shadowRoot!.querySelectorAll<HTMLButtonElement>("[role=radio]"),
+    ].find((b) => b.textContent?.trim() === "Month")!;
+    month.click();
+    await until(
+      () => sendMessagePromise.mock.calls.some(([m]) => m.period === "month"),
+      "month"
+    );
+    await until(() => text(el).includes("vs last month"), "month view");
+    el.shadowRoot!.querySelector<HTMLButtonElement>(
+      "[aria-label='Previous month']"
+    )!.click();
+    await until(
+      () =>
+        sendMessagePromise.mock.calls.some(
+          ([m]) => m.period === "month" && m.anchor_ms === MON - (7 * DAY) / 2
+        ),
+      "previous"
+    );
+    const custom = [
+      ...el.shadowRoot!.querySelectorAll<HTMLButtonElement>("[role=radio]"),
+    ].find((b) => b.textContent?.trim() === "Custom")!;
+    custom.click();
+    await until(
+      () =>
+        sendMessagePromise.mock.calls.some(
+          ([m]) =>
+            m.period === "custom" && Number(m.end_ms) > Number(m.start_ms)
+        ),
+      "custom"
+    );
+  });
+
+  it("says how to get costs when no price is set", async () => {
+    const unpriced: Totals = {
+      ...TOTALS,
+      priced: false,
+      rows: [
+        row({
+          cost: null,
+          previous: { ...row({}).previous, cost: null },
+          change: { count: { abs: 2, pct: 40 }, cost: null, amounts: {} },
+        }),
+      ],
+    };
+    const { el } = await mount(unpriced);
+    expect(text(el)).toContain("Set prices in the Energy dashboard");
+    // Not priced and two units: the bars are how many times.
+    expect(el.shadowRoot!.querySelector(".axis-title")!.textContent).toBe(
+      "Times annotated"
+    );
+    expect(text(el)).toContain("+2× (+40%)");
+  });
+});
+
+describe("totals text", () => {
+  it("lists amounts in a steady order", () => {
+    expect(amountsText({ kWh: 10.24, gal: 140, "ft³": 0 })).toBe(
+      "140 gal · 10.2 kWh"
+    );
+  });
+
+  it("says a change with its sign and percent", () => {
+    const f = (n: number) => `$${n.toFixed(2)}`;
+    expect(changeText({ abs: -0.5, pct: -25 }, f, true)).toBe("−$0.50 (−25%)");
+    expect(changeText({ abs: 0, pct: 0 }, f, true)).toBe("no change");
+    expect(changeText({ abs: 2, pct: null }, f, false)).toBe("new");
+  });
+
+  it("charts the amount when nothing is priced and there is one unit", () => {
+    const one: Totals = {
+      ...TOTALS,
+      rows: [
+        row({
+          amounts: { gal: 10 },
+          cost: null,
+          previous: {
+            count: 1,
+            amounts: { gal: 5 },
+            cost: null,
+            currency: null,
+          },
+        }),
+      ],
+    };
+    expect(chartMetric(one).title).toBe("Used (gal)");
+  });
+});

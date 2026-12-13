@@ -3,6 +3,7 @@ import "./components/annotations-list";
 import "./components/annotations-prompts";
 import "./components/annotations-settings";
 import "./components/annotations-library";
+import "./components/annotations-totals";
 import "./components/annotations-timeline";
 import type { AnnotationsTimeline } from "./components/annotations-timeline";
 import { colorScheme } from "./lib/format";
@@ -11,7 +12,7 @@ import { HOUR } from "./lib/timeline";
 import { parseDeepLink } from "./lib/deeplink";
 import type { Annotation, HassLike } from "./lib/types";
 
-type Tab = "timeline" | "prompts" | "list" | "library" | "settings";
+type Tab = "timeline" | "prompts" | "list" | "library" | "totals" | "settings";
 
 /** The sidebar panel. Opens on the timeline graph. */
 export class AnnotationsPanel extends LitElement {
@@ -90,7 +91,7 @@ export class AnnotationsPanel extends LitElement {
       font-size: 0.8em;
       text-align: center;
     }
-    /* A phone: the five tabs fit on one line (none cut off at the edge). */
+    /* A phone: the six tabs fit on one line (none cut off at the edge). */
     @media (max-width: 480px) {
       header {
         padding: 0 4px;
@@ -215,6 +216,10 @@ export class AnnotationsPanel extends LitElement {
           @show-annotation=${(e: CustomEvent) =>
             this._show((e.detail as { annotation: Annotation }).annotation)}
         ></annotations-library>`;
+      case "totals":
+        return html`<annotations-totals
+          .hass=${this.hass}
+        ></annotations-totals>`;
       case "settings":
         return html`<annotations-settings
           .hass=${this.hass}
@@ -241,6 +246,7 @@ export class AnnotationsPanel extends LitElement {
           ${this._tabButton("prompts", "What was that?", this._pending)}
           ${this._tabButton("list", "List")}
           ${this._tabButton("library", "Library")}
+          ${this._tabButton("totals", "Totals")}
           ${this._tabButton("settings", "Settings")}
         </div>
       </header>

@@ -1,0 +1,591 @@
+import { LitElement, css, html, nothing } from "lit";
+import { CHANGED_EVENT, fetchTotals } from "../lib/api";
+import { dateText, timeOpts } from "../lib/axis";
+import { formatCost } from "../lib/format";
+import {
+  amountsText,
+  changeText,
+  chartMetric,
+  chartScale,
+  costText,
+  type ChartMetric,
+} from "../lib/totals";
+import type { HassLike, Totals, TotalsPeriod, TotalsRow } from "../lib/types";
+import { buttonStyles } from "./shared-styles";
+
+const DAY = 86_400_000;
+const PERIODS: Array<[TotalsPeriod, string]> = [
+  ["day", "Day"],
+  ["week", "Week"],
+  ["month", "Month"],
+  ["custom", "Custom"],
+];
+
+/** "YYYY-MM-DD" in the browser's zone, for date inputs. */
+function dateInput(ms: number): string {
+  const d = new Date(ms);
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+}
+
+/** Totals per label over a day, week, month or custom period: how many,
+ * how much each meter used and what it cost at the Energy dashboard's
+ * prices, beside the period before, with a bar per label. */
+export class AnnotationsTotals extends LitElement {
+  static properties = {
+    hass: { attribute: false },
+    _period: { state: true },
+    _anchor: { state: true },
+    _from: { state: true },
+    _to: { state: true },
+    _oneOffs: { state: true },
+    _totals: { state: true },
+    _error: { state: true },
+  };
+
+  declare hass?: HassLike;
+  declare _period: TotalsPeriod;
+  /** A time inside the period shown (‹ › move it). */
+  declare _anchor: number;
+  /** A custom period's first and last day, "YYYY-MM-DD". */
+  declare _from: string;
+  declare _to: string;
+  declare _oneOffs: boolean;
+  declare _totals: Totals | null;
+  declare _error: string;
+  private _asked = "";
+  private _unsubscribe?: () => void;
+
+  constructor() {
+    super();
+    this._period = "week";
+    this._anchor = Date.now();
+    this._to = dateInput(Date.now());
+    this._from = dateInput(Date.now() - 29 * DAY);
+    this._oneOffs = true;
+    this._totals = null;
+    this._error = "";
+  }
+
+  static styles = [
+    buttonStyles,
+    css`
+      :host {
+        display: block;
+        padding: 12px 16px 16px;
+        container-type: inline-size;
+      }
+      .controls {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px 12px;
+        align-items: center;
+      }
+      [role="radiogroup"] {
+        display: inline-flex;
+        gap: 4px;
+      }
+      [role="radio"][aria-checked="true"] {
+        background: var(--primary-color, #03a9f4);
+        border-color: var(--primary-color, #03a9f4);
+        color: var(--text-primary-color, #fff);
+      }
+      .nav {
+        display: inline-flex;
+        gap: 4px;
+        align-items: center;
+      }
+      .nav .range {
+        min-width: 9em;
+        text-align: center;
+        font-weight: 500;
+      }
+      label.check {
+        display: inline-flex;
+        gap: 4px;
+        align-items: center;
+      }
+      .note {
+        margin: 8px 0 0;
+        font-size: 0.9em;
+      }
+      figure {
+        margin: 16px 0 8px;
+      }
+      figcaption {
+        font-weight: 500;
+        margin-bottom: 6px;
+      }
+      .legend {
+        display: flex;
+        gap: 12px;
+        font-size: 0.85em;
+        margin-bottom: 6px;
+      }
+      .swatch {
+        display: inline-block;
+        width: 10px;
+        height: 10px;
+        border-radius: 2px;
+        margin-right: 4px;
+        vertical-align: -1px;
+      }
+      .chart {
+        display: grid;
+        grid-template-columns: minmax(5em, 9em) 1fr;
+        column-gap: 8px;
+        row-gap: 6px;
+        align-items: center;
+      }
+      .chart .name {
+        text-align: right;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+        font-size: 0.9em;
+      }
+      .track {
+        position: relative;
+        height: 22px;
+      }
+      .bar,
+      .before {
+        position: absolute;
+        left: 0;
+        border-radius: 0 4px 4px 0;
+      }
+      .bar {
+        top: 0;
+        height: 14px;
+        background: var(--primary-color, #03a9f4);
+      }
+      .before {
+        top: 16px;
+        height: 4px;
+        background: var(--secondary-text-color, #888);
+        opacity: 0.55;
+      }
+      .unlabeled .bar {
+        background: var(--disabled-text-color, #bdbdbd);
+      }
+      .value {
+        position: absolute;
+        top: -1px;
+        font-size: 0.8em;
+        white-space: nowrap;
+        padding-left: 4px;
+      }
+      .axis {
+        position: relative;
+        height: 1.4em;
+        border-top: 1px solid var(--divider-color, #ccc);
+        font-size: 0.78em;
+        color: var(--secondary-text-color);
+      }
+      .axis span {
+        position: absolute;
+        top: 2px;
+        transform: translateX(-50%);
+        white-space: nowrap;
+      }
+      .axis span:first-child {
+        transform: none;
+      }
+      .axis-title {
+        grid-column: 2;
+        text-align: center;
+        font-size: 0.8em;
+        color: var(--secondary-text-color);
+      }
+      .y-title {
+        font-size: 0.8em;
+        color: var(--secondary-text-color);
+        text-align: right;
+      }
+      table {
+        width: 100%;
+        border-collapse: collapse;
+        margin-top: 12px;
+      }
+      th,
+      td {
+        padding: 6px 8px 6px 0;
+        text-align: left;
+        vertical-align: top;
+      }
+      th {
+        font-weight: 500;
+        font-size: 0.85em;
+        color: var(--secondary-text-color);
+        border-bottom: 1px solid var(--divider-color, #ddd);
+      }
+      td.num,
+      th.num {
+        text-align: right;
+        white-space: nowrap;
+      }
+      tr.unlabeled td {
+        color: var(--secondary-text-color);
+        font-style: italic;
+      }
+      .sub {
+        display: block;
+        font-size: 0.85em;
+        color: var(--secondary-text-color);
+        font-style: normal;
+      }
+      .used-inline {
+        display: none;
+      }
+      .up {
+        color: var(--error-color, #db4437);
+      }
+      .down {
+        color: var(--success-color, #43a047);
+      }
+      /* A phone: what was used goes under the label. */
+      @container (max-width: 560px) {
+        .used-col {
+          display: none;
+        }
+        .used-inline {
+          display: block;
+        }
+        .chart {
+          grid-template-columns: minmax(4em, 6.5em) 1fr;
+        }
+      }
+    `,
+  ];
+
+  connectedCallback(): void {
+    super.connectedCallback();
+    void this._subscribe();
+  }
+
+  disconnectedCallback(): void {
+    super.disconnectedCallback();
+    this._unsubscribe?.();
+    this._unsubscribe = undefined;
+  }
+
+  private async _subscribe() {
+    const subscribe = this.hass?.connection.subscribeEvents;
+    if (!subscribe || this._unsubscribe) return;
+    try {
+      this._unsubscribe = await subscribe.call(
+        this.hass!.connection,
+        () => void this.reload(true),
+        CHANGED_EVENT
+      );
+    } catch {
+      // Not allowed for non-admins; changing the period reloads anyway.
+    }
+  }
+
+  private _query() {
+    if (this._period === "custom") {
+      const start = new Date(`${this._from}T00:00`).getTime();
+      const end = new Date(`${this._to}T00:00`).getTime() + DAY;
+      return {
+        period: this._period,
+        start_ms: start,
+        end_ms: Math.max(end, start + DAY),
+        include_one_offs: this._oneOffs,
+      };
+    }
+    return {
+      period: this._period,
+      anchor_ms: Math.round(this._anchor),
+      include_one_offs: this._oneOffs,
+    };
+  }
+
+  protected updated(): void {
+    if (!this._unsubscribe) void this._subscribe();
+    void this.reload();
+  }
+
+  /** Fetch the totals for the period chosen (again with `force`). */
+  async reload(force = false): Promise<void> {
+    if (!this.hass) return;
+    const query = this._query();
+    const key = JSON.stringify(query);
+    if (key === this._asked && !force) return;
+    this._asked = key;
+    try {
+      const totals = await fetchTotals(this.hass, query);
+      if (key !== this._asked) return;
+      this._totals = totals;
+      this._error = "";
+    } catch (err) {
+      this._error = err instanceof Error ? err.message : String(err);
+    }
+  }
+
+  private _step(direction: -1 | 1) {
+    const t = this._totals;
+    if (!t) return;
+    // Into the middle of the period before or after.
+    this._anchor =
+      direction < 0
+        ? (t.previous_start + t.previous_end) / 2
+        : t.end + (t.end - t.start) / 2;
+  }
+
+  private _rangeText(start: number, end: number): string {
+    const opts = timeOpts(this.hass);
+    const last = end - 1;
+    if (this._period === "day") return dateText(start, opts);
+    if (this._period === "month")
+      return new Intl.DateTimeFormat(opts.language, {
+        month: "long",
+        year: "numeric",
+        timeZone: opts.timeZone,
+      }).format(start);
+    return `${dateText(start, opts)} – ${dateText(last, opts)}`;
+  }
+
+  private _periodWord(): string {
+    return { day: "day", week: "week", month: "month", custom: "period" }[
+      this._period
+    ];
+  }
+
+  private _controls() {
+    const t = this._totals;
+    const now = Date.now();
+    return html`<div class="controls">
+      <div role="radiogroup" aria-label="Period">
+        ${PERIODS.map(
+          ([value, text]) =>
+            html`<button
+              role="radio"
+              aria-checked=${this._period === value ? "true" : "false"}
+              @click=${() => {
+                this._period = value;
+                this._anchor = Date.now();
+              }}
+            >
+              ${text}
+            </button>`
+        )}
+      </div>
+      ${this._period === "custom"
+        ? html`<label
+              >From
+              <input
+                type="date"
+                .value=${this._from}
+                max=${this._to}
+                @change=${(e: Event) =>
+                  (this._from = (e.target as HTMLInputElement).value)}
+            /></label>
+            <label
+              >to
+              <input
+                type="date"
+                .value=${this._to}
+                min=${this._from}
+                @change=${(e: Event) =>
+                  (this._to = (e.target as HTMLInputElement).value)}
+            /></label>`
+        : html`<div class="nav">
+            <button
+              class="quiet"
+              title=${`Previous ${this._periodWord()}`}
+              aria-label=${`Previous ${this._periodWord()}`}
+              @click=${() => this._step(-1)}
+            >
+              ‹
+            </button>
+            <span class="range"
+              >${t ? this._rangeText(t.start, t.end) : "…"}</span
+            >
+            <button
+              class="quiet"
+              title=${`Next ${this._periodWord()}`}
+              aria-label=${`Next ${this._periodWord()}`}
+              ?disabled=${!t || t.end > now}
+              @click=${() => this._step(1)}
+            >
+              ›
+            </button>
+          </div>`}
+      <label class="check"
+        ><input
+          type="checkbox"
+          class="one-offs"
+          .checked=${this._oneOffs}
+          @change=${(e: Event) =>
+            (this._oneOffs = (e.target as HTMLInputElement).checked)}
+        />Include one-offs</label
+      >
+    </div>`;
+  }
+
+  private _chart(t: Totals, metric: ChartMetric) {
+    const rows = t.rows.filter(
+      (r) =>
+        (metric.kind !== "count" || !r.unlabeled) &&
+        (metric.value(r) > 0 || metric.value(r.previous) > 0)
+    );
+    if (!rows.length) return nothing;
+    const { ticks, max } = chartScale(rows, metric);
+    const pct = (v: number) => `${Math.min(100, (v / max) * 100)}%`;
+    const word = this._periodWord();
+    return html`<figure aria-label=${`${metric.title} per label`}>
+      <figcaption>${metric.title} per label</figcaption>
+      <div class="legend" aria-hidden="true">
+        <span
+          ><span
+            class="swatch"
+            style="background: var(--primary-color, #03a9f4)"
+          ></span
+          >This ${word}</span
+        >
+        <span
+          ><span
+            class="swatch"
+            style="background: var(--secondary-text-color, #888); opacity: 0.55"
+          ></span
+          >Previous ${word}</span
+        >
+      </div>
+      <div class="chart">
+        <span class="y-title">Label</span><span></span>
+        ${rows.map((r) => {
+          const now = metric.value(r);
+          const before = metric.value(r.previous);
+          const tip = `${r.label}: ${metric.format(now)} this ${word}, ${metric.format(before)} the ${word} before`;
+          return html`<span class="name" title=${r.label}>${r.label}</span>
+            <div
+              class="track ${r.unlabeled ? "unlabeled" : ""}"
+              title=${tip}
+              role="img"
+              aria-label=${tip}
+            >
+              <div class="bar" style="width: ${pct(now)}"></div>
+              <div class="before" style="width: ${pct(before)}"></div>
+              <span
+                class="value"
+                style="left: min(${pct(now)}, calc(100% - 4.5em))"
+                >${metric.format(now)}</span
+              >
+            </div>`;
+        })}
+        <span></span>
+        <div class="axis" aria-hidden="true">
+          ${ticks.map(
+            (v) =>
+              html`<span style="left: ${pct(v)}">${metric.format(v)}</span>`
+          )}
+        </div>
+        <span class="axis-title">${metric.title}</span>
+      </div>
+    </figure>`;
+  }
+
+  private _row(r: TotalsRow, word: string) {
+    const locale = this.hass?.locale?.language;
+    const had = r.previous.count > 0 || r.previous.cost != null;
+    const cost = costText(r, locale);
+    const change = r.change.cost
+      ? changeText(
+          r.change.cost,
+          (n) =>
+            formatCost(n, r.currency ?? r.previous.currency ?? "USD", locale),
+          r.previous.cost != null
+        )
+      : r.unlabeled
+        ? ""
+        : changeText(r.change.count, (n) => `${n}×`, had);
+    const direction =
+      (r.change.cost?.abs ?? r.change.count?.abs ?? 0) > 0 ? "up" : "down";
+    const used = amountsText(r.amounts, locale);
+    const before = [
+      r.unlabeled ? "" : `${r.previous.count}×`,
+      amountsText(r.previous.amounts, locale),
+      costText(r.previous, locale),
+    ]
+      .filter((p) => p)
+      .join(" · ");
+    return html`<tr class=${r.unlabeled ? "unlabeled" : ""}>
+      <td>
+        ${r.label}
+        ${r.one_offs
+          ? html`<span class="sub"
+              >${r.one_offs} one-off${r.one_offs === 1 ? "" : "s"}</span
+            >`
+          : nothing}
+        ${r.unlabeled
+          ? html`<span class="sub">meters' use outside any annotation</span>`
+          : nothing}
+        <span class="sub used-inline">${used}</span>
+      </td>
+      <td class="num">${r.unlabeled ? "" : r.count}</td>
+      <td class="used-col">${used || html`<span class="muted">—</span>`}</td>
+      <td class="num">
+        ${cost || html`<span class="muted">—</span>`}
+        ${r.unpriced && cost
+          ? html`<span class="sub" title="Some have no price"
+              >+${r.unpriced} unpriced</span
+            >`
+          : nothing}
+      </td>
+      <td class="num">
+        ${change
+          ? html`<span
+              class=${r.change.cost && change !== "no change" ? direction : ""}
+              >${change}</span
+            >`
+          : nothing}
+        ${before
+          ? html`<span class="sub">last ${word}: ${before}</span>`
+          : nothing}
+      </td>
+    </tr>`;
+  }
+
+  render() {
+    if (!this.hass) return nothing;
+    const t = this._totals;
+    const locale = this.hass.locale?.language;
+    const word = this._periodWord();
+    return html`${this._controls()}
+    ${this._error
+      ? html`<p class="error">${this._error}</p>`
+      : !t
+        ? html`<p class="muted">Loading…</p>`
+        : html`<p class="note muted">
+              Compared with
+              ${this._rangeText(t.previous_start, t.previous_end)}.
+              ${t.priced
+                ? "Costs are at the Energy dashboard's prices when each happened (grid price for electricity)."
+                : "Set prices in the Energy dashboard to see costs."}
+            </p>
+            ${t.rows.length
+              ? html`${this._chart(t, chartMetric(t, locale))}
+                  <table>
+                    <thead>
+                      <tr>
+                        <th>Label</th>
+                        <th class="num">Times</th>
+                        <th class="used-col">Used</th>
+                        <th class="num">Cost</th>
+                        <th class="num">vs last ${word}</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      ${t.rows.map((r) => this._row(r, word))}
+                    </tbody>
+                  </table>`
+              : html`<p class="muted">
+                  Nothing annotated this ${word} or the one before.
+                </p>`}`}`;
+  }
+}
+
+if (!customElements.get("annotations-totals")) {
+  customElements.define("annotations-totals", AnnotationsTotals);
+}
