@@ -1163,9 +1163,10 @@ export class AnnotationsTimeline extends LitElement {
 
   private _removeEntity(id: string) {
     if (this._viewRows && this._view) {
+      // Only the charts change; the saved view stays as it was until
+      // Save ("modified · Save / Revert").
       this._viewRows = this._viewRows.filter((e) => e !== id);
       this._added = this._added.filter((e) => e !== id);
-      this._views = saveView({ name: this._view, rows: this._viewRows });
       return;
     }
     this._added = this._added.filter((e) => e !== id);
@@ -1180,7 +1181,6 @@ export class AnnotationsTimeline extends LitElement {
     if (this._viewRows && this._view) {
       const rows = this._viewRows;
       this._viewRows = [...rows, ...ids.filter((id) => !rows.includes(id))];
-      this._views = saveView({ name: this._view, rows: this._viewRows });
     } else {
       this._removed = this._removed.filter((e) => !ids.includes(e));
       this._added = [
@@ -1214,6 +1214,44 @@ export class AnnotationsTimeline extends LitElement {
       this._loadRows();
     }
     setLastView(this._view);
+  }
+
+  /** Whether the charts differ from the saved view they came from. */
+  viewModified(): boolean {
+    if (!this._view || !this._viewRows) return false;
+    const saved = this._views.find((v) => v.name === this._view);
+    if (!saved) return false;
+    const now = this.rows();
+    return (
+      now.length !== saved.rows.length ||
+      now.some((id) => !saved.rows.includes(id))
+    );
+  }
+
+  /** Save the charts into the view they came from. */
+  saveViewChanges(): void {
+    if (!this._view) return;
+    this._viewRows = this.rows();
+    this._views = saveView({ name: this._view, rows: this._viewRows });
+  }
+
+  /** Back to the charts the view was saved with. */
+  revertView(): void {
+    if (this._view) this._useView(this._view);
+  }
+
+  /** Take every chart away (in a view, until it is saved or reverted). */
+  clearCharts(): void {
+    if (this._viewRows && this._view) {
+      this._viewRows = [];
+      this._added = [];
+      return;
+    }
+    const rows = this.rows();
+    this._added = [];
+    this._removed = [...new Set([...this._removed, ...rows])];
+    this._focus = null;
+    this._saveRows();
   }
 
   private _saveAsView(name: string) {
@@ -1277,16 +1315,35 @@ export class AnnotationsTimeline extends LitElement {
               Save view
             </button>`
         : this._view
-          ? html`<button
-              class="quiet delete-view"
-              title="Delete the view “${this._view}” (the charts stay)"
-              @click=${() => {
-                this._views = deleteView(this._view!);
-                this._useView(null);
-              }}
-            >
-              Delete view
-            </button>`
+          ? html`${this.viewModified()
+                ? html`<span class="muted view-modified"
+                    >modified ·
+                    <button
+                      class="quiet save-view-changes"
+                      title="Save these charts as “${this._view}”"
+                      @click=${() => this.saveViewChanges()}
+                    >
+                      Save
+                    </button>
+                    /
+                    <button
+                      class="quiet revert-view"
+                      title="Back to the charts “${this._view}” was saved with"
+                      @click=${() => this.revertView()}
+                    >
+                      Revert
+                    </button></span
+                  >`
+                : nothing}<button
+                class="quiet delete-view"
+                title="Delete the view “${this._view}” (the charts stay)"
+                @click=${() => {
+                  this._views = deleteView(this._view!);
+                  this._useView(null);
+                }}
+              >
+                Delete view
+              </button>`
           : nothing}
     </span>`;
   }
@@ -1791,6 +1848,7 @@ export class AnnotationsTimeline extends LitElement {
                   .annotated=${entitiesWithAnnotations(this._annotations)}
                   @add-entities=${(e: CustomEvent) =>
                     this.addEntities((e.detail as { ids: string[] }).ids)}
+                  @clear-charts=${() => this.clearCharts()}
                   @close=${() => (this._adding = false)}
                 ></annotations-entity-picker>`
               : nothing}
@@ -1804,6 +1862,15 @@ export class AnnotationsTimeline extends LitElement {
                     + Add entity
                   </button>`}
               ${this._renderViews()}
+              ${rows.length
+                ? html`<button
+                    class="quiet clear-charts"
+                    title="Take every chart away"
+                    @click=${() => this.clearCharts()}
+                  >
+                    Clear charts
+                  </button>`
+                : nothing}
               ${this._addError
                 ? html`<span class="error" role="alert"
                     >${this._addError}</span

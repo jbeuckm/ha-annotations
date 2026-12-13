@@ -216,4 +216,60 @@ describe("adding entities and views", () => {
     const again = await mount();
     expect(again.el["_view"]).toBe("Utilities");
   });
+
+  it("changes the charts of a view without rewriting it until Save", async () => {
+    const { el } = await mount();
+    el.addEntities(["sensor.gas", "sensor.water"]);
+    el["_saveAsView"]("Utilities");
+    await el.updateComplete;
+    // Hiding a chart leaves the saved view as it was.
+    el["_removeEntity"]("sensor.water");
+    await el.updateComplete;
+    expect(el.rows()).toEqual(["sensor.gas"]);
+    expect(el["_views"][0].rows).toHaveLength(2);
+    expect(el.viewModified()).toBe(true);
+    const note = el.shadowRoot!.querySelector(".view-modified");
+    expect(note?.textContent).toContain("modified");
+    // Revert brings it back …
+    (note!.querySelector("button.revert-view") as HTMLButtonElement).click();
+    await el.updateComplete;
+    expect(el.rows().sort()).toEqual(["sensor.gas", "sensor.water"]);
+    expect(el.viewModified()).toBe(false);
+    // … and Save keeps the change.
+    el["_removeEntity"]("sensor.water");
+    await el.updateComplete;
+    (
+      el.shadowRoot!.querySelector("button.save-view-changes") as HTMLElement
+    ).click();
+    await el.updateComplete;
+    expect(el["_views"][0].rows).toEqual(["sensor.gas"]);
+    expect(el.viewModified()).toBe(false);
+  });
+
+  it("clears every chart at once", async () => {
+    const { el } = await mount();
+    el.addEntities(["sensor.gas", "sensor.water"]);
+    await until(() => charts(el).length === 2, "two charts");
+    (
+      el.shadowRoot!.querySelector("button.clear-charts") as HTMLButtonElement
+    ).click();
+    await el.updateComplete;
+    expect(el.rows()).toEqual([]);
+  });
+
+  it("ticks a picker row wherever it is clicked", async () => {
+    const { el } = await mount();
+    el["_adding"] = true;
+    await el.updateComplete;
+    const picker = el.shadowRoot!.querySelector(
+      "annotations-entity-picker"
+    ) as EntityPicker;
+    await picker.updateComplete;
+    const row = picker.shadowRoot!.querySelector(
+      "li[role=option] .sub"
+    ) as HTMLElement;
+    row.click();
+    await picker.updateComplete;
+    expect(picker._ticked).toHaveLength(1);
+  });
 });
