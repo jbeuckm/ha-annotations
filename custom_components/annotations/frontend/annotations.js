@@ -4054,7 +4054,7 @@ var ci = class extends D {
         min-width: 0;
         max-width: 100%;
       }
-      .grid > label > input,
+      .grid > label > input:not([type="checkbox"]),
       .grid > label > textarea {
         width: 100%;
       }
@@ -5288,7 +5288,7 @@ var fi = class extends D {
 	}
 	go(e, t = this._focus) {
 		let n = t !== this._focus;
-		this.range = e, this._focus = t, this._rolling = yi(e, Date.now()), this._writeHash(n);
+		this.range = e, this._focus = t, this._rolling = bi(e, Date.now()), this._writeHash(n);
 	}
 	_writeHash(e) {
 		if (!this.syncUrl) return;
@@ -5310,7 +5310,7 @@ var fi = class extends D {
 		if (e === this._hash) return;
 		this._hash = e;
 		let t = Ar(e, Date.now());
-		t.range && (this.range = t.range), this._rolling = t.range ? yi(t.range, Date.now()) : this._rolling, this._focus = t.focus, t.focus && this._plot(t.focus);
+		t.range && (this.range = t.range), this._rolling = t.range ? bi(t.range, Date.now()) : this._rolling, this._focus = t.focus, t.focus && this._plot(t.focus);
 	}
 	async _setFull(e) {
 		this._full = e;
@@ -5521,7 +5521,7 @@ var fi = class extends D {
 	}
 	_newAnnotation(e) {
 		this._editorAt = e, this._openedEditor = !0, this._draft = {
-			start: bi(this.range, Date.now()),
+			start: xi(this.range, Date.now()),
 			end: null,
 			label: "",
 			note: "",
@@ -5915,7 +5915,7 @@ var fi = class extends D {
 			minute: "2-digit",
 			hour12: l.hour12,
 			timeZone: l.timeZone
-		}), [d, f] = [R(t.from, l.timeZone), R(t.to, l.timeZone)], p = d.y === f.y && d.mo === f.mo && d.d === f.d, m = yi(t, Date.now()) ? `Last ${H(s)} · ${u(t.from, !0)} – now` : `${u(t.from, !0)} – ${u(t.to, !p)}`, h = (e) => e.start_ms <= t.to && e.end_ms >= t.from;
+		}), [d, f] = [R(t.from, l.timeZone), R(t.to, l.timeZone)], p = d.y === f.y && d.mo === f.mo && d.d === f.d, m = bi(t, Date.now()) ? `Last ${yi(s)} · ${u(t.from, !0)} – now` : `${u(t.from, !0)} – ${u(t.to, !p)}`, h = (e) => e.start_ms <= t.to && e.end_ms >= t.from;
 		return x`<nav aria-label="Period">
         ${Wt.map((e) => x`<button
               aria-pressed=${Math.abs(s - e.ms) < 6e4 ? "true" : "false"}
@@ -6142,16 +6142,20 @@ function vi(e, t) {
 		}
 	}), n;
 }
-function yi(e, t) {
-	return Math.abs(e.to - t) < 9e4;
+function yi(e) {
+	let t = Math.round(e / 36e5);
+	return t >= 48 && t % 24 == 0 ? `${t / 24} d` : t >= 1 && Math.abs(e - t * 36e5) < 6e4 ? `${t} h` : H(e);
 }
 function bi(e, t) {
+	return Math.abs(e.to - t) < 9e4;
+}
+function xi(e, t) {
 	let n = t >= e.from && t <= e.to + 3e5 ? t : e.to;
 	return Math.floor(Math.min(n, t) / 6e4) * 6e4;
 }
 customElements.get("annotations-timeline") || customElements.define("annotations-timeline", fi);
 // src/panel.ts
-var xi = class extends D {
+var Si = class extends D {
 	static {
 		this.properties = {
 			hass: { attribute: !1 },
@@ -6335,9 +6339,9 @@ var xi = class extends D {
       </main>`;
 	}
 };
-customElements.get("annotations-panel") || customElements.define("annotations-panel", xi);
+customElements.get("annotations-panel") || customElements.define("annotations-panel", Si);
 // src/card.ts
-var Si = class extends D {
+var Ci = class extends D {
 	static {
 		this.properties = {
 			hass: { attribute: !1 },
@@ -6383,15 +6387,15 @@ var Si = class extends D {
     </ha-card>`;
 	}
 };
-customElements.get("annotations-card") || customElements.define("annotations-card", Si);
-var Ci = window;
-Ci.customCards = Ci.customCards ?? [], Ci.customCards.some((e) => e.type === "annotations-card") || Ci.customCards.push({
+customElements.get("annotations-card") || customElements.define("annotations-card", Ci);
+var wi = window;
+wi.customCards = wi.customCards ?? [], wi.customCards.some((e) => e.type === "annotations-card") || wi.customCards.push({
 	type: "annotations-card",
 	name: "Annotations",
 	description: "History with annotations as bands; drag to annotate."
 });
 // src/components/quick-annotate.ts
-async function wi(e, t, n = Date.now()) {
+async function Ti(e, t, n = Date.now()) {
 	let r = I(e), i = W(e, t), a = (e, t, n) => [e, V(t, n, r)].filter((e) => e).join(" · ");
 	if (/^(sensor|number|input_number)\./.test(t)) {
 		try {
@@ -6407,7 +6411,7 @@ async function wi(e, t, n = Date.now()) {
 			}
 		} catch {}
 		try {
-			let r = Di((await At(e, [t], n - 216e5, n))[t] ?? [], G(e, t));
+			let r = Oi((await At(e, [t], n - 216e5, n))[t] ?? [], G(e, t));
 			if (r) {
 				let n = G(e, t) ? K(r.amount, i) : `${r.amount > 0 ? "+" : "−"}${K(Math.abs(r.amount), i)}`;
 				return {
@@ -6428,16 +6432,16 @@ async function wi(e, t, n = Date.now()) {
 		text: `${c ? `${c} since ` : ""}${B(s, r)}`
 	};
 }
-var Ti = 6e5, Ei = 36e5;
-function Di(e, t) {
+var Ei = 6e5, Di = 36e5;
+function Oi(e, t) {
 	let n = e.length - 1;
 	if (t) {
 		let t = [];
 		for (let n = 1; n < e.length; n++) e[n][1] > e[n - 1][1] && t.push(n);
 		if (!t.length) return null;
 		let n = t.length - 1, r = t[n], i = e[r][0];
-		for (; n > 0 && e[t[n]][0] - e[t[n - 1]][0] <= Ti && i - e[t[n - 1]][0] <= Ei;) n--;
-		let a = t[n], o = e[a - 1], s = e[a][0] - o[0] <= Ti ? o[0] : e[a][0], c = Math.round((e[r][1] - o[1]) * 1e3) / 1e3;
+		for (; n > 0 && e[t[n]][0] - e[t[n - 1]][0] <= Ei && i - e[t[n - 1]][0] <= Di;) n--;
+		let a = t[n], o = e[a - 1], s = e[a][0] - o[0] <= Ei ? o[0] : e[a][0], c = Math.round((e[r][1] - o[1]) * 1e3) / 1e3;
 		return c > 0 ? {
 			start: s,
 			end: i,
@@ -6451,7 +6455,7 @@ function Di(e, t) {
 		amount: Math.round((e[n][1] - e[n - 1][1]) * 1e3) / 1e3
 	};
 }
-var Oi = class extends D {
+var ki = class extends D {
 	static {
 		this.properties = {
 			hass: { attribute: !1 },
@@ -6558,7 +6562,7 @@ var Oi = class extends D {
 	async show() {
 		await this.updateComplete, this.renderRoot.querySelector("dialog")?.showModal?.(), this.renderRoot.querySelector("input[name=label]")?.focus();
 		let e = this.hass;
-		e && (bt(e).then((e) => this._labels = e.labels.slice(0, 8)).catch(() => void 0), this.entityId ? (this._last = await wi(e, this.entityId).catch(() => null), this._when === "now" && this._last?.amount != null && Date.now() - (this._last.end ?? this._last.start) <= 9e5 && (this._when = "last")) : this._last = null);
+		e && (bt(e).then((e) => this._labels = e.labels.slice(0, 8)).catch(() => void 0), this.entityId ? (this._last = await Ti(e, this.entityId).catch(() => null), this._when === "now" && this._last?.amount != null && Date.now() - (this._last.end ?? this._last.start) <= 9e5 && (this._when = "last")) : this._last = null);
 	}
 	close() {
 		this.renderRoot.querySelector("dialog")?.close?.(), this.remove();
@@ -6595,7 +6599,7 @@ var Oi = class extends D {
 					tags: Nn(this._tags),
 					entity_ids: this.entityId ? [this.entityId] : [],
 					amount: i
-				}), Ai(`Annotated “${t}”`), this.close();
+				}), ji(`Annotated “${t}”`), this.close();
 			} catch (e) {
 				this._error = e?.message ?? "Couldn't save.";
 			} finally {
@@ -6617,7 +6621,7 @@ var Oi = class extends D {
 	_openPanel(e) {
 		e.preventDefault();
 		let t = this._panelLink();
-		this.close(), ki(t);
+		this.close(), Ai(t);
 	}
 	render() {
 		let e = this.hass;
@@ -6755,23 +6759,23 @@ var Oi = class extends D {
     </dialog>`;
 	}
 };
-function ki(e) {
+function Ai(e) {
 	window.history.pushState(null, "", e), window.dispatchEvent(new CustomEvent("location-changed", { detail: { replace: !1 } }));
 }
-function Ai(e) {
+function ji(e) {
 	document.querySelector("home-assistant")?.dispatchEvent(new CustomEvent("hass-notification", {
 		detail: { message: e },
 		bubbles: !0,
 		composed: !0
 	}));
 }
-customElements.get("annotations-quick-annotate") || customElements.define("annotations-quick-annotate", Oi);
-function ji(e, t, n = "") {
+customElements.get("annotations-quick-annotate") || customElements.define("annotations-quick-annotate", ki);
+function Mi(e, t, n = "") {
 	let r = document.createElement("annotations-quick-annotate");
 	return r.hass = e, r.entityId = t, r.label = n, document.body.appendChild(r), r.show(), r;
 }
 // src/features.ts
-var Mi = "annotations-annotate-feature", Ni = "annotations-annotate-card", Pi = class extends D {
+var Ni = "annotations-annotate-feature", Pi = "annotations-annotate-card", Fi = class extends D {
 	static {
 		this.properties = {
 			hass: { attribute: !1 },
@@ -6780,7 +6784,7 @@ var Mi = "annotations-annotate-feature", Ni = "annotations-annotate-card", Pi = 
 		};
 	}
 	static getStubConfig() {
-		return { type: `custom:${Mi}` };
+		return { type: `custom:${Ni}` };
 	}
 	setConfig(e) {
 		if (!e) throw Error("Invalid configuration");
@@ -6821,7 +6825,7 @@ var Mi = "annotations-annotate-feature", Ni = "annotations-annotate-card", Pi = 
   `;
 	}
 	_open(e) {
-		e.stopPropagation(), this.hass && ji(this.hass, this.context?.entity_id ?? null, this._config?.label ?? "");
+		e.stopPropagation(), this.hass && Mi(this.hass, this.context?.entity_id ?? null, this._config?.label ?? "");
 	}
 	render() {
 		let e = this.context?.entity_id, t = this.hass && e ? U(this.hass, e) : "";
@@ -6833,7 +6837,7 @@ var Mi = "annotations-annotate-feature", Ni = "annotations-annotate-card", Pi = 
       Annotate
     </button>`;
 	}
-}, Fi = class extends D {
+}, Ii = class extends D {
 	static {
 		this.properties = {
 			hass: { attribute: !1 },
@@ -6841,7 +6845,7 @@ var Mi = "annotations-annotate-feature", Ni = "annotations-annotate-card", Pi = 
 		};
 	}
 	static getStubConfig() {
-		return { type: `custom:${Ni}` };
+		return { type: `custom:${Pi}` };
 	}
 	setConfig(e) {
 		if (!e) throw Error("Invalid configuration");
@@ -6903,7 +6907,7 @@ var Mi = "annotations-annotate-feature", Ni = "annotations-annotate-card", Pi = 
 		return x`<ha-card>
       <button
         aria-label="Annotate ${r}"
-        @click=${() => ji(e, n, t.label ?? "")}
+        @click=${() => Mi(e, n, t.label ?? "")}
       >
         <ha-icon icon=${t.icon ?? "mdi:tag-plus-outline"}></ha-icon>
         <span class="what"
@@ -6916,11 +6920,11 @@ var Mi = "annotations-annotate-feature", Ni = "annotations-annotate-card", Pi = 
     </ha-card>`;
 	}
 };
-customElements.get("annotations-annotate-feature") || customElements.define(Mi, Pi), customElements.get("annotations-annotate-card") || customElements.define(Ni, Fi);
-function Ii(e = window) {
+customElements.get("annotations-annotate-feature") || customElements.define(Ni, Fi), customElements.get("annotations-annotate-card") || customElements.define(Pi, Ii);
+function Li(e = window) {
 	let t = e.customCardFeatures ??= [];
 	t.some((e) => e.type === "annotations-annotate-feature") || t.push({
-		type: Mi,
+		type: Ni,
 		name: "Annotate",
 		configurable: !1,
 		isSupported: (e, t) => !!t?.entity_id,
@@ -6928,9 +6932,9 @@ function Ii(e = window) {
 	});
 	let n = e.customCards ??= [];
 	n.some((e) => e.type === "annotations-annotate-card") || n.push({
-		type: Ni,
+		type: Pi,
 		name: "Annotate button",
 		description: "One button to annotate an entity (or add a general annotation) from any dashboard."
 	});
 }
-Ii();
+Li();
