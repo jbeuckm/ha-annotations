@@ -268,12 +268,20 @@ export function usageBuckets(
   return out;
 }
 
-/** Hours (or, past about a week, days) for a "per hour" usage view. */
+/** A period this long or longer is shown per day, not per hour (an
+ * hour is too thin a bar on a week). */
+export const DAILY_FROM = 7 * 24 * HOUR - 60_000;
+
+/** Whether a period's bars are per day (7 days or more) or per hour. */
+export const perDay = (range: Range): boolean =>
+  range.to - range.from >= DAILY_FROM;
+
+/** Hours (or, from a week, days) for a meter's usage bars. */
 export function bucketStarts(
   range: Range,
   days: (range: Range) => number[]
 ): { starts: number[]; size: number } {
-  if (range.to - range.from > 8 * 24 * HOUR) {
+  if (perDay(range)) {
     const midnights = days(range);
     const before = (midnights[0] ?? range.from) - 24 * HOUR;
     return {
@@ -285,4 +293,27 @@ export function bucketStarts(
   for (let t = Math.floor(range.from / HOUR) * HOUR; t < range.to; t += HOUR)
     starts.push(t);
   return { starts, size: HOUR };
+}
+
+/** A span dragged across a meter's bars, its edges moved to readings: the
+ * start to the last reading at or before it, the end to the first at or
+ * after it, so its amount is exactly what the meter counted (an hour's bar
+ * is about 20 px on a phone; its edges are no guide). An edge with no
+ * reading within the span's own length is left where it is. */
+export function snapToReadings(
+  start: number,
+  end: number,
+  points: HistoryPoint[]
+): { start: number; end: number } {
+  const length = Math.max(1, end - start);
+  let a = start;
+  let b = end;
+  for (const [t] of points) {
+    if (t <= start && start - t <= length) a = t;
+    if (t >= end) {
+      if (t - end <= length) b = t;
+      break;
+    }
+  }
+  return b > a ? { start: a, end: b } : { start, end };
 }

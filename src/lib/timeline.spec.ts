@@ -9,7 +9,9 @@ import {
   linePath,
   pan,
   plottedEntities,
+  perDay,
   selection,
+  snapToReadings,
   zoom,
 } from "./timeline";
 import type { Annotation } from "./types";
@@ -131,5 +133,36 @@ describe("colorFor", () => {
   it("keeps other stored colours as they are", () => {
     for (const c of ["#03a9f4", "#ff9800", "#795548", "#9e9e9e", "#14b8a6"])
       expect(colorFor({ label: "x", color: c })).toBe(c);
+  });
+});
+
+describe("bars", () => {
+  const DAY = 24 * HOUR;
+  it("are per day from a week, per hour below that", () => {
+    expect(perDay({ from: 0, to: 7 * DAY })).toBe(true);
+    expect(perDay({ from: 0, to: 6 * DAY })).toBe(false);
+    expect(perDay({ from: 0, to: DAY })).toBe(false);
+  });
+
+  it("snap a dragged span to the meter's readings, not the bars' edges", () => {
+    const M = 60_000;
+    const points: [number, number][] = [
+      [0, 100],
+      [7 * M, 100],
+      [9 * M, 102],
+      [24 * M, 110],
+      [26 * M, 110],
+      [3 * HOUR, 111],
+    ];
+    // Dragged 8 to 25 min: the shower's readings either side, 7 to 26.
+    expect(snapToReadings(8 * M, 25 * M, points)).toEqual({
+      start: 7 * M,
+      end: 26 * M,
+    });
+    // Nothing near the end: it is left where it is.
+    expect(snapToReadings(30 * M, 40 * M, points)).toEqual({
+      start: 26 * M,
+      end: 40 * M,
+    });
   });
 });
