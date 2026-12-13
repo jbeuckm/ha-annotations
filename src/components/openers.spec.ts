@@ -86,6 +86,8 @@ describe("first visit", () => {
     await until(() => !!$(el, ".open-favourites"), "favourites");
     const first = el.shadowRoot!.querySelector(".first-run .openers button")!;
     expect(first.textContent).toContain("★ Favourites (1)");
+    // What it is called out loud starts with the words shown.
+    expect(first.getAttribute("title")).toMatch(/^★ Favourites \(1\): opens /);
     // Not filled in: nothing is shown yet, so nothing looks selected.
     expect(first.classList.contains("primary")).toBe(false);
     $(el, ".open-favourites")!.click();

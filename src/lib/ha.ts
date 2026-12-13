@@ -179,6 +179,7 @@ export function actionChip(opts: {
     ? html`<ha-assist-chip
         class=${opts.cls}
         .label=${opts.label}
+        aria-label=${opts.label}
         title=${opts.title ?? ""}
         ?disabled=${opts.disabled}
         aria-expanded=${opts.expanded === undefined

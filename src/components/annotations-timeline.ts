@@ -873,9 +873,10 @@ export class AnnotationsTimeline extends LitElement {
         cls,
         label: `${label} (${ids.length})`,
         disabled: !fresh(ids).length,
-        title: fresh(ids).length
-          ? `Open ${names(fresh(ids))}`
-          : "All shown already",
+        // Starts with the words shown, as it is read out.
+        title: `${label} (${ids.length}): ${
+          fresh(ids).length ? `opens ${names(fresh(ids))}` : "all shown already"
+        }`,
         onClick: () => this.addEntities(fresh(ids)),
       });
     return html`<span
