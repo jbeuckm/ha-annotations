@@ -15,11 +15,19 @@ import { noCost, noCostStyles } from "./no-cost";
 import { buttonStyles } from "./shared-styles";
 
 const DAY = 86_400_000;
-const PERIODS: Array<[TotalsPeriod, string]> = [
-  ["day", "Day"],
-  ["week", "Week"],
-  ["month", "Month"],
-  ["custom", "Custom"],
+/** The period choices: Today and Yesterday are days (‹ › page on from
+ * them); `back` is how many periods before the current one. */
+const PERIODS: Array<{
+  id: string;
+  period: TotalsPeriod;
+  text: string;
+  back?: number;
+}> = [
+  { id: "today", period: "day", text: "Today", back: 0 },
+  { id: "yesterday", period: "day", text: "Yesterday", back: 1 },
+  { id: "week", period: "week", text: "Week" },
+  { id: "month", period: "month", text: "Month" },
+  { id: "custom", period: "custom", text: "Custom" },
 ];
 
 /** "YYYY-MM-DD" in the browser's zone, for date inputs. */
@@ -324,13 +332,24 @@ export class AnnotationsTotals extends LitElement {
     return this._whole ? "previous" : "elapsed";
   }
 
-  /** "so far vs the same point last week" or "vs all of last week", for a
-   * period in progress. */
+  /** The period before, in words: "yesterday" (before today), "the day
+   * before", "last week", "last month", "the period before". */
+  private _lastText(): string {
+    const t = this._totals;
+    if (this._period === "day")
+      return t && t.start <= Date.now() && Date.now() < t.end
+        ? "yesterday"
+        : "the day before";
+    if (this._period === "custom") return "the period before";
+    return `last ${this._periodWord()}`;
+  }
+
+  /** "Yesterday, same time" (the default: as far into the period before
+   * as this one has got) or "All of yesterday", for a period in progress. */
   private _compareSwitch(t: Totals | null) {
     if (!t || t.end <= Date.now()) return nothing;
-    const word = this._periodWord();
-    const last =
-      this._period === "custom" ? "the period before" : `last ${word}`;
+    const last = this._lastText();
+    const Last = last[0].toUpperCase() + last.slice(1);
     return html`<div
       class="compare-switch"
       role="radiogroup"
@@ -342,7 +361,7 @@ export class AnnotationsTotals extends LitElement {
         aria-checked=${this._whole ? "false" : "true"}
         @click=${() => (this._whole = false)}
       >
-        So far vs the same point ${last}
+        ${Last}, same time
       </button>
       <button
         role="radio"
@@ -350,7 +369,7 @@ export class AnnotationsTotals extends LitElement {
         aria-checked=${this._whole ? "true" : "false"}
         @click=${() => (this._whole = true)}
       >
-        vs all of ${last}
+        All of ${last}
       </button>
     </div>`;
   }
@@ -406,22 +425,33 @@ export class AnnotationsTotals extends LitElement {
     ];
   }
 
+  /** Whether a period choice is the one shown: Today or Yesterday only
+   * while the day shown is that day. */
+  private _isChosen(p: (typeof PERIODS)[number]): boolean {
+    if (this._period !== p.period) return false;
+    if (p.back === undefined) return true;
+    const t = this._totals;
+    const at = Date.now() - p.back * DAY;
+    return t ? t.start <= at && at < t.end : p.back === 0;
+  }
+
   private _controls() {
     const t = this._totals;
     const now = Date.now();
     return html`<div class="controls">
       <div role="radiogroup" aria-label="Period">
         ${PERIODS.map(
-          ([value, text]) =>
+          (p) =>
             html`<button
               role="radio"
-              aria-checked=${this._period === value ? "true" : "false"}
+              class="period-${p.id}"
+              aria-checked=${this._isChosen(p) ? "true" : "false"}
               @click=${() => {
-                this._period = value;
-                this._anchor = Date.now();
+                this._period = p.period;
+                this._anchor = Date.now() - (p.back ?? 0) * DAY;
               }}
             >
-              ${text}
+              ${p.text}
             </button>`
         )}
       </div>
@@ -551,20 +581,26 @@ export class AnnotationsTotals extends LitElement {
     </figure>`;
   }
 
-  private _row(r: TotalsRow, word: string) {
+  private _row(r: TotalsRow) {
     const locale = this.hass?.locale?.language;
-    const had = r.previous.count > 0 || r.previous.cost != null;
+    // Something before (annotations, or a meter's use from history or its
+    // statistics) is never "new", priced then or not.
+    const had =
+      r.previous.count > 0 ||
+      r.previous.cost != null ||
+      Object.values(r.previous.amounts ?? {}).some((v) => v > 0);
     const cost = costText(r, locale);
-    const change = r.change.cost
-      ? changeText(
-          r.change.cost,
-          (n) =>
-            formatCost(n, r.currency ?? r.previous.currency ?? "USD", locale),
-          r.previous.cost != null
-        )
-      : r.unlabeled
-        ? ""
-        : changeText(r.change.count, (n) => `${n}×`, had);
+    const change =
+      r.change.cost && (r.previous.cost != null || !had)
+        ? changeText(
+            r.change.cost,
+            (n) =>
+              formatCost(n, r.currency ?? r.previous.currency ?? "USD", locale),
+            r.previous.cost != null
+          )
+        : r.unlabeled
+          ? ""
+          : changeText(r.change.count, (n) => `${n}×`, had);
     const direction =
       (r.change.cost?.abs ?? r.change.count?.abs ?? 0) > 0 ? "up" : "down";
     const units = this._totals?.units ?? {};
@@ -653,7 +689,7 @@ export class AnnotationsTotals extends LitElement {
           : nothing}
         ${before
           ? html`<span class="sub"
-              >last ${word}${this._totals?.so_far ? " so far" : ""}:
+              >${this._lastText()}${this._totals?.so_far ? ", same time" : ""}:
               ${before}</span
             >`
           : nothing}
@@ -673,7 +709,7 @@ export class AnnotationsTotals extends LitElement {
         ? html`<p class="muted">Loading…</p>`
         : html`<p class="note muted">
               ${t.so_far
-                ? `This ${word} so far, compared with the same point of the ${word} before: ${this._rangeText(
+                ? `This ${word} so far, compared with ${this._lastText()} to the same time: ${this._rangeText(
                     t.previous_start,
                     t.previous_end
                   )} until ${clockTime(t.previous_end, timeOpts(this.hass))}`
@@ -700,12 +736,12 @@ export class AnnotationsTotals extends LitElement {
                         <th class="used-col">Used</th>
                         <th class="num">Cost</th>
                         <th class="num change">
-                          vs last ${word}${t.so_far ? " so far" : ""}
+                          vs ${this._lastText()}${t.so_far ? ", same time" : ""}
                         </th>
                       </tr>
                     </thead>
                     <tbody>
-                      ${t.rows.map((r) => this._row(r, word))}
+                      ${t.rows.map((r) => this._row(r))}
                     </tbody>
                   </table>`
               : html`<p class="muted">

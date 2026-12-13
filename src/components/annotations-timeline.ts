@@ -20,6 +20,9 @@ import {
 import {
   clockSpan,
   dateText,
+  dayRange,
+  dayStart,
+  whichDay,
   GUTTER,
   duration,
   formatReading,
@@ -912,6 +915,12 @@ export class AnnotationsTimeline extends LitElement {
     const now = Date.now();
     const shift = now - this.range.to;
     if (shift < 30_000) return;
+    // Today so far grows from its midnight (the next one after midnight).
+    const zone = timeOpts(this.hass).timeZone;
+    if (Math.abs(this.range.from - dayStart(this.range.to, zone)) < 60_000) {
+      this.range = { from: dayStart(now, zone), to: now };
+      return;
+    }
     this.range = { from: this.range.from + shift, to: now };
   };
 
@@ -1274,11 +1283,15 @@ export class AnnotationsTimeline extends LitElement {
     }
     if (choice.against === "custom" && choice.start === undefined) return;
     const { from, to } = this.range;
+    // Today so far is the day in progress: compared as far as it has got
+    // (yesterday to the same time), not with the hours before midnight.
+    const zone = timeOpts(hass).timeZone;
+    const today = whichDay(this.range, Date.now(), zone) === "today";
     try {
       const found = await fetchCompare(hass, {
         entity_ids: rows,
         start_ms: from,
-        end_ms: to,
+        end_ms: today ? dayStart(from + 12 * HOUR, zone, 1) : to,
         against: choice.against,
         compare_start_ms: choice.start,
       });
@@ -1319,6 +1332,7 @@ export class AnnotationsTimeline extends LitElement {
     const hass = this.hass;
     if (!hass || this.entities) return nothing;
     const span = this.range.to - this.range.from;
+    const day = whichDay(this.range, Date.now(), timeOpts(hass).timeZone);
     const choice = this._compare;
     const found = this._compared;
     const opts = timeOpts(hass);
@@ -1345,7 +1359,11 @@ export class AnnotationsTimeline extends LitElement {
         ${AGAINST.map(
           (a) =>
             html`<option value=${a} ?selected=${choice?.against === a}>
-              ${againstName(a, periodName(span))}${a === "custom" ? "…" : ""}
+              ${a === "previous" && day
+                ? day === "today"
+                  ? "Yesterday, same time"
+                  : "The day before"
+                : againstName(a, periodName(span))}${a === "custom" ? "…" : ""}
             </option>`
         )}
       </select>
@@ -1436,6 +1454,11 @@ export class AnnotationsTimeline extends LitElement {
   private _period(ms: number) {
     this._preset = ms;
     this.go(lastPeriod(ms, Date.now()));
+  }
+
+  /** Today so far (rolling, from midnight) or all of yesterday. */
+  private _day(which: "today" | "yesterday") {
+    this.go(dayRange(which, Date.now(), timeOpts(this.hass).timeZone));
   }
 
   private _onAnnotate(ev: CustomEvent) {
@@ -2153,8 +2176,10 @@ export class AnnotationsTimeline extends LitElement {
     const visible = this._inView();
     const general = visible.filter(isGeneral);
     const span = range.to - range.from;
-    const preset = PERIODS.some((p) => Math.abs(span - p.ms) < 60_000);
     const time = timeOpts(hass);
+    const day = whichDay(range, Date.now(), time.timeZone);
+    const preset =
+      day !== null || PERIODS.some((p) => Math.abs(span - p.ms) < 60_000);
     const when = (ms: number, date: boolean) =>
       new Date(ms).toLocaleString(time.language, {
         ...(date ? { weekday: "short", month: "short", day: "numeric" } : {}),
@@ -2170,16 +2195,31 @@ export class AnnotationsTimeline extends LitElement {
     const sameDay = a.y === b.y && a.mo === b.mo && a.d === b.d;
     // The period's start and end, in HA's time zone and 12/24 h: a rolling
     // "Last 24 h", or the dates of a period paged back.
-    const label = isLive(range, Date.now())
-      ? `Last ${periodName(span)} · ${when(range.from, true)} – now`
-      : `${when(range.from, true)} – ${when(range.to, !sameDay)}`;
+    const label =
+      day === "today"
+        ? `Today · ${when(range.from, true)} – now`
+        : isLive(range, Date.now())
+          ? `Last ${periodName(span)} · ${when(range.from, true)} – now`
+          : `${when(range.from, true)} – ${when(range.to, !sameDay)}`;
     const inView = (c: UnlabeledChange) =>
       c.start_ms <= range.to && c.end_ms >= range.from;
     return html`<nav aria-label="Period">
+        ${(["today", "yesterday"] as const).map(
+          (which) =>
+            html`<button
+              class="day-${which}"
+              aria-pressed=${day === which ? "true" : "false"}
+              @click=${() => this._day(which)}
+            >
+              ${which === "today" ? "Today" : "Yesterday"}
+            </button>`
+        )}
         ${PERIODS.map(
           (p) =>
             html`<button
-              aria-pressed=${Math.abs(span - p.ms) < 60_000 ? "true" : "false"}
+              aria-pressed=${!day && Math.abs(span - p.ms) < 60_000
+                ? "true"
+                : "false"}
               @click=${() => this._period(p.ms)}
             >
               ${p.label}

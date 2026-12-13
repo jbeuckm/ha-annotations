@@ -180,11 +180,12 @@ describe("Totals so far", () => {
     expect(asked[0]).toMatchObject({ compare: "elapsed" });
     const switchOn = el.shadowRoot!.querySelector(".so-far-switch")!;
     expect(switchOn.getAttribute("aria-checked")).toBe("true");
-    expect(switchOn.textContent!.trim()).toBe(
-      "So far vs the same point last week"
-    );
+    expect(switchOn.textContent!.trim()).toBe("Last week, same time");
+    expect(
+      el.shadowRoot!.querySelector(".whole-switch")!.textContent!.trim()
+    ).toBe("All of last week");
     expect(el.shadowRoot!.querySelector(".note")!.textContent).toContain(
-      "compared with the same point of the week before"
+      "compared with last week to the same time"
     );
     el.shadowRoot!.querySelector<HTMLButtonElement>(".whole-switch")!.click();
     await until(() => asked.length === 2, "whole week");

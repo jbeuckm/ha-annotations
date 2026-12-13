@@ -512,3 +512,44 @@ export function dateText(ms: number, opts: TimeOpts = {}): string {
     ...(thisYear ? {} : { year: "numeric" }),
   }).format(ms);
 }
+
+/** The midnight that starts the day `days` after the day of `ms`, in a
+ * zone (a day across a change of clocks is 23 or 25 hours). */
+export function dayStart(ms: number, timeZone?: string, days = 0): number {
+  const z = zoned(ms, timeZone);
+  const d = new Date(Date.UTC(z.y, z.mo - 1, z.d + days));
+  return zonedTime(
+    d.getUTCFullYear(),
+    d.getUTCMonth() + 1,
+    d.getUTCDate(),
+    0,
+    timeZone
+  );
+}
+
+/** Today so far, or all of yesterday, in a zone. */
+export function dayRange(
+  which: "today" | "yesterday",
+  now: number,
+  timeZone?: string
+): Range {
+  const midnight = dayStart(now, timeZone);
+  return which === "today"
+    ? { from: midnight, to: now }
+    : { from: dayStart(now, timeZone, -1), to: midnight };
+}
+
+/** Whether a range is today so far (ending now) or all of yesterday. */
+export function whichDay(
+  range: Range,
+  now: number,
+  timeZone?: string
+): "today" | "yesterday" | null {
+  const near = (a: number, b: number) => Math.abs(a - b) < 90_000;
+  const today = dayRange("today", now, timeZone);
+  if (near(range.from, today.from) && near(range.to, now)) return "today";
+  const yesterday = dayRange("yesterday", now, timeZone);
+  if (near(range.from, yesterday.from) && near(range.to, yesterday.to))
+    return "yesterday";
+  return null;
+}
