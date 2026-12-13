@@ -47,6 +47,7 @@ import {
   valueAt,
 } from "../lib/format";
 import { DEFAULT_PLOT } from "../lib/heights";
+import { clusterMoments, type MomentCluster } from "../lib/moments";
 import {
   isClick,
   moveGrip,
@@ -103,6 +104,8 @@ interface Layout {
   buckets: Bucket[] | null;
   /** Each reading, drawn as a dot once zoomed in far enough to see them. */
   dots: HistoryPoint[];
+  /** Moments too close to tell apart, drawn as one with a count. */
+  clusters: MomentCluster[];
 }
 
 interface Cursor {
@@ -390,6 +393,12 @@ export class AnnotationChart extends LitElement {
       fill: var(--primary-text-color, #222);
       font-weight: 500;
     }
+    .cluster-count {
+      fill: #fff;
+      font-size: 10px;
+      font-weight: 700;
+      pointer-events: none;
+    }
     .moment {
       cursor: pointer;
     }
@@ -630,7 +639,26 @@ export class AnnotationChart extends LitElement {
           language: this.time.language,
         });
     const calm = calmChanges(this.changes, { cap: CAP, all: this._all });
-    const bandItems = this.annotations.map((a) => {
+    const { others, clusters } = clusterMoments(
+      this.annotations,
+      this.range,
+      pw
+    );
+    const clusterItems = clusters.map((cl) => ({
+      a: {
+        ...cl.items[0],
+        id: `cluster:${cl.items[0].id}`,
+        label: `${cl.items.length} moments`,
+      },
+      variants: [
+        `${cl.items.length} moments: ${cl.items.map((m) => m.label).join(", ")}`,
+        `${cl.items.length} moments`,
+        `${cl.items.length}`,
+      ],
+      x: cl.x,
+      w: 0,
+    }));
+    const bandItems = others.map((a) => {
       // A very short range says how long it is, so it isn't taken for a
       // moment.
       const narrow =
@@ -643,6 +671,7 @@ export class AnnotationChart extends LitElement {
       );
       return { a, variants, ...this._band(a.start, a.end) };
     });
+    bandItems.push(...clusterItems);
     const changeItems = calm.shown.map((c) => {
       const guess = chartGuess(c.suggestions);
       const amount = amountText(c, this.unit);
@@ -690,7 +719,7 @@ export class AnnotationChart extends LitElement {
           ([t]) => t >= this.range.from
         );
     const dots = inView.length <= pw / 8 ? inView : [];
-    return { axis, values, calm, bands, changes, buckets, dots };
+    return { axis, values, calm, bands, changes, buckets, dots, clusters };
   }
 
   /** The meter's usage per hour (or day), in the "per hour" view. */
@@ -1017,7 +1046,16 @@ export class AnnotationChart extends LitElement {
     const drag = { ...this._drag, x1: this._x(ev) };
     this._drag = null;
     // A small or quick movement is a click: a moment, or what was tapped.
-    const click = isClick(drag.x1 - drag.x0, Date.now() - this._pressAt);
+    // Measured in screen px, so a tap on a phone is judged as a tap.
+    const rect = (
+      ev.currentTarget as Element | null
+    )?.getBoundingClientRect?.();
+    const scale = rect && rect.width ? this._width / rect.width : 1;
+    const click = isClick(
+      (drag.x1 - drag.x0) / scale,
+      Date.now() - this._pressAt,
+      ev.pointerType === "touch"
+    );
     if (click) {
       if (press?.annotation) return this._edit(press.annotation, ev);
       if (press?.change) return this._annotateChange(press.change, ev);
@@ -1656,8 +1694,14 @@ export class AnnotationChart extends LitElement {
         ${this._renderValues(layout.values)}
         <g transform="translate(${GUTTER} 0)">
           ${this._general(STRIP, this.plotHeight)} ${this._renderAxes(layout)}
+          ${layout.clusters.map((cl) =>
+            this._cluster(cl, STRIP, this.plotHeight)
+          )}
           ${this.annotations.map((a) => {
-            if (a.end === null) return this._moment(a, STRIP, this.plotHeight);
+            if (a.end === null)
+              return layout.clusters.some((cl) => cl.items.includes(a))
+                ? nothing
+                : this._moment(a, STRIP, this.plotHeight);
             const { x, w } = this._band(a.start, a.end);
             return svg`<rect class="band" data-annotation=${a.id} x=${x} y=${STRIP} width=${w} height=${this.plotHeight}
             fill=${colorFor(a)} fill-opacity="0.22" stroke=${colorFor(a)} stroke-opacity="0.6"
@@ -1726,6 +1770,31 @@ export class AnnotationChart extends LitElement {
     </g>`;
   }
 
+  /** Moments too close to tell apart: one line and diamond with their
+   * count. Tapping it zooms in until they come apart. */
+  private _cluster(cl: MomentCluster, top: number, height: number) {
+    const color = colorFor(cl.items[0]);
+    const count = String(cl.items.length);
+    const zoom = () =>
+      this._requestRange(
+        spanRange(cl.start, cl.end > cl.start ? cl.end : null, 0.5, 15 * 60_000)
+      );
+    return svg`<g class="moment cluster" data-cluster=${cl.items.length} tabindex="0" role="button"
+      aria-label=${`${count} moments: ${cl.items.map((m) => m.label).join(", ")}. Zoom in to tell them apart`}
+      @click=${(ev: MouseEvent) => {
+        ev.stopPropagation();
+        zoom();
+      }}
+      @pointerdown=${(ev: PointerEvent) => ev.stopPropagation()}
+      @keydown=${(ev: KeyboardEvent) => activate(ev, zoom)}>
+      <rect class="moment-hit" x=${cl.x - GRIP_HIT / 2} y=${top} width=${GRIP_HIT} height=${height}></rect>
+      <line x1=${cl.x} x2=${cl.x} y1=${top} y2=${top + height} stroke=${color} stroke-width="2" stroke-dasharray="5 3"></line>
+      <circle cx=${cl.x} cy=${top + 2} r="8" fill=${color}></circle>
+      <text class="cluster-count" x=${cl.x} y=${top + 6} text-anchor="middle">${count}</text>
+      <title>${cl.items.map((m) => this._describe(m.label, m.start, null, null)).join("\n")}</title>
+    </g>`;
+  }
+
   /** The selection while the editor is open: a band with a handle on each
    * edge (drag the band itself to move both), or for a moment its line
    * with one handle. Handles are 24 px wide to grab (44 px on touch) and
@@ -1788,6 +1857,14 @@ export class AnnotationChart extends LitElement {
   private _renderLane(width: number, height: number) {
     const drag = this._drag;
     const pw = this._pw;
+    const lane = clusterMoments(this.annotations, this.range, pw);
+    const laneLabels = laneLabelled(
+      lane.others.map((a) => {
+        const { x, w } = this._band(a.start, a.end);
+        return { a, x, w, text: a.label };
+      }),
+      pw
+    );
     const time = this.time;
     return html`<svg
         viewBox="0 0 ${width} ${height}"
@@ -1800,12 +1877,13 @@ export class AnnotationChart extends LitElement {
         @pointercancel=${(ev: PointerEvent) => this._cancel(ev)}
       >
         <g transform="translate(${GUTTER} 0)">
-          ${this.annotations.map((a) => {
+          ${lane.clusters.map((cl) => this._cluster(cl, 6, height - 6))}
+          ${lane.others.map((a) => {
             const { x, w } = this._band(a.start, a.end);
-            const room = a.end === null ? pw - x - 6 : w - 6;
+            const shown = laneLabels.has(a);
             if (a.end === null)
               return svg`<g>${this._moment(a, 6, height - 6)}
-              ${room > a.label.length * 6.2 ? svg`<text class="band-label" x=${x + 7} y=${height / 2 + 4}>${a.label}</text>` : nothing}</g>`;
+              ${shown ? svg`<text class="band-label" x=${x + 7} y=${height / 2 + 4}>${a.label}</text>` : nothing}</g>`;
             return svg`<g>
             <rect class="band" data-annotation=${a.id} x=${x} y="4" width=${w} height=${height - 8} rx="3"
               fill=${colorFor(a)} fill-opacity="0.35" stroke=${colorFor(a)} stroke-opacity="0.8"
@@ -1814,8 +1892,8 @@ export class AnnotationChart extends LitElement {
               @keydown=${(ev: KeyboardEvent) => activate(ev, () => this._edit(a, ev))}
               ><title>${a.label}</title></rect>
             ${
-              room > a.label.length * 6.2
-                ? svg`<text class="band-label" x=${x + (a.end === null ? 6 : 4)} y=${height / 2 + 4}>${a.label}</text>`
+              shown
+                ? svg`<text class="band-label" x=${x + 4} y=${height / 2 + 4}>${a.label}</text>`
                 : nothing
             }
           </g>`;
@@ -1857,6 +1935,30 @@ function activate(ev: KeyboardEvent, action: () => void) {
   if (ev.key !== "Enter" && ev.key !== " ") return;
   ev.preventDefault();
   action();
+}
+
+/** Which General-lane labels fit without overlapping: left to right, a
+ * label is written only inside its band (a moment's after its line, up to
+ * the next label) and never over the one before. Exported for tests. */
+export function laneLabelled<T>(
+  items: Array<{ a: T; x: number; w: number; text: string }>,
+  width: number,
+  charPx = 6.2
+): Set<T> {
+  const sorted = [...items].sort((p, q) => p.x - q.x);
+  const out = new Set<T>();
+  let free = -Infinity;
+  sorted.forEach((item, i) => {
+    const start = item.x + (item.w > 0 ? 4 : 7);
+    const need = item.text.length * charPx;
+    const next = sorted[i + 1]?.x ?? width;
+    const room = item.w > 0 ? item.w - 6 : Math.min(next, width) - start - 4;
+    if (start >= free && need <= room) {
+      out.add(item.a);
+      free = start + need + 6;
+    }
+  });
+  return out;
 }
 
 if (!customElements.get("annotation-chart")) {

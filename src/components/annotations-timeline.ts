@@ -1389,6 +1389,23 @@ export class AnnotationsTimeline extends LitElement {
       trackEnds[track] = Math.max(trackEnds[track] ?? 0, end);
       return { a, track };
     });
+    // A label is written only where it fits inside its band and clear of
+    // the last label on the same track (bands past the third track share
+    // it, and at 30 d their labels would overlap).
+    const free: number[] = [];
+    const labelled = new Set<Annotation>();
+    for (const { a, track } of placed) {
+      if (a.end === null) continue;
+      const x0 = Math.max(0, xOf(a.start, range, width));
+      const x1 = Math.min(width, xOf(a.end, range, width));
+      const need = a.label.length * 6.2 + 6;
+      if (x1 - x0 > need && x0 >= (free[track] ?? -Infinity)) {
+        labelled.add(a);
+        free[track] = x0 + need;
+      } else {
+        free[track] = Math.max(free[track] ?? -Infinity, x0 + 3);
+      }
+    }
     const axis = timeTicks(range, width, timeOpts(this.hass), Date.now());
     return html`<svg
       class="lane"
@@ -1427,7 +1444,7 @@ export class AnnotationsTimeline extends LitElement {
           ${
             a.end === null
               ? nothing
-              : w > a.label.length * 6.2 + 6
+              : labelled.has(a)
                 ? svg`<text x=${x0 + 3} y=${y + 8}>${a.label}</text>`
                 : nothing
           }

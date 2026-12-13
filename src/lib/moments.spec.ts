@@ -1,0 +1,81 @@
+import { describe, expect, it } from "vitest";
+import { clusterMoments } from "./moments";
+import { isClick } from "./handles";
+import type { Annotation } from "./types";
+
+const H = 3_600_000;
+const range = { from: 0, to: 30 * 24 * H };
+const moment = (id: string, start: number): Annotation => ({
+  id,
+  start,
+  end: null,
+  label: id,
+  note: "",
+  tags: [],
+  entity_ids: [],
+  color: null,
+});
+
+describe("moments at the edge of a period", () => {
+  it("are clustered with a count instead of piling up", () => {
+    const end = range.to - 60_000;
+    const items = [
+      moment("a", end - 3 * H),
+      moment("b", end - 2 * H),
+      moment("c", end),
+      moment("far", 10 * 24 * H),
+      { ...moment("span", 2 * H), end: 5 * H },
+    ];
+    const { others, clusters } = clusterMoments(items, range, 600);
+    expect(clusters).toHaveLength(1);
+    expect(clusters[0].items.map((m) => m.id)).toEqual(["a", "b", "c"]);
+    expect(others.map((a) => a.id).sort()).toEqual(["far", "span"]);
+  });
+
+  it("are left out when outside the period", () => {
+    const { others, clusters } = clusterMoments(
+      [moment("before", -H)],
+      range,
+      600
+    );
+    expect(others).toEqual([]);
+    expect(clusters).toEqual([]);
+  });
+});
+
+describe("a tap on a phone", () => {
+  it("is a moment even when the finger moved a little", () => {
+    // A slow press that moved 10 px: a range with a mouse, a tap on touch.
+    expect(isClick(10, 600)).toBe(false);
+    expect(isClick(10, 600, true)).toBe(true);
+    expect(isClick(40, 600, true)).toBe(false);
+  });
+});
+
+describe("General-lane labels", () => {
+  it("never overlap, however crowded", async () => {
+    const { laneLabelled } = await import("../components/annotation-chart");
+    const items = [
+      { a: "holiday", x: 0, w: 300, text: "On holiday at the coast" },
+      // A moment right after it, and one close to it.
+      { a: "filter", x: 120, w: 0, text: "Furnace filter changed" },
+      { a: "guests", x: 320, w: 200, text: "Guests" },
+      { a: "cleaner", x: 330, w: 0, text: "Window cleaner" },
+    ];
+    const shown = laneLabelled(items, 600);
+    expect(shown.has("holiday")).toBe(true);
+    // A moment under the holiday's label, and one with no room before
+    // the next band's label: left out (the readout gives them).
+    expect(shown.has("filter")).toBe(false);
+    expect(shown.has("guests")).toBe(true);
+    expect(shown.has("cleaner")).toBe(false);
+    const spans = [...shown].map((a) => {
+      const i = items.find((it) => it.a === a)!;
+      const start = i.x + (i.w > 0 ? 4 : 7);
+      return [start, start + i.text.length * 6.2];
+    });
+    spans.sort((p, q) => p[0] - q[0]);
+    for (let k = 1; k < spans.length; k++)
+      expect(spans[k][0]).toBeGreaterThanOrEqual(spans[k - 1][1]);
+  });
+});
