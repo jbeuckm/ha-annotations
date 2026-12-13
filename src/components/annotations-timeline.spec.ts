@@ -117,6 +117,43 @@ describe("annotations-timeline", () => {
     expect(again.el.rows()).toEqual(["sensor.gas"]);
   });
 
+  it("never moves charts when annotations change elsewhere", async () => {
+    let list: Annotation[] = [SHOWER];
+    const { hass } = fakeHass({
+      "annotations/list": () => ({ annotations: list }),
+    });
+    let changed: () => void = () => undefined;
+    (
+      hass.connection as unknown as { subscribeEvents: unknown }
+    ).subscribeEvents = (cb: () => void) => {
+      changed = cb;
+      return Promise.resolve(() => undefined);
+    };
+    const el = document.createElement(
+      "annotations-timeline"
+    ) as AnnotationsTimeline;
+    el.hass = hass;
+    document.body.appendChild(el);
+    await until(() => el.rows().length === 1, "row");
+    // Another device annotates the water, then deletes the shower.
+    list = [SHOWER, { ...SHOWER, id: "a2", entity_ids: ["sensor.water"] }];
+    changed();
+    await until(
+      () => el["_annotations"].some((a) => a.id === "a2"),
+      "the new annotation"
+    );
+    expect(el.rows()).toEqual(["sensor.gas"]);
+    list = [];
+    changed();
+    await until(() => !el["_annotations"].length, "the delete");
+    expect(el.rows()).toEqual(["sensor.gas"]);
+    // A reload (a new tab, the same browser): the same charts.
+    el.remove();
+    window.sessionStorage.clear();
+    const again = await mount();
+    expect(again.el.rows()).toEqual(["sensor.gas"]);
+  });
+
   it("opens the editor from a drag and saves the annotation", async () => {
     const { el, sendMessagePromise } = await mount({
       "annotations/list": () => ({ annotations: [SHOWER] }),

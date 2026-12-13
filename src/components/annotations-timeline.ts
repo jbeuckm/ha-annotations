@@ -909,6 +909,8 @@ export class AnnotationsTimeline extends LitElement {
 
   /** The period ends now and moves with it, until paged back. */
   private _rolling = true;
+  /** The period moved by the clock (not by you) since the last update. */
+  private _rolled = false;
   private _tick?: ReturnType<typeof setInterval>;
 
   /** Keep a rolling period ending now, once a minute, while nothing is
@@ -918,6 +920,7 @@ export class AnnotationsTimeline extends LitElement {
     const now = Date.now();
     const shift = now - this.range.to;
     if (shift < 30_000) return;
+    this._rolled = true;
     // Today so far grows from its midnight (the next one after midnight).
     const zone = timeOpts(this.hass).timeZone;
     if (Math.abs(this.range.from - dayStart(this.range.to, zone)) < 60_000) {
@@ -1142,12 +1145,15 @@ export class AnnotationsTimeline extends LitElement {
       // The first load (or after a save) at once.
       void this.reload();
     } else if (this._stale() && !this._reloadTimer) {
-      // While zooming or panning, once it pauses.
+      // While zooming or panning, once it pauses. The minute's roll of a
+      // period ending now adds no chart by itself.
+      const adopt = !this._rolled;
       this._reloadTimer = setTimeout(() => {
         this._reloadTimer = undefined;
-        if (this._stale()) void this.reload();
+        if (this._stale()) void this.reload(adopt);
       }, 200);
     }
+    this._rolled = false;
   }
 
   /** History is needed for a period (or rows) not fetched yet, or the
@@ -1176,8 +1182,10 @@ export class AnnotationsTimeline extends LitElement {
       this._unsubscribe = await subscribe.call(
         this.hass!.connection,
         () => {
+          // Saved elsewhere (another device, or anyone): the annotations
+          // update, but no chart appears under the pointer by itself.
           this._invalidate();
-          void this.reload();
+          void this.reload(false);
         },
         CHANGED_EVENT
       );
@@ -1206,16 +1214,13 @@ export class AnnotationsTimeline extends LitElement {
     if (this.entities) return this.entities;
     if (this._viewRows)
       return plottedEntities(this._viewRows, this._added, this._removed);
-    // A chart once shown stays for the visit (this browser tab): zooming
-    // or paging to a time with no annotations on it, or opening another
-    // tab of the panel, doesn't take it away. Only ✕ or Clear charts does.
-    const annotated = entitiesWithAnnotations(this._inView());
+    // A chart once shown stays (in this browser): zooming or paging to a
+    // time with no annotations on it, a reload, another tab of the panel,
+    // or annotations saved or deleted elsewhere don't take it away. Only ✕
+    // or Clear charts does. Entities with annotations in view join when
+    // the period is loaded (see `reload`), never while you point at it.
     const shown = shownCharts();
-    const rows = plottedEntities(
-      [...annotated, ...shown.filter((id) => !annotated.includes(id))],
-      this._added,
-      this._removed
-    );
+    const rows = plottedEntities(shown, this._added, this._removed);
     if (this.isConnected && rows.some((id) => !shown.includes(id)))
       saveShownCharts([...new Set([...shown, ...rows])]);
     const fresh = rows.filter((id) => !this._order.includes(id));
@@ -1226,13 +1231,28 @@ export class AnnotationsTimeline extends LitElement {
     return rows.sort((a, b) => this._order.indexOf(a) - this._order.indexOf(b));
   }
 
+  /** Give each entity with annotations in view a chart, after those shown
+   * (unless you took it away with ✕ or Clear charts). */
+  private _adopt() {
+    const shown = shownCharts();
+    const annotated = entitiesWithAnnotations(this._inView()).filter(
+      (id) => !this._removed.includes(id)
+    );
+    const fresh = annotated.filter((id) => !shown.includes(id));
+    if (fresh.length && this.isConnected) saveShownCharts([...shown, ...fresh]);
+  }
+
   /** Annotations in the period shown (more are fetched either side). */
   private _inView(list: Annotation[] = this._annotations): Annotation[] {
     const { from, to } = this.range;
     return list.filter((a) => a.start <= to && (a.end ?? a.start) >= from);
   }
 
-  async reload(): Promise<void> {
+  /** Fetch the period's annotations and history. With `adopt`, entities
+   * with annotations in view get a chart (a period you chose, or your own
+   * save); without it (a save elsewhere, the minute's roll) the charts
+   * stay as they are. */
+  async reload(adopt = true): Promise<void> {
     if (!this.hass) return;
     const hass = this.hass;
     clearTimeout(this._reloadTimer);
@@ -1257,6 +1277,7 @@ export class AnnotationsTimeline extends LitElement {
       if (reload !== this._reloads) return;
       this._annotations = annotations;
       this._labels = labels.labels;
+      if (adopt && !this.entities && !this._viewRows) this._adopt();
       const rows = this.rows();
       this._fetchedRows = rows.join(",");
       const history = await fetchHistory(hass, rows, from, to).catch(
@@ -2560,12 +2581,21 @@ export function firstRunEntities(
 
 const SHOWN_KEY = "annotations.timeline.shown";
 
-/** The charts shown so far in this browser tab (session storage). */
+/** Where the charts shown are kept: this browser (local storage), else
+ * this tab. */
+function shownStore(): Storage {
+  try {
+    if (window.localStorage) return window.localStorage;
+  } catch {
+    // Local storage blocked: this tab only.
+  }
+  return window.sessionStorage;
+}
+
+/** The charts shown so far in this browser. */
 function shownCharts(): string[] {
   try {
-    const ids = JSON.parse(
-      window.sessionStorage.getItem(SHOWN_KEY) ?? "[]"
-    ) as unknown;
+    const ids = JSON.parse(shownStore().getItem(SHOWN_KEY) ?? "[]") as unknown;
     return Array.isArray(ids) ? ids.filter((i) => typeof i === "string") : [];
   } catch {
     return [];
@@ -2574,7 +2604,7 @@ function shownCharts(): string[] {
 
 function saveShownCharts(ids: string[]) {
   try {
-    window.sessionStorage.setItem(SHOWN_KEY, JSON.stringify(ids));
+    shownStore().setItem(SHOWN_KEY, JSON.stringify(ids));
   } catch {
     // Kept for this timeline only.
   }
