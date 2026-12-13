@@ -19,8 +19,10 @@ export const MIN_GAP = 60_000;
 export const CLICK_PX = 4;
 export const CLICK_MS = 300;
 export const CLICK_PX_QUICK = 12;
-/** On touch, a press that moves less than this is a tap, however long. */
-export const CLICK_PX_TOUCH = 16;
+/** On touch, a press that moves less than this is a tap, however long or
+ * quick; more is a drag that selects. An hour is about 17 px on a phone,
+ * so a drag across one bar must count. */
+export const CLICK_PX_TOUCH = 8;
 
 /** Each edge handle's hit area, [left, right] in px, `width` wide. Apart,
  * each is centred on its edge; closer than `width` (a short span, a
@@ -45,7 +47,7 @@ export function isClick(dx: number, ms: number, touch = false): boolean {
   const moved = Math.abs(dx);
   // A finger wobbles more than a mouse: a tap on a phone is a moment (a
   // line), not a range a few px wide (a box).
-  if (touch && moved < CLICK_PX_TOUCH) return true;
+  if (touch) return moved < CLICK_PX_TOUCH;
   return moved < CLICK_PX || (ms < CLICK_MS && moved < CLICK_PX_QUICK);
 }
 

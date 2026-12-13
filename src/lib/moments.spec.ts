@@ -45,9 +45,11 @@ describe("moments at the edge of a period", () => {
 
 describe("a tap on a phone", () => {
   it("is a moment even when the finger moved a little", () => {
-    // A slow press that moved 10 px: a range with a mouse, a tap on touch.
-    expect(isClick(10, 600)).toBe(false);
-    expect(isClick(10, 600, true)).toBe(true);
+    // A press that moved 6 px is a tap on touch; 12 px, across most of an
+    // hour's bar on a phone, is a drag, however quick.
+    expect(isClick(6, 600, true)).toBe(true);
+    expect(isClick(12, 600, true)).toBe(false);
+    expect(isClick(12, 150, true)).toBe(false);
     expect(isClick(40, 600, true)).toBe(false);
   });
 });

@@ -217,3 +217,35 @@ describe("the per hour view", () => {
     expect(chart.shadowRoot!.querySelectorAll("rect.bar").length).toBe(1);
   });
 });
+
+describe("a finger on a phone", () => {
+  it("selects with a drag of about one hour's bar, even from a band", async () => {
+    const chart = gas();
+    chart.style.width = "390px";
+    document.body.appendChild(chart);
+    await chart.updateComplete;
+    const p = pointer(chart);
+    const got = listen(chart);
+    // ~12 px on a 390 px phone is about 40 minutes over a day.
+    const px = (n: number) => (n / ((chart["_pw"] as number) || 1)) * 24 * H;
+    const from = shower.start + 2 * M;
+    p.send("pointerdown", from, p.band, true);
+    p.send("pointermove", from + px(12), p.svg, true);
+    p.send("pointerup", from + px(12), p.svg, true);
+    expect(got.edit).toEqual([]);
+    expect(got.annotate).toHaveLength(1);
+    expect((got.annotate[0] as { end: number | null }).end).not.toBeNull();
+  });
+
+  it("opens a band only with a tap", async () => {
+    const chart = gas();
+    document.body.appendChild(chart);
+    await chart.updateComplete;
+    const p = pointer(chart);
+    const got = listen(chart);
+    const at = shower.start + 5 * M;
+    p.send("pointerdown", at, p.band, true);
+    p.send("pointerup", at, p.svg, true);
+    expect(got.edit).toHaveLength(1);
+  });
+});
