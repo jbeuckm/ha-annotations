@@ -325,6 +325,42 @@ describe("annotations-timeline", () => {
     window.localStorage.clear();
   });
 
+  it("names the faint past line as the Compare menu does", async () => {
+    const { el } = await mount();
+    await el.updateComplete;
+    const now = Date.now();
+    el["_day"]("today");
+    el["_compare"] = { against: "previous" };
+    el["_compared"] = {
+      compare_start: now - 30 * 3_600_000,
+      compare_end: now - 24 * 3_600_000,
+    } as never;
+    const name = el["_ghostName"]() as string;
+    expect(name.startsWith("Yesterday, same time · ")).toBe(true);
+    window.localStorage.clear();
+  });
+
+  it("has Bars | Total on each chart only, and sets them all from More", async () => {
+    const { el } = await mount({
+      "annotations/list": () => ({ annotations: [SHOWER] }),
+    });
+    const root = el.shadowRoot!;
+    await until(
+      () => root.querySelectorAll(".row header .seg").length > 0,
+      "Bars | Total"
+    );
+    expect(root.querySelector("nav .seg")).toBeNull();
+    const all = root.querySelector<HTMLElement>("nav .more .all-totals")!;
+    expect(all.textContent?.trim()).toBe("All meters as running totals");
+    all.click();
+    await el.updateComplete;
+    for (const seg of root.querySelectorAll(".row header .seg"))
+      expect(
+        seg.querySelectorAll("button")[1].getAttribute("aria-pressed")
+      ).toBe("true");
+    window.localStorage.clear();
+  });
+
   it("opens meters as bars, and remembers Total and a dismissed tip in this browser", async () => {
     const first = await mount({
       "annotations/list": () => ({ annotations: [SHOWER] }),

@@ -337,8 +337,10 @@ export class AnnotationsTimeline extends LitElement {
         top: 0;
         z-index: 4;
       }
-      nav .period-select,
-      nav details.more {
+      nav .period-select {
+        display: none;
+      }
+      nav details.more .phone-only {
         display: none;
       }
       nav .range {
@@ -365,13 +367,16 @@ export class AnnotationsTimeline extends LitElement {
         nav .steps {
           display: none;
         }
-        nav .period-select,
-        nav details.more {
+        nav .period-select {
           display: inline-block;
         }
+        nav details.more .phone-only {
+          display: revert;
+        }
         nav .period-select {
-          min-width: 0;
-          flex: 1 1 auto;
+          /* "Yesterday" whole, with its arrow. */
+          min-width: 8.5em;
+          flex: 1 0 auto;
         }
         nav .compare select {
           max-width: 34vw;
@@ -500,10 +505,21 @@ export class AnnotationsTimeline extends LitElement {
         font-size: 0.9em;
       }
       @media (max-width: 480px) {
+        /* The name, then Bars | Total, height and ✕ on one line; the
+         * period's figures on their own line under it. */
         .row header {
           flex-wrap: wrap;
+          gap: 4px;
         }
-        .row header .period {
+        .row header .name {
+          flex: 1 1 0;
+          min-width: 0;
+          overflow: hidden;
+          text-overflow: ellipsis;
+          white-space: nowrap;
+        }
+        .row header .period,
+        .row header .compare-note {
           order: 3;
           flex-basis: 100%;
         }
@@ -624,6 +640,9 @@ export class AnnotationsTimeline extends LitElement {
       .hint {
         margin: 8px 16px;
         font-size: 0.95em;
+      }
+      .hint button {
+        white-space: nowrap;
       }
       .guess-list {
         flex-basis: 100%;
@@ -1518,11 +1537,7 @@ export class AnnotationsTimeline extends LitElement {
   private _renderCompare() {
     const hass = this.hass;
     if (!hass || this.entities) return nothing;
-    const span = this.range.to - this.range.from;
-    const day = whichDay(this.range, Date.now(), timeOpts(hass).timeZone);
     const choice = this._compare;
-    const found = this._compared;
-    const opts = timeOpts(hass);
     return html`<span class="compare">
       <select
         aria-label="Compare with"
@@ -1546,11 +1561,7 @@ export class AnnotationsTimeline extends LitElement {
         ${AGAINST.map(
           (a) =>
             html`<option value=${a} ?selected=${choice?.against === a}>
-              ${a === "previous" && day
-                ? day === "today"
-                  ? "Yesterday, same time"
-                  : "The day before"
-                : againstName(a, periodName(span))}${a === "custom" ? "…" : ""}
+              ${this._againstLabel(a)}${a === "custom" ? "…" : ""}
             </option>`
         )}
       </select>
@@ -1567,14 +1578,37 @@ export class AnnotationsTimeline extends LitElement {
             }}
           />`
         : nothing}
-      ${choice && found
-        ? html`<span class="muted compare-span"
-            >${found.so_far ? "so far, " : ""}vs
-            ${dateText(found.compare_start, opts)},
-            ${clockSpan(found.compare_start, found.compare_end, opts)}</span
-          >`
-        : nothing}
     </span>`;
+  }
+
+  /** What a comparison is called, the same in the menu and the charts'
+   * legends: "Yesterday, same time", "Same time last week". */
+  private _againstLabel(a: Against): string {
+    const hass = this.hass;
+    const span = this.range.to - this.range.from;
+    const day = hass
+      ? whichDay(this.range, Date.now(), timeOpts(hass).timeZone)
+      : null;
+    if (a === "previous" && day)
+      return day === "today" ? "Yesterday, same time" : "The day before";
+    return againstName(a, periodName(span));
+  }
+
+  /** The legend's words for the faint past line: its name and when
+   * ("Same time last week · Sat, Dec 5, 4:40 PM – Sun 4:40 PM"). */
+  private _ghostName(): string {
+    const choice = this._compare;
+    const found = this._compared;
+    const hass = this.hass;
+    if (!choice || !hass) return "";
+    const name = this._againstLabel(choice.against);
+    if (!found) return name;
+    const opts = timeOpts(hass);
+    return `${name} · ${dateText(found.compare_start, opts)}, ${clockSpan(
+      found.compare_start,
+      found.compare_end,
+      opts
+    )}`;
   }
 
   /** "vs last week", or for Today and Yesterday "vs yesterday" and "vs
@@ -2665,25 +2699,45 @@ export class AnnotationsTimeline extends LitElement {
     const inView = (c: UnlabeledChange) =>
       c.start_ms <= range.to && c.end_ms >= range.from;
     const periodValue = day ?? (preset ? String(span) : "");
+    const meterRows = all.filter((e) => isCumulative(hass, e));
     const more: MenuItem[] = [
       {
         text: `Back ${duration(span / 2)}`,
-        cls: "more-back",
+        cls: "more-back phone-only",
         action: () => this.go(pan(range, -0.5)),
       },
       {
         text: `Forward ${duration(span / 2)}`,
-        cls: "more-forward",
+        cls: "more-forward phone-only",
         action: () => this.go(pan(range, 0.5)),
       },
       {
         text: `Zoom out to ${duration(span * 2)}`,
+        cls: "phone-only",
         action: () => this.go(zoom(range, 2)),
       },
       {
         text: `Zoom in to ${duration(span / 2)}`,
+        cls: "phone-only",
         action: () => this.go(zoom(range, 0.5)),
       },
+      // Each chart has its own Bars | Total; these set them all.
+      ...(this.entities || !meterRows.length
+        ? []
+        : [
+            {
+              text: "All meters as bars",
+              cls: "all-bars",
+              checked: meterRows.every((e) => this._bars(e)),
+              action: () => this._setBars(true),
+            },
+            {
+              text: "All meters as running totals",
+              cls: "all-totals",
+              checked: meterRows.every((e) => !this._bars(e)),
+              action: () => this._setBars(false),
+            },
+          ]),
       ...(preset
         ? []
         : [
@@ -2757,10 +2811,9 @@ export class AnnotationsTimeline extends LitElement {
               </button>`
           )}
           <span class="range">${label}</span>
-          ${this.entities ? nothing : this._barsToggle()}
           ${this._renderCompare()}
           ${menu({
-            label: "More: move, zoom, unlabeled changes",
+            label: "More: all meters as bars or totals, unlabeled changes",
             className: "more",
             items: more,
           })}
@@ -2918,9 +2971,7 @@ export class AnnotationsTimeline extends LitElement {
                     meterKind(hass, id),
                     colorScheme(hass) === "dark"
                   )}
-                  .ghostName=${this._compare
-                    ? againstName(this._compare.against)
-                    : ""}
+                  .ghostName=${this._ghostName()}
                   .unitPrice=${this._prices[id] ?? null}
                   .flash=${this._flash}
                   .time=${time}
