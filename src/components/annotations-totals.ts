@@ -412,7 +412,9 @@ export class AnnotationsTotals extends LitElement {
               ‹
             </button>
             <span class="range"
-              >${t ? this._rangeText(t.start, t.end) : "…"}</span
+              >${t ? this._rangeText(t.start, t.end) : "…"}${t && t.end > now
+                ? html` <span class="muted so-far">· so far</span>`
+                : nothing}</span
             >
             <button
               class="quiet"
@@ -622,8 +624,12 @@ export class AnnotationsTotals extends LitElement {
       : !t
         ? html`<p class="muted">Loading…</p>`
         : html`<p class="note muted">
-              Compared with
-              ${this._rangeText(t.previous_start, t.previous_end)}.
+              ${t.end > Date.now()
+                ? `This ${word} so far, compared with all of last ${word}: `
+                : "Compared with "}${this._rangeText(
+                t.previous_start,
+                t.previous_end
+              )}.
               ${t.priced
                 ? "Costs are at the Energy dashboard's prices when each happened (grid price for electricity)."
                 : "Set prices in the Energy dashboard to see costs."}

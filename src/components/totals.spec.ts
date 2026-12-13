@@ -134,6 +134,33 @@ describe("annotations-totals", () => {
     expect(text(el)).toContain("Mon, Dec 7 – Sun, Dec 13");
   });
 
+  it("says a period still in progress is so far", async () => {
+    const now = Date.now();
+    const { el } = await mount({
+      ...TOTALS,
+      start: now - 2 * DAY,
+      end: now + 5 * DAY,
+      previous_start: now - 9 * DAY,
+      previous_end: now - 2 * DAY,
+    });
+    expect(text(el)).toContain("· so far");
+    expect(text(el)).toContain(
+      "This week so far, compared with all of last week"
+    );
+  });
+
+  it("says nothing about so far for a period that is over", async () => {
+    const { el } = await mount({
+      ...TOTALS,
+      start: MON - 7 * DAY,
+      end: MON,
+      previous_start: MON - 14 * DAY,
+      previous_end: MON - 7 * DAY,
+    });
+    expect(text(el)).not.toContain("so far");
+    expect(text(el)).toContain("Compared with");
+  });
+
   it("draws a bar per label with its axis titled and in the currency", async () => {
     const { el } = await mount();
     const chart = el.shadowRoot!.querySelector("figure")!;
