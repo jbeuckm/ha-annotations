@@ -184,21 +184,29 @@ async def async_compare(
             return "level", {"mean": level_mean(points, lo, hi)}
         out: dict[str, Any] = {"amount": None if amount is None else round(amount, 4)}
         cost = None
+        source = pricer.source_for(entity_id)
         if amount:
-            source = pricer.source_for(entity_id)
             if kind == "meter" and source and source.get("meter") == entity_id:
                 with contextlib.suppress(*_costs._ERRORS):  # noqa: SLF001
                     found = await _costs._async_meter_cost(  # noqa: SLF001
                         pricer, source, clean, lo, hi
                     )
-                    if found is not None:
+                    # Priced reading by reading; one with use before its
+                    # price's history is only a lower bound: priced whole
+                    # below instead.
+                    if found is not None and found[2] is None:
                         cost = {"cost": found[0], "currency": found[1]}
             if cost is None:
                 with contextlib.suppress(*_costs._ERRORS):  # noqa: SLF001
                     cost = await pricer.part(entity_id, amount, lo, hi)
+        elif amount == 0 and source is not None and kind != "money":
+            # Nothing used costs nothing.
+            cost = {"cost": 0.0, "currency": pricer.currency}
         if cost is not None:
             out["cost"] = round(cost["cost"], 4)
             out["currency"] = cost["currency"]
+            if cost.get("approx"):
+                out["approx"] = cost["approx"]
         elif kind == "money" and amount is not None:
             out["cost"] = out["amount"]
         return kind, out

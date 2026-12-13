@@ -614,6 +614,8 @@ export interface CompareSide {
   currency?: string | null;
   /** A level's (temperature's) time-weighted mean. */
   mean?: number | null;
+  /** Priced at a price from another time (the earliest known). */
+  approx?: string;
 }
 
 export interface CompareRow {

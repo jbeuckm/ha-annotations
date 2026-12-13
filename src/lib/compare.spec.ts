@@ -54,6 +54,23 @@ describe("diffText", () => {
     ).toBe("avg +1.5 °F (+2%)");
   });
 
+  it("says ±0 for what rounds to nothing, and ≈ for a price from another time", () => {
+    expect(
+      diffText(
+        {
+          ...gas,
+          kind: "level",
+          unit: "°F",
+          change: { amount: { abs: -0.002, pct: -0.004 }, cost: null },
+        },
+        "en-US"
+      )
+    ).toBe("avg ±0 °F (±0%)");
+    expect(
+      diffText({ ...gas, then: { ...gas.then, approx: "earliest" } }, "en-US")
+    ).toBe("+12 ft³ (+18%) · ≈+$0.13");
+  });
+
   it("says both sides for a tooltip", () => {
     expect(sidesText(gas, "en-US")).toBe("78 ft³ · $0.91 vs 66 ft³ · $0.78");
   });

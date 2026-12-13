@@ -104,6 +104,9 @@ def it_compares_with_the_same_time_last_week(house):  # noqa: F811
     row = found["rows"][0]
     assert row["then"]["amount"] == pytest.approx(0)
     assert row["change"]["amount"]["pct"] is None
+    # Nothing used then cost nothing, so the cost still compares.
+    assert row["then"]["cost"] == 0
+    assert row["change"]["cost"]["abs"] == pytest.approx(row["now"]["cost"])
 
 
 def it_compares_an_interval_in_progress_so_far(house):  # noqa: F811

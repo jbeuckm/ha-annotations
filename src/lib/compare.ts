@@ -37,7 +37,9 @@ export const AGAINST: Against[] = [
   "custom",
 ];
 
+/** "+12", "−4", or "±0" for what rounds to nothing. */
 function signed(text: string, value: number): string {
+  if (/^[^1-9]*$/.test(text)) return `±${text}`;
   return value > 0 ? `+${text}` : value < 0 ? `−${text}` : `±${text}`;
 }
 
@@ -62,15 +64,18 @@ export function diffText(row: CompareRow, locale?: string): string {
     const pct =
       amount.pct === null
         ? ""
-        : ` (${amount.pct > 0 ? "+" : amount.pct < 0 ? "−" : "±"}${Math.abs(Math.round(amount.pct))}%)`;
+        : ` (${signed(`${Math.abs(Math.round(amount.pct))}%`, amount.pct)})`;
     parts.push(`${row.kind === "level" ? "avg " : ""}${text}${pct}`);
   }
   const cost = row.change.cost;
   const currency = row.now.currency ?? row.then.currency;
-  if (cost && currency && row.kind !== "money")
+  if (cost && currency && row.kind !== "money") {
+    const approx = row.now.approx || row.then.approx ? "≈" : "";
     parts.push(
-      signed(formatCost(Math.abs(cost.abs), currency, locale), cost.abs)
+      approx +
+        signed(formatCost(Math.abs(cost.abs), currency, locale), cost.abs)
     );
+  }
   return parts.join(" · ");
 }
 
