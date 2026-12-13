@@ -11,6 +11,7 @@ import {
 } from "../lib/api";
 import { entityName } from "../lib/format";
 import type { DatapointsStatus, HassLike, Watched } from "../lib/types";
+import { toggle, whenDefined } from "../lib/ha";
 import { buttonStyles } from "./shared-styles";
 
 /** Per-entity prompt settings, how sync with Data Points is going, and an
@@ -99,6 +100,11 @@ export class AnnotationsSettings extends LitElement {
     `,
   ];
 
+  connectedCallback(): void {
+    super.connectedCallback();
+    whenDefined(this, ["ha-switch"]);
+  }
+
   protected updated(): void {
     if (this.hass && !this._started) {
       this._started = true;
@@ -157,39 +163,40 @@ export class AnnotationsSettings extends LitElement {
     const options = this._options;
     if (!options) return nothing;
     return html`<section class="suggestions">
-      <h3>Suggestions</h3>
-      <label>
-        <input
-          type="checkbox"
-          name="suggest_starters"
-          .checked=${options.suggest_starters}
-          ?disabled=${!admin}
-          @change=${(e: Event) =>
-            this._setOption({
-              suggest_starters: (e.target as HTMLInputElement).checked,
-            })}
-        />
-        Suggest common appliances (starter guesses)
-      </label>
+      <h3>Guesses</h3>
+      ${toggle({
+        name: "guesses",
+        label: 'Offer guesses from your own labels ("Looks like: Shower?")',
+        checked: options.guesses !== false,
+        disabled: !admin,
+        onChange: (guesses) => void this._setOption({ guesses }),
+      })}
+      <p class="muted">
+        Shown only on a change you tap, drag across or list, from a label you
+        have used at least 3 times on that meter. Yes fills it in and you still
+        save; nothing is labelled or sent for you. Off: no guesses anywhere.
+      </p>
+      ${toggle({
+        name: "suggest_starters",
+        label: "Also suggest common appliances (starter guesses)",
+        checked: options.suggest_starters,
+        disabled: !admin,
+        onChange: (suggest_starters) =>
+          void this._setOption({ suggest_starters }),
+      })}
       <p class="muted">
         Off: only your own labels are suggested, once you have labelled a few
         changes like it. On: also guesses like "maybe furnace cycle?" in the
         editor and in prompts.
       </p>
       <h3 id="prompts">"What was that?" prompts</h3>
-      <label>
-        <input
-          type="checkbox"
-          name="detect"
-          .checked=${options.detect}
-          ?disabled=${!admin}
-          @change=${(e: Event) =>
-            this._setOption({
-              detect: (e.target as HTMLInputElement).checked,
-            })}
-        />
-        Ask "What was that?" about new changes
-      </label>
+      ${toggle({
+        name: "detect",
+        label: 'Ask "What was that?" about new changes',
+        checked: options.detect,
+        disabled: !admin,
+        onChange: (detect) => void this._setOption({ detect }),
+      })}
       <p class="muted">
         ${options.detect
           ? "On: changes on the entities ticked under Ask below are collected in the What was that? tab (and sent to the phones chosen in Configure)."

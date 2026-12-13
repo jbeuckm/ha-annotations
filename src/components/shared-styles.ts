@@ -59,6 +59,35 @@ export const buttonStyles = css`
     outline: 2px solid var(--primary-color, #03a9f4);
     outline-offset: -2px;
   }
+  label.toggle {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-height: 40px;
+    cursor: pointer;
+  }
+  /* A tip or note in Home Assistant's alert style, where ha-alert is not
+   * loaded: a tinted box with a coloured edge, readable on either theme. */
+  .alert {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 4px 12px;
+    padding: 8px 12px;
+    border-radius: 4px;
+    border-left: 4px solid var(--info-color, #039be5);
+    background: color-mix(in srgb, var(--info-color, #039be5) 12%, transparent);
+    color: var(--primary-text-color);
+  }
+  .alert.warning {
+    border-left-color: var(--warning-color, #ffa600);
+    background: color-mix(
+      in srgb,
+      var(--warning-color, #ffa600) 12%,
+      transparent
+    );
+  }
   /* On a phone, everything tapped is at least 44 px tall. */
   @media (max-width: 600px) {
     button,
@@ -75,6 +104,10 @@ export const buttonStyles = css`
     input[type="checkbox"] {
       width: 22px;
       height: 22px;
+    }
+    label.toggle,
+    label.check {
+      min-height: 44px;
     }
   }
   input,

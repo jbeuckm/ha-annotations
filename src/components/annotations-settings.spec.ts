@@ -292,8 +292,13 @@ describe("annotations-settings", () => {
     )!;
     expect(box.checked).toBe(false);
     expect(el.shadowRoot!.textContent).toContain(
-      "Suggest common appliances (starter guesses)"
+      "Also suggest common appliances (starter guesses)"
     );
+    // Guesses from your own labels: on unless turned off.
+    const guesses = el.shadowRoot!.querySelector<HTMLInputElement>(
+      "input[name=guesses]"
+    )!;
+    expect(guesses.checked).toBe(true);
     box.checked = true;
     box.dispatchEvent(new Event("change"));
     await until(() => el._options?.suggest_starters === true, "saved");
