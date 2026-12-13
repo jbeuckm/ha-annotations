@@ -60,6 +60,16 @@ describe("annotations-timeline", () => {
     );
   });
 
+  it("keeps a chart when the period moves to a time with no annotations", async () => {
+    const { el } = await mount({
+      "annotations/list": () => ({ annotations: [SHOWER] }),
+    });
+    await until(() => el.rows().length === 1, "row");
+    el.setRange({ from: NOW - 30 * 86_400_000, to: NOW - 29 * 86_400_000 });
+    await el.updateComplete;
+    expect(el.rows()).toEqual(["sensor.gas"]);
+  });
+
   it("opens the editor from a drag and saves the annotation", async () => {
     const { el, sendMessagePromise } = await mount({
       "annotations/list": () => ({ annotations: [SHOWER] }),
