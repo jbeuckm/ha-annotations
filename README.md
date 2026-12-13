@@ -188,10 +188,25 @@ charts, and Annotations doesn't patch them.
   annotation in the period is a band. Each entity that has annotations in
   view gets its own chart; **+ Add entity** plots another one, and ✕ hides
   one. A chart stays while you zoom, page or switch tabs, for the visit.
-  On a first visit, with no chart yet, **Show my Energy meters** plots the
-  Energy dashboard's consumption meters (grid import, gas, water, devices;
-  not export or solar production) in one click, or **Choose entities…** opens
-  the picker.
+  On a first visit, with no chart yet, one click opens **★ Favourites**,
+  **Energy meters** (the Energy dashboard's consumption meters: grid
+  import, gas, water, devices; not export, return or solar production),
+  **Entities with annotations** or a **Recent** entity, or **Choose
+  entities…** opens the picker. The same buttons stay under the charts.
+  - **Recent ▾** lists entities newest first: those you opened in this
+    browser and those whose annotations changed lately.
+  - **Favourites.** The ☆ beside a chart's name, a picker row, an entity
+    in the editor or the Annotate dialog stars it (★). Favourites are kept
+    in Home Assistant, the same for everyone; only an admin can change
+    them. They come first wherever entities are chosen, then meters
+    (energy, power, gas, water), then entities with annotations, then
+    recent ones.
+  - **Compare with…** (top right) sets the period beside the previous
+    one of the same length, the same time last week, month or year, or a
+    custom start. Each chart draws the past one as a faint dashed line
+    and says the difference ("vs last week: +12 ft³ (+18%) · +$0.13"; ≈
+    where the past side is priced at a price from another time). The
+    editor has the same for an annotation's span.
   - **Drag across a chart** (mouse or touch) to annotate a span, or tap to
     annotate a moment. A drag may start on an existing band: it makes a
     new annotation over it. Tap a band without moving (anywhere in it,
@@ -233,7 +248,8 @@ charts, and Annotations doesn't patch them.
     date range (each item with its date and each meter's amount, "Water
     meter 20 gal · Gas meter 18 ft³"; opening one jumps the timeline
     there), **Totals** (see below), the **Library**, **What was that?**
-    and **Settings**. ← → move between the tabs.
+    (only while its prompts are on: tick them in **Settings**) and
+    **Settings**. ← → move between the tabs.
   - **Power** annotations are energy: the sauna is "10.2 kWh", with "avg
     6.8 kW · peak 7 kW" in the readout and the editor. Energy and cost
     meters are measured over the annotation's span (or the power sensor's
@@ -263,18 +279,25 @@ charts, and Annotations doesn't patch them.
 - **Adding entities.** **+ Add entity** opens a picker: search name,
   entity id, area and device; filter by area, type (only the kinds you
   have), device and label; tick several, or **Add all temperature in
-  Basement**. Presets add the Energy dashboard's sensors (read from its
-  settings, never changed), everything with annotations, all meters, or
-  the watched entities. Annotated entities come first, then the Energy
-  dashboard's, then recently viewed. Unavailable entities and those that
+  Basement**. Presets add your favourites, the usage meters, everything
+  with annotations, the Energy dashboard's sensors (read from its
+  settings, never changed) or the watched entities. The list is grouped:
+  Favourites, Meters (energy, power, gas, water), With annotations,
+  Recent, then the rest. **Home Assistant labels** work for grouping your
+  own sets: give entities a label in Home Assistant (Settings → Labels)
+  and the picker lists each label with **open all**, beside the Label
+  filter. Annotations reads labels and never changes them. Unavailable
+  entities and those that
   can't be charted are hidden (**Show unavailable** shows the former).
   Keyboard: type to search, ↑ ↓ to move, Space to tick, Enter to add.
   Tapping an entity in an annotation (List, editor, readout) adds its
   chart.
 - **Views.** **View → Save these charts as a view…** names the current
   set of charts; pick it again from the menu. The last view is
-  remembered. Views are kept in this browser (local storage), not on the
-  server.
+  remembered. Views are kept in Home Assistant, so they follow you to
+  other browsers (an admin saves them; others keep theirs in the
+  browser). Views saved in a browser by an earlier version are added
+  once, the first time the panel opens there.
 - **Handles.** A new selection, a snapped span or an annotation open in
   the editor has a handle on each edge. Drag one to move that edge; it
   snaps to the nearest reading, Alt (Option) places it freely, Shift
@@ -386,8 +409,30 @@ data:
   date: "2026-12-09" # a day in the period; today if left out
   label: shower # optional
   include_one_offs: true
+  compare: elapsed # previous (whole) or elapsed (so far vs the same point)
 response_variable: totals
 ```
+
+In the panel, a week (day, month) in progress is compared with the same
+point of the one before by default ("So far vs the same point last
+week"); **vs all of last week** compares with the whole of it.
+
+`annotations.compare` (response only) and `annotations/compare` compare
+any meters over any interval with a past one of the same length:
+
+```yaml
+action: annotations.compare
+data:
+  entity_id: [sensor.gas_meter, sensor.water_meter]
+  start: "2026-12-12 13:00"
+  end: "2026-12-13 13:00"
+  against: week # previous, week, month, year or custom (with compare_start)
+response_variable: compare
+```
+
+Each row has `now`, `then` and `change` (amount and cost, each with `abs`
+and `pct`). Assist gets a read-only `compare` tool ("how does this week's
+gas compare with last week?").
 
 ## Library of known changes
 
@@ -702,33 +747,34 @@ SupportsResponse.OPTIONAL`, returning the stored event with its `id`),
 ## Screenshots
 
 From an end-to-end run in a test Home Assistant with demo sensors. 01, 17,
-18, 19, 61, 78, 90, 96 and 99 were retaken for 0.4.1; the others are from
-earlier versions and show the older tab order and editor.
+18, 19, 75, 78, 90, 91, 100 and 101 were retaken for 0.4.2, and 61, 96
+and 99 for 0.4.1; the others are from earlier versions and show the older
+tab order and editor.
 
-|                                                                                                                                                                                      |                                                                                                                               |
-| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------- |
-| ![](docs/screenshots/01-panel-timeline-empty.png) A first visit: **Show my Energy meters**.                                                                                          | ![](docs/screenshots/02-gas-drag.png) Dragging across this morning's shower on the gas meter.                                 |
-| ![](docs/screenshots/03-gas-snapped.png) **Snap to change** narrows it to 18 ft³, 11:01–11:12 AM; typing goes on in the label.                                                       | ![](docs/screenshots/04-gas-shower-saved.png) Saved as "Shower", tagged "hot water".                                          |
-| ![](docs/screenshots/06-temperature-moment-editor.png) Tapping the temperature drop to note a moment.                                                                                | ![](docs/screenshots/07-temperature-window-open-saved.png) Saved as "Window open".                                            |
-| ![](docs/screenshots/08-assist-read-back.png) Assist: "the power spike at 1 was the dryer" is read back.                                                                             | ![](docs/screenshots/09-assist-saved.png) Saved after "yes".                                                                  |
-| ![](docs/screenshots/10-power-stacked-slabs.png) A day of power with the saved sauna, and the kettle, oven and heat tape as dashed changes (the heat tape changed with the gas too). | ![](docs/screenshots/11-kettle-looks-like.png) Tapping the morning kettle: 1.8 kW, 7:30–7:32 AM.                              |
-| ![](docs/screenshots/12-kettle-saved.png) Saved as "Kettle".                                                                                                                         | ![](docs/screenshots/13-calendar-add-event.png) Adding an annotation in the Calendar panel.                                   |
-| ![](docs/screenshots/14-calendar-annotations-week.png) `calendar.annotations` in the Calendar panel.                                                                                 | ![](docs/screenshots/15-logbook-annotations.png) Logbook entries in Activity.                                                 |
-| ![](docs/screenshots/16-more-info-annotation-event.png) `event.annotation` and its activity.                                                                                         | ![](docs/screenshots/17-panel-list.png) The **List** tab.                                                                     |
-| ![](docs/screenshots/18-panel-library.png) The **Library** of known changes.                                                                                                         | ![](docs/screenshots/19-panel-settings.png) The **Settings** tab: with "What was that?" off, each entity's Ask is greyed out. |
-| ![](docs/screenshots/20-what-was-that-looks-like-shower.png) A second shower is asked about: "Looks like: shower".                                                                   | ![](docs/screenshots/21-what-was-that-answered.png) Answered with the "shower" chip.                                          |
-| ![](docs/screenshots/22-todo-what-was-that.png) The same prompts in the To-do panel.                                                                                                 | ![](docs/screenshots/23-todo-rename-to-shower.png) Renaming one to "shower"…                                                  |
-| ![](docs/screenshots/24-todo-answered.png) …takes it off the list…                                                                                                                   | ![](docs/screenshots/25-list-after-todo-answer.png) …and saves the annotation.                                                |
-| ![](docs/screenshots/26-history-event-annotation.png) `event.annotation` in History with the sensors.                                                                                | ![](docs/screenshots/27-dashboard-button.png) A button card calling `annotations.annotate_change`.                            |
-| ![](docs/screenshots/28-dashboard-button-tapped.png) After a tap, the card shows the new band.                                                                                       | ![](docs/screenshots/29-panel-band-from-button.png) The same shower in the panel.                                             |
-| ![](docs/screenshots/30-changes-together-timeline.png) Changes together, each in its own colour on every meter it touches.                                                           | ![](docs/screenshots/37-shower-during-dishwasher.png) A shower during the dishwasher run stays its own change.                |
-| ![](docs/screenshots/31-editor-change-together.png) Tapping one opens the editor on water and gas, each with its amount.                                                             | ![](docs/screenshots/32-saved-on-both-meters.png) Saved as "shower": one band on both meters.                                 |
-| ![](docs/screenshots/33-dishwasher-editor.png) The dishwasher, on water and power: "Looks like: dishwasher".                                                                         | ![](docs/screenshots/34-library-changes-together.png) **Changes together** in the Library.                                    |
-| ![](docs/screenshots/35-what-was-that-together.png) "What was that?" asks once about water and gas together.                                                                         | ![](docs/screenshots/36-todo-together.png) The same prompt in the To-do panel.                                                |
-| ![](docs/screenshots/39-small-appliances-timeline.png) Fridge cycles beside the dryer, dashed as "maybe fridge cycle?".                                                              | ![](docs/screenshots/40-fridge-cycle-editor.png) After two are labelled "fridge", the next one: "Looks like: fridge".         |
-| ![](docs/screenshots/41-library-ask-or-suggest.png) The fridge is **Just suggest**; the dryer and kettle **Ask when seen**.                                                          | ![](docs/screenshots/42-settings-power-minimum.png) The power sensor's smallest appliance to ask about, in W.                 |
-| ![](docs/screenshots/43-configure-power-minimum.png) **Configure**: "Smallest appliance to ask about on power sensors", 300 W.                                                       | ![](docs/screenshots/44-furnace-not-your-shower.png) A day of gas: one long burn marked, 30 furnace bursts shaded grey.       |
-| ![](docs/screenshots/45-furnace-editor.png) The long burn tapped on the timeline.                                                                                                    |                                                                                                                               |
+|                                                                                                                                                                                      |                                                                                                                         |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------- |
+| ![](docs/screenshots/01-panel-timeline-empty.png) A first visit: one click to energy meters, annotated or recent entities.                                                           | ![](docs/screenshots/02-gas-drag.png) Dragging across this morning's shower on the gas meter.                           |
+| ![](docs/screenshots/03-gas-snapped.png) **Snap to change** narrows it to 18 ft³, 11:01–11:12 AM; typing goes on in the label.                                                       | ![](docs/screenshots/04-gas-shower-saved.png) Saved as "Shower", tagged "hot water".                                    |
+| ![](docs/screenshots/06-temperature-moment-editor.png) Tapping the temperature drop to note a moment.                                                                                | ![](docs/screenshots/07-temperature-window-open-saved.png) Saved as "Window open".                                      |
+| ![](docs/screenshots/08-assist-read-back.png) Assist: "the power spike at 1 was the dryer" is read back.                                                                             | ![](docs/screenshots/09-assist-saved.png) Saved after "yes".                                                            |
+| ![](docs/screenshots/10-power-stacked-slabs.png) A day of power with the saved sauna, and the kettle, oven and heat tape as dashed changes (the heat tape changed with the gas too). | ![](docs/screenshots/11-kettle-looks-like.png) Tapping the morning kettle: 1.8 kW, 7:30–7:32 AM.                        |
+| ![](docs/screenshots/12-kettle-saved.png) Saved as "Kettle".                                                                                                                         | ![](docs/screenshots/13-calendar-add-event.png) Adding an annotation in the Calendar panel.                             |
+| ![](docs/screenshots/14-calendar-annotations-week.png) `calendar.annotations` in the Calendar panel.                                                                                 | ![](docs/screenshots/15-logbook-annotations.png) Logbook entries in Activity.                                           |
+| ![](docs/screenshots/16-more-info-annotation-event.png) `event.annotation` and its activity.                                                                                         | ![](docs/screenshots/17-panel-list.png) The **List** tab.                                                               |
+| ![](docs/screenshots/18-panel-library.png) The **Library** of known changes.                                                                                                         | ![](docs/screenshots/19-panel-settings.png) The **Settings** tab: with "What was that?" off, its tab is hidden.         |
+| ![](docs/screenshots/20-what-was-that-looks-like-shower.png) A second shower is asked about: "Looks like: shower".                                                                   | ![](docs/screenshots/21-what-was-that-answered.png) Answered with the "shower" chip.                                    |
+| ![](docs/screenshots/22-todo-what-was-that.png) The same prompts in the To-do panel.                                                                                                 | ![](docs/screenshots/23-todo-rename-to-shower.png) Renaming one to "shower"…                                            |
+| ![](docs/screenshots/24-todo-answered.png) …takes it off the list…                                                                                                                   | ![](docs/screenshots/25-list-after-todo-answer.png) …and saves the annotation.                                          |
+| ![](docs/screenshots/26-history-event-annotation.png) `event.annotation` in History with the sensors.                                                                                | ![](docs/screenshots/27-dashboard-button.png) A button card calling `annotations.annotate_change`.                      |
+| ![](docs/screenshots/28-dashboard-button-tapped.png) After a tap, the card shows the new band.                                                                                       | ![](docs/screenshots/29-panel-band-from-button.png) The same shower in the panel.                                       |
+| ![](docs/screenshots/30-changes-together-timeline.png) Changes together, each in its own colour on every meter it touches.                                                           | ![](docs/screenshots/37-shower-during-dishwasher.png) A shower during the dishwasher run stays its own change.          |
+| ![](docs/screenshots/31-editor-change-together.png) Tapping one opens the editor on water and gas, each with its amount.                                                             | ![](docs/screenshots/32-saved-on-both-meters.png) Saved as "shower": one band on both meters.                           |
+| ![](docs/screenshots/33-dishwasher-editor.png) The dishwasher, on water and power: "Looks like: dishwasher".                                                                         | ![](docs/screenshots/34-library-changes-together.png) **Changes together** in the Library.                              |
+| ![](docs/screenshots/35-what-was-that-together.png) "What was that?" asks once about water and gas together.                                                                         | ![](docs/screenshots/36-todo-together.png) The same prompt in the To-do panel.                                          |
+| ![](docs/screenshots/39-small-appliances-timeline.png) Fridge cycles beside the dryer, dashed as "maybe fridge cycle?".                                                              | ![](docs/screenshots/40-fridge-cycle-editor.png) After two are labelled "fridge", the next one: "Looks like: fridge".   |
+| ![](docs/screenshots/41-library-ask-or-suggest.png) The fridge is **Just suggest**; the dryer and kettle **Ask when seen**.                                                          | ![](docs/screenshots/42-settings-power-minimum.png) The power sensor's smallest appliance to ask about, in W.           |
+| ![](docs/screenshots/43-configure-power-minimum.png) **Configure**: "Smallest appliance to ask about on power sensors", 300 W.                                                       | ![](docs/screenshots/44-furnace-not-your-shower.png) A day of gas: one long burn marked, 30 furnace bursts shaded grey. |
+| ![](docs/screenshots/45-furnace-editor.png) The long burn tapped on the timeline.                                                                                                    |                                                                                                                         |
 
 General annotations and Data Points:
 
@@ -744,7 +790,7 @@ days of demo data:
 | -------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
 | ![](docs/screenshots/70-zoomed-shower.png) Ctrl + scroll over the evening shower: each reading is a dot.                   | ![](docs/screenshots/71-focus-gas.png) **Focus** on the gas meter during the cold snap: the furnace cycling, tall.   |
 | ![](docs/screenshots/72-taller-power.png) House power at size L: the sauna's stones cycling.                               | ![](docs/screenshots/73-dragging-end-handle.png) Dragging the end handle of the dishwasher; the tip gives the times. |
-| ![](docs/screenshots/74-moment-and-range.png) "Window open", a moment, next to "Heating back on", a range.                 | ![](docs/screenshots/75-entity-picker.png) **+ Add entity**: searching "temp".                                       |
+| ![](docs/screenshots/74-moment-and-range.png) "Window open", a moment, next to "Heating back on", a range.                 | ![](docs/screenshots/75-entity-picker.png) **+ Add entity**: favourites, then meters, then annotated.                |
 | ![](docs/screenshots/76-deep-link-editor.png) A link with `entity`, `start`, `end` and `new=1` opens the editor filled in. | ![](docs/screenshots/77-tile-feature-dashboard.png) The **Annotate** tile feature and button cards on a dashboard.   |
 | ![](docs/screenshots/78-tile-feature-dialog.png) Its dialog: "Its last change" gives the amount and times.                 | ![](docs/screenshots/79-phone-more-info-annotate.png) On a phone: the optional **Annotate** button in more-info.     |
 | ![](docs/screenshots/80-phone-zoomed.png) On a phone, zoomed in to a shower with a pinch.                                  | ![](docs/screenshots/81-phone-handles.png) On a phone, dragging an edge handle.                                      |
@@ -755,7 +801,8 @@ dashboard:
 
 |                                                                                                                                                           |                                                                                                       |
 | --------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
-| ![](docs/screenshots/90-totals-week.png) **Totals** for this week: a bar per label, and each beside last week.                                            | ![](docs/screenshots/91-phone-totals.png) The same on a phone.                                        |
+| ![](docs/screenshots/90-totals-week.png) **Totals** for this week so far, each beside the same point last week.                                           | ![](docs/screenshots/91-phone-totals.png) The same on a phone.                                        |
+| ![](docs/screenshots/100-compare-last-week.png) **Compare with… Same time last week**: a faint line and the difference per meter.                         | ![](docs/screenshots/101-phone-compare.png) The same on a phone.                                      |
 | ![](docs/screenshots/92-totals-day.png) One day, with ‹ › to page: Unlabeled "≥ $18.00 (partial: no price before …)" and a jump of 824 ft³ with **View**. | ![](docs/screenshots/93-totals-without-one-offs.png) With **Include one-offs** off.                   |
 | ![](docs/screenshots/94-list-costs.png) The List: each meter's amount and cost, and the total.                                                            | ![](docs/screenshots/95-chart-labels-cost.png) Chart labels with the cost: "Shower · 30 gal · $0.30". |
 | ![](docs/screenshots/96-editor-costs.png) The editor prices each meter over the span and totals them.                                                     | ![](docs/screenshots/97-library-typical-cost.png) The Library: a typical amount at the current price. |
@@ -771,6 +818,32 @@ Tap a change together, pick a guess and save:
 ![Tap a change together, pick "shower" and save](docs/screenshots/38-tap-change-together.gif)
 
 ## Changes
+
+### 0.4.2
+
+From the owner's answers to the 0.4.1 review:
+
+- **What was that?** is hidden while its prompts are off; **Settings**
+  has a clear "What was that?" prompts section to turn them on.
+- **Finding meters.** Utility meters (energy, power, gas, water) are
+  ranked first and grouped wherever entities are chosen: the picker, the
+  first visit, the editor and the Annotate dialog. Export, return and
+  solar production sensors are left out of **Energy meters**.
+- **One click** opens your favourites, the energy meters, every entity
+  with annotations, or one from **Recent** (newest first).
+- **Favourites** (☆ / ★) and **saved views** are kept in Home Assistant;
+  views saved in a browser are added once.
+- **Home Assistant labels** in the picker, each with **open all**.
+- **Compare with…** the previous interval, the same time last week,
+  month or year, or a custom start: a faint line on each chart and the
+  difference per meter. **Totals** compares a week so far with the same
+  point last week, or with all of it. New `annotations.compare` action,
+  `annotations/compare` command, `compare` option on totals and a
+  `compare` tool for Assist.
+- **One-off (don't learn from it)** is the new name for "Don't learn from
+  this".
+- **Label colours** no longer use red or green; annotations saved with
+  one show in the nearest remaining colour (nothing stored changes).
 
 ### 0.4.1
 
@@ -1015,15 +1088,17 @@ restart.
 
 ## Services
 
-| Service              | Fields                                                                                             |
-| -------------------- | -------------------------------------------------------------------------------------------------- |
-| `annotations.create` | `entity_id` (none for a general annotation), `label`, `start` (default now), `end`, `note`, `tags` |
-| `annotations.update` | `annotation_id` and any field to change                                                            |
-| `annotations.delete` | `annotation_id`                                                                                    |
-| `annotations.totals` | `period` (day, week, month, custom), `date`, `start`, `end`, `label`, `include_one_offs`           |
+| Service               | Fields                                                                                                   |
+| --------------------- | -------------------------------------------------------------------------------------------------------- |
+| `annotations.create`  | `entity_id` (none for a general annotation), `label`, `start` (default now), `end`, `note`, `tags`       |
+| `annotations.update`  | `annotation_id` and any field to change                                                                  |
+| `annotations.delete`  | `annotation_id`                                                                                          |
+| `annotations.totals`  | `period` (day, week, month, custom), `date`, `start`, `end`, `label`, `include_one_offs`, `compare`      |
+| `annotations.compare` | `entity_id`, `start`, `end`, `against` (previous, week, month, year, custom), `compare_start`, `elapsed` |
 
 `annotations.create` and `annotations.update` return the annotation;
-`annotations.totals` returns the totals (response only).
+`annotations.totals` and `annotations.compare` return their results
+(response only).
 
 ## Websocket API
 
@@ -1054,8 +1129,16 @@ restart.
   ({total, currency}) where a price applies; `annotations/price` (`items`
   of `entity_id`, `amount`, `start_ms`, `end_ms`) prices amounts not saved
   yet; `annotations/totals` (`period`, `anchor_ms`, or `start_ms` and
-  `end_ms` for custom, `label`, `include_one_offs`, `unlabeled`) returns
-  per-label `rows` with `previous` and `change`.
+  `end_ms` for custom, `label`, `include_one_offs`, `unlabeled`,
+  `compare`: `previous` or `elapsed`) returns per-label `rows` with
+  `previous` and `change`; `annotations/compare` (`entity_ids`,
+  `start_ms`, `end_ms`, `against`, `compare_start_ms`, `elapsed`) returns
+  each meter's `now`, `then` and `change`.
+- **Entities:** `annotations/entities` (annotated entities, newest
+  first, and the favourites), `annotations/favourites`,
+  `annotations/set_favourites` (admin; `entity_id` and `favourite`, or
+  the whole `entity_ids` list), `annotations/views` and
+  `annotations/set_views` (admin).
 - **Settings:** `annotations/watched` and `annotations/set_watched`.
 - **Import:** `annotations/import` (admin; `items`) adds annotations in
   bulk, skipping repeats by `source_id`. The panel no longer uses it.
