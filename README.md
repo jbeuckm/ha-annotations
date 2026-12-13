@@ -870,10 +870,15 @@ From a review panel (a designer, a UX researcher and a home hobbyist):
 - **A Totals headline:** this period so far against the last, same time,
   in money and per meter type, unlabeled use included. A label new this
   period gets a "new" chip; the "last week, same time: 0×" lines are gone.
-  It always has a second line, "Last week by now: $Y (±%)", or why not
-  ("no readings"). Where state history began later, last week comes from
-  hourly long-term statistics and is marked "≈", priced as Compare
-  prices (Energy cost statistics, else the earliest known price).
+  It always has a second line in words, "46% less than last week by now
+  ($66.46)", or why the two aren't compared ("Gas had no readings
+  then"): a percent only like for like, the same meters over the same
+  stretch priced by the same rule, never a "≥" lower bound against a
+  whole figure. Where state history began later, last week comes from
+  hourly long-term statistics, or from another Energy source of the same
+  kind kept only as statistics (a utility's import), marked "≈" and
+  priced as Compare prices (cost statistics, else the earliest known
+  price). Compare notes say "12 ft³ more (up 18%)" too.
 - **Annotations are easy to spot.** Bands are at least 6 px, lightly
   filled with an edge in the label's colour; labels sit above their
   band's start, in up to three rows, cut short on a phone with the cost
