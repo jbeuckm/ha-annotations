@@ -379,6 +379,7 @@ def it_heads_totals_with_each_meters_whole_use(house):
                 "hourly": False,
                 "from_ms": None,
                 "approx": None,
+                "gap": None,
             },
             "previous": {
                 "amount": pytest.approx(35),
@@ -388,6 +389,7 @@ def it_heads_totals_with_each_meters_whole_use(house):
                 "hourly": False,
                 "from_ms": None,
                 "approx": None,
+                "gap": None,
             },
         }
     ]
@@ -560,3 +562,87 @@ def it_reads_the_services_date_and_custom_times():
         CHICAGO,
     )
     assert args["end_ms"] - args["start_ms"] == 24 * H
+
+
+def _utility_history(house, monkeypatch, until):
+    """The water meter's readings only from Wednesday 03:10; before that,
+    a utility's import kept as statistics ("util:water", with its own cost
+    at 2¢ a gallon), up to `until`, as the Energy dashboard has it."""
+    full = house.series["sensor.water_meter"]
+    since = ms(DAY0) + 2 * 24 * H
+    house.series["sensor.water_meter"] = [p for p in full if p[0] >= since]
+
+    def held(t):
+        value = None
+        for at, v in full:
+            if at <= t:
+                value = v
+        return value
+
+    async def no_rows(*_a):
+        return []
+
+    async def sums(_hass, ids, lo, hi):
+        ends = range(int(lo // H * H) + H, min(int(hi), until) + 1, H)
+        out = {}
+        for stat_id in ids:
+            rate = 0.02 if stat_id.endswith("_cost") else 1.0
+            out[stat_id] = [(t, rate * held(t - 1)) for t in ends if held(t - 1)]
+        return out
+
+    async def unit(_hass, _stat_id):
+        return "gal"
+
+    async def prefs(_hass):
+        return {
+            "energy_sources": [
+                {
+                    "type": "water",
+                    "stat_energy_from": "sensor.water_meter",
+                    "stat_cost": None,
+                    "entity_energy_price": None,
+                    "number_energy_price": 0.01,
+                },
+                {
+                    "type": "water",
+                    "stat_energy_from": "util:water",
+                    "stat_cost": "util:water_cost",
+                    "entity_energy_price": None,
+                    "number_energy_price": None,
+                },
+            ]
+        }
+
+    monkeypatch.setattr(manager, "_async_stat_rows", no_rows)
+    monkeypatch.setattr(costs, "_async_stat_sums", sums)
+    monkeypatch.setattr(costs, "_async_stat_unit", unit)
+    monkeypatch.setattr(costs, "async_energy_prefs", prefs)
+
+
+def it_takes_a_meters_earlier_use_from_its_utility_statistics(house, monkeypatch):
+    _utility_history(house, monkeypatch, until=ms(DAY0) + 2 * 24 * H + 3 * H)
+    found = totals(house, period="week", compare="elapsed")
+    water = {m["entity_id"]: m for m in found["meters"]}["sensor.water_meter"]
+    # Last week to Sunday noon, wholly from the utility: 6 days of 35 gal
+    # and Sunday morning's 15, at the utility's own cost (2¢), hourly.
+    assert water["previous"]["amount"] == pytest.approx(6 * 35 + 15)
+    assert water["previous"]["cost"] == pytest.approx(0.02 * (6 * 35 + 15))
+    assert water["previous"]["hourly"] is True
+    assert water["previous"]["from_ms"] is None
+    assert water["previous"]["gap"] is None
+    # This week: the utility to Wednesday 03:00 (70 gal at 2¢), the meter
+    # from 03:10 on (170 gal at 1¢).
+    assert water["now"]["from_ms"] is None
+    assert water["now"]["gap"] is None
+    assert water["now"]["amount"] == pytest.approx(70 + 170)
+    assert water["now"]["cost"] == pytest.approx(1.40 + 1.70)
+
+
+def it_says_hours_neither_source_has(house, monkeypatch):
+    _utility_history(house, monkeypatch, until=ms(DAY0) + 24 * H)
+    found = totals(house, period="week", compare="elapsed")
+    water = {m["entity_id"]: m for m in found["meters"]}["sensor.water_meter"]
+    assert water["now"]["gap"] == [
+        ms(DAY0) + 24 * H,
+        ms(DAY0) + 2 * 24 * H + 3 * H + 10 * M,
+    ]

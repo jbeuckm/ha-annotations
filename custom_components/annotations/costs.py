@@ -145,6 +145,104 @@ async def _async_stat_sums(
     return out
 
 
+def hour_use(
+    points: list[tuple[float, float | None]], lo: float, hi: float
+) -> tuple[float, float, float] | None:
+    """A meter's use over [lo, hi) from hourly running sums (points at each
+    hour's end): (amount, first hour's start, last hour's end), counting the
+    hours whose middle is inside; None when it has none there."""
+    used = 0.0
+    first = last = None
+    prev: float | None = None
+    for end, total in sorted(points):
+        if not isinstance(total, (int, float)):
+            continue
+        begin = end - HOUR_MS
+        if prev is not None and lo <= begin + HOUR_MS / 2 < hi:
+            used += max(0.0, total - prev)
+            first = begin if first is None else first
+            last = end
+        prev = total
+    return None if first is None else (used, first, last)
+
+
+def history_sources(pricer: Pricer, key: str) -> list[dict[str, Any]]:
+    """Other Energy sources of a meter's kind kept only as statistics (an
+    import from a utility, "xcel:gas"): the same meter's history from
+    before it was an entity. The Energy dashboard adds them up over time;
+    so does Totals, where the entity has no readings."""
+    source = next((s for s in pricer.sources if s["key"] == key), None)
+    if source is None:
+        return []
+    return [
+        s
+        for s in pricer.sources
+        if s["kind"] == source["kind"]
+        and s["key"] != key
+        and ":" in s["meter"]
+        and "." not in s["meter"].split(":", 1)[0]
+    ]
+
+
+async def _async_history_use(
+    hass: HomeAssistant,
+    pricer: Pricer,
+    key: str,
+    unit: str,
+    lo: float,
+    hi: float,
+) -> dict[str, Any] | None:
+    """A meter's use over [lo, hi) from its history sources (see
+    `history_sources`), and its cost from their cost statistics:
+    {amount, cost, first, last}; None when they have nothing there."""
+    found: dict[str, Any] | None = None
+    for hist in history_sources(pricer, key):
+        ids = [hist["meter"]] + ([hist["cost_entity"]] if hist["cost_entity"] else [])
+        sums = await _async_stat_sums(hass, ids, lo - HOUR_MS, hi + HOUR_MS)
+        use = hour_use(sums.get(hist["meter"], []), lo, hi)
+        if use is None:
+            continue
+        amount = use[0]
+        hist_unit = await _async_stat_unit(hass, hist["meter"])
+        if hist_unit and unit and hist_unit != unit:
+            amount = convert(amount, hist_unit, unit)
+            if amount is None:
+                continue
+        money = None
+        if hist["cost_entity"]:
+            paid = hour_use(sums.get(hist["cost_entity"], []), lo, hi)
+            money = paid[0] if paid else None
+        if found is None:
+            found = {"amount": 0.0, "cost": 0.0, "first": use[1], "last": use[2]}
+        found["amount"] += amount
+        found["cost"] = (
+            None if money is None or found["cost"] is None else found["cost"] + money
+        )
+        found["first"] = min(found["first"], use[1])
+        found["last"] = max(found["last"], use[2])
+    return found
+
+
+async def _async_stat_unit(hass: HomeAssistant, stat_id: str) -> str | None:
+    """A statistic's unit, from the recorder's metadata."""
+    from homeassistant.components.recorder import get_instance  # noqa: PLC0415
+    from homeassistant.components.recorder.statistics import (  # noqa: PLC0415
+        get_metadata,
+    )
+
+    with contextlib.suppress(*_ERRORS, ImportError, RuntimeError, TypeError):
+        meta = await get_instance(hass).async_add_executor_job(
+            lambda: get_metadata(hass, statistic_ids={stat_id})
+        )
+        unit = (
+            (meta or {})
+            .get(stat_id, (None, {}))[1]
+            .get("statistics_unit_of_measurement")
+        )
+        return unit if isinstance(unit, str) else None
+    return None
+
+
 def _energy_cost_sensor(hass: HomeAssistant, meter: str) -> str | None:
     """The cost sensor the Energy integration keeps for a meter priced by a
     price entity or a fixed price (its long-term statistics are the cost)."""
@@ -741,17 +839,34 @@ async def _async_unlabeled_meter(
     )
     clean = [(t, v) for t, v in points if v is not None]
     used = counter_usage(clean, start_ms, end_ms) if clean else None
-    if used is None:
-        return
     since = (
         None
-        if covers(clean, start_ms)
+        if used is None or covers(clean, start_ms)
         else min(t for t, _v in clean if t >= start_ms - EDGE_MS)
     )
+    unit = amount_unit(attrs)
+    # Before the entity's readings: its history kept as statistics by
+    # another Energy source of its kind (a utility's import).
+    history = None
+    if used is None or since is not None:
+        cut = end_ms if used is None else since
+        with contextlib.suppress(*_ERRORS, ImportError, RuntimeError):
+            history = await _async_history_use(hass, pricer, key, unit, start_ms, cut)
+    if used is None and history is None:
+        return
+    gap = None
+    if history is not None:
+        cut = end_ms if used is None else since
+        # Hours neither has: a lower bound, said as such.
+        if cut - history["last"] > HOUR_MS:
+            gap = [int(history["last"]), int(cut)]
+        since = history["first"] if history["first"] - start_ms >= HOUR_MS else None
+        stats = True
+    live = used or 0.0
+    used = live + (history["amount"] if history else 0.0)
     if stats and (since is not None or not hour_aligned(start_ms, end_ms)):
         row["hourly"] = True
     rest = max(0.0, used - labeled.get(key, 0.0))
-    unit = amount_unit(attrs)
     shown = display_unit(unit)
     value = convert(rest, unit, shown) if shown != unit else rest
     if value is None:
@@ -772,25 +887,35 @@ async def _async_unlabeled_meter(
         "hourly": bool(stats),
         # Readings begin inside the period: measured from then.
         "from_ms": None if since is None else int(since),
+        # Hours with no readings at all, inside the period: [from, to].
+        "gap": gap,
     }
     row["meters"][meter] = entry
     # An hour's statistics are no single jump.
-    jump = None if stats else biggest_jump(clean, start_ms, end_ms)
+    jump = None if stats or not clean else biggest_jump(clean, start_ms, end_ms)
     if jump is not None and rest > 0 and jump[1] > JUMP_SHARE * rest:
         size = convert(jump[1], unit, shown) if shown != unit else jump[1]
         row["jumps"].append(
             {"entity_id": meter, "at": int(jump[0]), "amount": size, "unit": shown}
         )
-    cost = await _async_meter_cost(pricer, source, clean, start_ms, end_ms)
+    lo = start_ms
+    if history is not None:
+        # The live meter's part is from its first reading on.
+        lo = int(min(t for t, _v in clean)) if clean else end_ms
+    cost = (
+        await _async_meter_cost(pricer, source, clean, lo, end_ms)
+        if clean and lo < end_ms
+        else None
+    )
     approx = None
-    if (cost is None or cost[2] is not None) and used > 0:
+    if (cost is None or cost[2] is not None) and live > 0:
         # Use before the price's history (all of it, or up to when the
         # price begins): priced as Compare prices it, from the Energy cost
         # statistics, else the earliest known price (marked ≈).
         upto = end_ms if cost is None else min(end_ms, int(cost[2]))
-        head = counter_usage(clean, start_ms, upto) if upto > start_ms else 0.0
+        head = counter_usage(clean, lo, upto) if upto > lo else 0.0
         with contextlib.suppress(*_ERRORS):
-            found = await pricer.part(meter, head, start_ms, upto) if head else None
+            found = await pricer.part(meter, head, lo, upto) if head else None
             if found is not None and (cost is None or found["currency"] == cost[1]):
                 cost = (
                     found["cost"] + (cost[0] if cost else 0.0),
@@ -798,6 +923,31 @@ async def _async_unlabeled_meter(
                     None,
                 )
                 approx = found.get("approx")
+    if history is not None:
+        # The history's own cost statistics; without them its use is
+        # priced as any use before a price's history (≈ earliest).
+        paid = history["cost"]
+        if paid is None and history["amount"] > 0:
+            with contextlib.suppress(*_ERRORS):
+                found = await pricer.part(
+                    meter, history["amount"], start_ms, history["last"]
+                )
+                if found is not None:
+                    paid = found["cost"]
+                    approx = approx or found.get("approx")
+        if paid is None and history["amount"] > 0:
+            cost = (
+                None
+                if live <= 0
+                else (
+                    (cost or (0.0, pricer.currency, None))[0],
+                    (cost or (0.0, pricer.currency, None))[1],
+                    history["last"],
+                )
+            )
+        elif paid is not None:
+            base = cost or (0.0, pricer.currency, None)
+            cost = (base[0] + paid, base[1], base[2])
     if cost is None:
         if rest > 0:
             row["unpriced"] += 1
@@ -1021,6 +1171,7 @@ def headline(
                 "hourly": bool(f.get("hourly")),
                 "from_ms": f.get("from_ms"),
                 "approx": f.get("approx"),
+                "gap": f.get("gap"),
             }
 
         out.append(
