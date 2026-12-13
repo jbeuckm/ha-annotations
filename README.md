@@ -224,9 +224,17 @@ charts, and Annotations doesn't patch them.
     meter (gas, water, energy) is labelled with how much it has gone up
     since the period's start ("+20 ft³"), since its reading (12,431 ft³)
     changes only in its last digits; the row header gives the period's
-    total and the current reading. **Per hour** on a meter's row shows its
-    usage per hour (per day over longer periods) as bars instead, so a
-    shower stands out on a week of furnace use; the choice is remembered.
+    total and the current reading. A meter opens as **Bars**: its usage
+    per hour (per day over 7 days or more), so a shower stands out on a
+    week of furnace use. **Total** shows its running total as a line
+    instead; the choice is remembered per chart in this browser, and
+    **Bars | Total** in the toolbar sets every meter. Power and other
+    sensors stay lines. Each meter is drawn in its Energy dashboard
+    colour (electricity blue, gas red, water cyan, from Home Assistant's
+    theme), lightened or darkened where a theme needs it to read.
+  - **Dragging across bars** says the span's amount and its cost at
+    today's price as you drag ("33 gal · ≈$0.33 · 9:29–10:03 AM"), and
+    the span snaps to the meter's readings, not to the bars' edges.
   - **Readout.** Hover (desktop), press and hold (touch), or focus a chart
     and use the arrow keys to read the time and value anywhere; over a
     band or a change it also says what it is: "shower · 10:06–10:18 ·
@@ -273,7 +281,8 @@ charts, and Annotations doesn't patch them.
   tall, with the General lane above and the other charts as thin strips
   of their changes below; **‹ All charts** goes back. **Full screen**
   fills the screen (Escape leaves).
-- **Taller charts.** Each row's size menu has S, M, L and XL, or drag the
+- **Taller charts.** Each row's height menu (the ↕ icon) has Small,
+  Medium, Large and Extra large, or drag the
   bar under a chart (or focus it and use ↑ ↓). The height is remembered
   per entity in this browser, and taller charts get more value labels.
 - **Adding entities.** **+ Add entity** opens a picker: search name,
@@ -431,7 +440,15 @@ response_variable: compare
 ```
 
 Each row has `now`, `then` and `change` (amount and cost, each with `abs`
-and `pct`). Assist gets a read-only `compare` tool ("how does this week's
+and `pct`).
+
+The Totals tab opens with a headline, "This week so far $121.83 vs last
+week, same time $98.20 (+24%)", and a line per meter type (electricity,
+gas, water, then others) with its whole use, labelled and unlabeled. The
+websocket command's result has it as `meters`: per meter, `kind`,
+`unit`, and `now` and `previous`, each `{amount, cost, currency,
+partial_since}` or null. No percent is given where part of a period has
+no price. Assist gets a read-only `compare` tool ("how does this week's
 gas compare with last week?").
 
 ## Library of known changes
@@ -451,10 +468,18 @@ ft³, 11–13 min, mornings") and when you last saw one.
 - **Show** opens the latest example on the timeline.
 
 New changes are compared with your known changes on the same entity (amount,
-length and time of day). The suggestion appears as "Looks like: shower
-(78%)":
+length and time of day). A **guess** is one of your own labels with at
+least 3 annotations on that meter (one-offs never count), offered as
+"Looks like: Shower? likely · 72% · like your 6 showers: ~15 ft³,
+mornings", with **Yes** (fills in the label; you still save) and **No**
+(not offered for that change again, remembered in Home Assistant).
+Guesses never save, label or notify anything. Turn them off in
+**Settings** or from the ⋮ beside them (`guesses`, on by default):
 
-- in the editor when you drag across a change,
+- in the editor when you tap or drag across a change,
+- in a list under the charts, with **Show unlabeled changes**: the
+  changes in view that look like one of your labels, newest first, each
+  with Yes and No,
 - on the timeline, with **Show unlabeled changes** (off by default).
   Changes with no annotation are quiet dashed marks; hover or tap one for
   its amount, time and length ("12 ft³ · 07:22–07:35 · 13 min"), and tap
@@ -634,6 +659,7 @@ Configure it under Settings → Devices & services → Annotations → **Configu
 
 | Option                                                      | Default     |
 | ----------------------------------------------------------- | ----------- |
+| Offer guesses from your own labels                          | on          |
 | Suggest common appliances (starter guesses)                 | off         |
 | Ask "What was that?" about new changes                      | off         |
 | Ask on these phones (`notify.mobile_app_*`)                 | none        |
@@ -811,6 +837,15 @@ dashboard:
 | ![](docs/screenshots/98-sauna-readout-cost.png) The sauna on a solar gateway's power: "$2.16 at grid price".                                              | ![](docs/screenshots/99-phone-editor-costs.png) The editor on a phone.                                |
 | ![](docs/screenshots/96b-editor-extend.png) "Gas meter continued until 7:19 AM (+19 ft³) · Extend".                                                       |                                                                                                       |
 
+0.5.0:
+
+|                                                                                                                                      |                                                                                                                        |
+| ------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------- |
+| ![](docs/screenshots/110-bars-24h.png) Meters open as **Bars**, each in its Energy dashboard colour; labels above each band's start. | ![](docs/screenshots/111-drag-live.png) Dragging across bars: "33 gal · ≈$0.33" as you drag.                           |
+| ![](docs/screenshots/112-looks-like.png) An unlabeled shower tapped: "Looks like: Shower? maybe · 53%", with why, Yes and No.        | ![](docs/screenshots/113-saved-show.png) Saved: the band flashes, and the note has **Show** and **Undo**.              |
+| ![](docs/screenshots/114-phone-toolbar.png) On a phone: one sticky row with the period, **Bars \| Total** and **Compare**.           | ![](docs/screenshots/115-phone-menu.png) The ⋮ menu: moving, zooming and unlabeled changes.                            |
+| ![](docs/screenshots/116-settings-guesses.png) **Settings**: guesses on or off.                                                      | ![](docs/screenshots/117-week-labels.png) A week, per day, in dark: labels cut short on a crowded day keep their cost. |
+
 Drag to annotate:
 
 ![Drag across a change, snap, label and save](docs/screenshots/05-drag-to-annotate.gif)
@@ -820,6 +855,47 @@ Tap a change together, pick a guess and save:
 ![Tap a change together, pick "shower" and save](docs/screenshots/38-tap-change-together.gif)
 
 ## Changes
+
+### 0.5.0
+
+From a review panel (a designer, a UX researcher and a home hobbyist):
+
+- **Meters open as bars.** Gas, water, energy and other total meters show
+  their use per hour (per day from 7 days) by default, with a **Bars |
+  Total** switch per chart and in the toolbar, remembered per chart.
+  Dragging across bars says the amount and cost live, and the span snaps
+  to the meter's readings. Compared with last week, its bars are a dashed
+  step in the same hue, with a two-item legend.
+- **A Totals headline:** this period so far against the last, same time,
+  in money and per meter type, unlabeled use included. A label new this
+  period gets a "new" chip; the "last week, same time: 0×" lines are gone.
+- **Annotations are easy to spot.** Bands are at least 4 px, lightly
+  filled with an edge in the label's colour; labels sit above their
+  band's start, in up to three rows, cut short on a phone with the cost
+  kept ("Lau… $0.27"), and a band with no room gets its initial. "Now"
+  has room at the right with its word. A saved annotation flashes, and
+  the note after saving has **Show** as well as **Undo**.
+- **Guesses** from your own labels ("Looks like: Shower?") with how sure
+  and why, Yes and No, in the editor and a list of unlabeled changes; at
+  most 8 marked per chart. On by default, off in Settings or the ⋮ beside
+  them. Nothing is saved, labelled or sent for you; "What was that?"
+  prompts are unchanged.
+- **Label is the one word.** The editor asks **What happened?** ("e.g.
+  Shower"), says a missing label at the field, and offers at most 6 short
+  labels used on those meters or their type (no "Sauna" on the gas
+  chart).
+- **Home Assistant's controls and phone sizes.** Home Assistant's
+  switches, chips and alert where its frontend has them; everything
+  tapped on a phone is at least 44 px. On a phone the toolbar is one
+  sticky row: period, Bars | Total, Compare, and a ⋮ menu for moving,
+  zooming and unlabeled changes. Axis text is 12 px; the size select is a
+  height menu with sizes by name.
+- **A colour per meter type**, the Energy dashboard's, for lines and
+  bars; label colours stay the palette's (no red or green).
+- New: `annotations/reject_guess` (`entity_ids`, `start_ms`, `label`),
+  the `guesses` option, `meters` in `annotations/totals`, and `uses` in
+  `annotations/labels` (each label's count, last use and entities).
+  Nothing stored changes.
 
 ### 0.4.3
 
