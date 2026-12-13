@@ -184,8 +184,6 @@ export class AnnotationsTimeline extends LitElement {
    * jumping to an item's range shows that range's history. */
   private _reloads = 0;
   private _order: string[] = [];
-  /** Charts shown since the panel opened (see rows()). */
-  private _shown = new Set<string>();
   private _unsubscribe?: () => void;
   private _subscribed = false;
 
@@ -966,19 +964,18 @@ export class AnnotationsTimeline extends LitElement {
     if (this.entities) return this.entities;
     if (this._viewRows)
       return plottedEntities(this._viewRows, this._added, this._removed);
-    // A chart once shown stays while the panel is open: zooming or paging
-    // to a time with no annotations on it doesn't take it away. Only ✕
-    // (or Clear charts) does.
+    // A chart once shown stays for the visit (this browser tab): zooming
+    // or paging to a time with no annotations on it, or opening another
+    // tab of the panel, doesn't take it away. Only ✕ or Clear charts does.
     const annotated = entitiesWithAnnotations(this._inView());
+    const shown = shownCharts();
     const rows = plottedEntities(
-      [
-        ...annotated,
-        ...[...this._shown].filter((id) => !annotated.includes(id)),
-      ],
+      [...annotated, ...shown.filter((id) => !annotated.includes(id))],
       this._added,
       this._removed
     );
-    for (const id of rows) this._shown.add(id);
+    if (this.isConnected && rows.some((id) => !shown.includes(id)))
+      saveShownCharts([...new Set([...shown, ...rows])]);
     const fresh = rows.filter((id) => !this._order.includes(id));
     if (fresh.length) {
       this._order = [...this._order, ...fresh];
@@ -1387,7 +1384,7 @@ export class AnnotationsTimeline extends LitElement {
     }
     const rows = this.rows();
     this._added = [];
-    this._shown.clear();
+    saveShownCharts([]);
     this._removed = [...new Set([...this._removed, ...rows])];
     this._focus = null;
     this._saveRows();
@@ -2114,6 +2111,28 @@ export function firstRunEntities(
   );
   const meters = ids.filter((id) => isCumulative(hass, id));
   return [...meters, ...ids.filter((id) => !meters.includes(id))].slice(0, 4);
+}
+
+const SHOWN_KEY = "annotations.timeline.shown";
+
+/** The charts shown so far in this browser tab (session storage). */
+function shownCharts(): string[] {
+  try {
+    const ids = JSON.parse(
+      window.sessionStorage.getItem(SHOWN_KEY) ?? "[]"
+    ) as unknown;
+    return Array.isArray(ids) ? ids.filter((i) => typeof i === "string") : [];
+  } catch {
+    return [];
+  }
+}
+
+function saveShownCharts(ids: string[]) {
+  try {
+    window.sessionStorage.setItem(SHOWN_KEY, JSON.stringify(ids));
+  } catch {
+    // Kept for this timeline only.
+  }
 }
 
 const GROUP_COLORS = 6;

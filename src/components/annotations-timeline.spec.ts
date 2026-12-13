@@ -108,6 +108,10 @@ describe("annotations-timeline", () => {
     el.setRange({ from: NOW - 30 * 86_400_000, to: NOW - 29 * 86_400_000 });
     await el.updateComplete;
     expect(el.rows()).toEqual(["sensor.gas"]);
+    // Another tab of the panel and back: a new timeline, the same charts.
+    el.remove();
+    const again = await mount();
+    expect(again.el.rows()).toEqual(["sensor.gas"]);
   });
 
   it("opens the editor from a drag and saves the annotation", async () => {
