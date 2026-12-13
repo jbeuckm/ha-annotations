@@ -4,7 +4,9 @@ import {
   findParts,
   priceWithReasons,
   proposeSpans,
+  rejectGuess,
   saveAnnotation,
+  setOptions,
   suggestLabels,
   suggestTogether,
 } from "../lib/api";
@@ -39,14 +41,18 @@ import type {
   DraftPart,
   FoundPart,
   HassLike,
+  LabelUse,
   NoCost,
   SpanProposal,
   Suggestion,
 } from "../lib/types";
 import { noCost, noCostStyles } from "./no-cost";
 import { buttonStyles } from "./shared-styles";
+import { labelChips } from "../lib/labels";
+import { meterKind } from "../lib/meters";
 import {
   CONTEXT_EVENT,
+  canEdit,
   currentContext,
   loadContext,
   rankContext,
@@ -63,6 +69,9 @@ import {
   noReadingsText,
   sidesText,
 } from "../lib/compare";
+
+/** Said under the label field when Save is pressed without one. */
+const LABEL_MISSING = "Add a label first.";
 
 const GROUP_SHORT: Record<EntityGroup, string> = {
   favourite: "★ Favourite",
@@ -90,7 +99,9 @@ export class AnnotationEditor extends LitElement {
     hass: { attribute: false },
     draft: { attribute: false },
     labels: { attribute: false },
+    uses: { attribute: false },
     candidates: { attribute: false },
+    _guessesOff: { state: true },
     _label: { state: true },
     _tags: { state: true },
     _note: { state: true },
@@ -116,6 +127,10 @@ export class AnnotationEditor extends LitElement {
   declare hass?: HassLike;
   declare draft: AnnotationDraft | null;
   declare labels: string[];
+  /** Each label's use and meters, for the few label chips. */
+  declare uses: LabelUse[];
+  /** Guesses were just turned off from here. */
+  declare _guessesOff: boolean;
   /** Other entities shown, offered as "changed with it" checkboxes. */
   declare candidates: string[];
   declare _label: string;
@@ -174,6 +189,8 @@ export class AnnotationEditor extends LitElement {
     this._error = "";
     this._snapped = "";
     this._guesses = [];
+    this.uses = [];
+    this._guessesOff = false;
     this._hints = [];
     this._biggest = null;
     this._oneOff = false;
@@ -330,9 +347,107 @@ export class AnnotationEditor extends LitElement {
       .end-row input {
         flex: 1;
       }
-      .guess .pct {
-        opacity: 0.7;
-        font-size: 0.85em;
+      .label-field {
+        display: flex;
+        flex-direction: column;
+        gap: 4px;
+      }
+      .label-field .question {
+        font-size: 1.1em;
+        font-weight: 500;
+        color: var(--primary-text-color);
+      }
+      .label-field input {
+        font-size: 1.05em;
+        padding: 8px 12px;
+      }
+      .label-field input[aria-invalid="true"] {
+        border-color: var(--error-color, #db4437);
+      }
+      .field-error {
+        font-size: 0.9em;
+      }
+      .guesses {
+        display: flex;
+        flex-direction: column;
+        gap: 4px;
+        position: relative;
+        padding: 8px 40px 8px 12px;
+        border-radius: 8px;
+        border: 1px solid var(--divider-color, #ccc);
+        border-left: 3px solid var(--primary-color, #03a9f4);
+      }
+      .guess-row {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: 4px 8px;
+      }
+      .guess-text {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: baseline;
+        gap: 2px 8px;
+      }
+      .guess-actions {
+        display: flex;
+        gap: 4px;
+      }
+      .guess .pct,
+      .guess-text .pct {
+        color: var(--secondary-text-color);
+        font-size: 0.9em;
+      }
+      .why {
+        font-size: 0.9em;
+      }
+      .guess-menu {
+        position: absolute;
+        top: 4px;
+        right: 4px;
+      }
+      .guess-menu summary {
+        list-style: none;
+        cursor: pointer;
+        min-width: 32px;
+        min-height: 32px;
+        display: grid;
+        place-items: center;
+        border-radius: 50%;
+        font-size: 1.2em;
+      }
+      .guess-menu summary::-webkit-details-marker {
+        display: none;
+      }
+      .guess-menu .menu {
+        position: absolute;
+        right: 0;
+        z-index: 3;
+        padding: 4px;
+        border-radius: 8px;
+        background: var(--card-background-color, #fff);
+        box-shadow: 0 2px 8px rgba(0, 0, 0, 0.25);
+        white-space: nowrap;
+      }
+      .chip[aria-pressed="true"],
+      .guess[aria-pressed="true"] {
+        border-style: solid;
+        border-color: var(--primary-color, #03a9f4);
+        background: color-mix(
+          in srgb,
+          var(--primary-color, #03a9f4) 15%,
+          transparent
+        );
+      }
+      .secondary {
+        font-size: 0.92em;
+      }
+      @media (max-width: 600px) {
+        .guess-menu summary {
+          min-width: 44px;
+          min-height: 44px;
+        }
       }
     `,
   ];
@@ -526,7 +641,10 @@ export class AnnotationEditor extends LitElement {
   async save(): Promise<void> {
     if (!this.hass) return;
     if (!this._label.trim()) {
-      this._error = "Add a label first.";
+      this._error = LABEL_MISSING;
+      this.renderRoot
+        .querySelector<HTMLInputElement>("input[name=label]")
+        ?.focus();
       return;
     }
     this._busy = true;
@@ -1085,6 +1203,150 @@ export class AnnotationEditor extends LitElement {
       });
   }
 
+  /** "Looks like: Shower?" from your own labels, each with how sure and
+   * why, Yes (fills in the label; you still save) and No (not offered for
+   * this change again), and a menu to turn guesses off. */
+  private _renderGuesses() {
+    if (this._guessesOff)
+      return html`<div class="wide muted guesses-off" role="status">
+        Guesses are off. Turn them on again in Settings.
+      </div>`;
+    const guesses = this._guesses;
+    if (!guesses.length) return nothing;
+    const together = guessReasons(guesses).filter((w) =>
+      guesses.some((g) => g.missing?.length && w.startsWith(`${g.label}:`))
+    );
+    return html`<div class="wide guesses" role="group" aria-label="Guesses">
+      <span class="muted looks">Looks like:</span>
+      ${guesses.map((g) => {
+        const pct = Math.round(g.confidence * 100);
+        const sure = g.likelihood ?? (g.confidence >= 0.6 ? "likely" : "maybe");
+        const chosen =
+          this._label.trim().toLowerCase() === g.label.toLowerCase();
+        return html`<div class="guess-row">
+          <span class="guess-text"
+            ><b>${g.label}?</b>
+            <span class="pct">${sure} · ${pct}%</span>
+            ${(g.reason ?? g.why)
+              ? html`<span class="muted why">${g.reason ?? g.why}</span>`
+              : nothing}</span
+          >
+          <span class="guess-actions">
+            <button
+              type="button"
+              class="guess yes"
+              aria-pressed=${chosen ? "true" : "false"}
+              aria-label="Yes, ${g.label}"
+              @click=${() => this._acceptGuess(g)}
+            >
+              Yes
+            </button>
+            <button
+              type="button"
+              class="quiet no"
+              aria-label="No, not ${g.label}"
+              @click=${() => void this._rejectGuess(g)}
+            >
+              No
+            </button>
+          </span>
+        </div>`;
+      })}
+      ${together.map((why) => html`<span class="muted why">${why}</span>`)}
+      ${canEdit(this.hass)
+        ? html`<details class="guess-menu">
+            <summary aria-label="Guess options" title="Guess options">
+              ⋮
+            </summary>
+            <div class="menu" role="menu">
+              <button
+                type="button"
+                role="menuitem"
+                class="quiet"
+                @click=${() => void this._turnOffGuesses()}
+              >
+                Turn off guesses
+              </button>
+            </div>
+          </details>`
+        : nothing}
+    </div>`;
+  }
+
+  private _acceptGuess(g: Suggestion) {
+    this._label = g.label;
+    if (this._error === LABEL_MISSING) this._error = "";
+    const input =
+      this.renderRoot.querySelector<HTMLInputElement>("input[name=label]");
+    input?.focus();
+  }
+
+  private async _rejectGuess(g: Suggestion) {
+    this._guesses = this._guesses.filter((x) => x !== g);
+    if (this._label === g.label) this._label = "";
+    if (!this.hass || !this._entities.length) return;
+    await rejectGuess(this.hass, this._entities, this._start, g.label).catch(
+      () => undefined
+    );
+    this._emit("guess-rejected", {
+      entity_ids: this._entities,
+      start: this._start,
+      label: g.label,
+    });
+  }
+
+  private async _turnOffGuesses() {
+    if (!this.hass) return;
+    try {
+      await setOptions(this.hass, { guesses: false });
+      this._guesses = [];
+      this._guessesOff = true;
+      this._emit("guesses-off");
+    } catch (err) {
+      this._error = (err as { message?: string })?.message ?? String(err);
+    }
+  }
+
+  /** At most 6 short labels you use on these meters (or on meters of the
+   * same type), the most used first. */
+  private _chips(): string[] {
+    const hass = this.hass;
+    if (hass && this.uses?.length)
+      return labelChips(this.uses, this._entities, (id) => meterKind(hass, id));
+    return this.labels.filter((l) => l.length <= 30).slice(0, 6);
+  }
+
+  private _renderChips() {
+    const chips = this._chips().filter(
+      (l) =>
+        !this._guesses.some((g) => g.label.toLowerCase() === l.toLowerCase())
+    );
+    if (!chips.length) return nothing;
+    return html`<div
+      class="chips wide label-chips"
+      role="group"
+      aria-label="Your labels"
+    >
+      ${chips.map(
+        (label) =>
+          html`<button
+            type="button"
+            class="chip"
+            aria-pressed=${this._label.trim().toLowerCase() ===
+            label.toLowerCase()
+              ? "true"
+              : "false"}
+            @click=${() => {
+              this._label = label;
+              if (this._error === LABEL_MISSING) this._error = "";
+            }}
+          >
+            ${label}
+          </button>`
+      )}
+    </div>`;
+  }
+
   render() {
     const hass = this.hass;
     if (!hass || !this.draft) return nothing;
@@ -1120,55 +1382,32 @@ export class AnnotationEditor extends LitElement {
         )}${this._measured()}${this._costTotal()}
       </div>
       <div class="grid">
-        <label class="wide"
-          >What happened?
+        <div class="wide label-field">
+          <label for="label" class="question">What happened?</label>
           <input
+            id="label"
             name="label"
             aria-label="What happened?"
             autofocus
             maxlength="64"
+            placeholder="e.g. Shower"
+            aria-invalid=${this._error === LABEL_MISSING ? "true" : "false"}
+            aria-describedby=${this._error === LABEL_MISSING
+              ? "label-error"
+              : nothing}
             .value=${this._label}
-            @input=${(e: Event) =>
-              (this._label = (e.target as HTMLInputElement).value)}
+            @input=${(e: Event) => {
+              this._label = (e.target as HTMLInputElement).value;
+              if (this._error === LABEL_MISSING) this._error = "";
+            }}
           />
-        </label>
-        ${this._guesses.length
-          ? html`<div class="chips wide guesses">
-              <span class="muted">Looks like:</span>
-              ${this._guesses.map(
-                (g) =>
-                  html`<button
-                    type="button"
-                    class="chip guess"
-                    title=${g.why ?? ""}
-                    @click=${() => (this._label = g.label)}
-                  >
-                    ${g.source === "typical" ? "maybe " : ""}${g.label}
-                    <span class="pct">${Math.round(g.confidence * 100)}%</span>
-                  </button>`
-              )}
-              ${guessReasons(this._guesses).map(
-                (why) => html`<span class="muted why">${why}</span>`
-              )}
-            </div>`
-          : nothing}
-        ${this.labels.length
-          ? html`<div class="chips wide">
-              <span class="muted">Label as:</span>
-              ${this.labels
-                .slice(0, 10)
-                .map(
-                  (label) =>
-                    html`<button
-                      type="button"
-                      class="chip"
-                      @click=${() => (this._label = label)}
-                    >
-                      ${label}
-                    </button>`
-                )}
-            </div>`
-          : nothing}
+          ${this._error === LABEL_MISSING
+            ? html`<div id="label-error" class="error field-error" role="alert">
+                ${LABEL_MISSING}
+              </div>`
+            : nothing}
+        </div>
+        ${this._renderGuesses()} ${this._renderChips()}
         <fieldset class="wide entities">
           <legend class="muted">On</legend>
           ${this.entityChoices().map(
@@ -1378,7 +1617,7 @@ export class AnnotationEditor extends LitElement {
               (this._note = (e.target as HTMLTextAreaElement).value)}
           ></textarea>
         </label>
-        <label
+        <label class="secondary"
           >Tags
           <input
             name="tags"
@@ -1391,7 +1630,7 @@ export class AnnotationEditor extends LitElement {
         </label>
         ${this._entities.length
           ? html`<label
-              class="check wide one-off"
+              class="check wide one-off secondary"
               title="Saved and shown, but kept out of the Library and its guesses, and never offered for merging: the plumber's visit, say"
             >
               <input
@@ -1404,7 +1643,7 @@ export class AnnotationEditor extends LitElement {
             </label>`
           : nothing}
       </div>
-      ${this._error
+      ${this._error && this._error !== LABEL_MISSING
         ? html`<div class="error" role="alert">${this._error}</div>`
         : nothing}
       <div class="actions">

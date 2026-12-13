@@ -76,6 +76,7 @@ import type {
   HistoryPoint,
   UnlabeledChange,
   ChangeGroup,
+  LabelUse,
 } from "../lib/types";
 import type { EditorState } from "./annotation-editor";
 import "./annotation-chart";
@@ -160,6 +161,7 @@ export class AnnotationsTimeline extends LitElement {
     _prices: { state: true },
     _flash: { state: true },
     _saved: { state: true },
+    _uses: { state: true },
     _hint: { state: true },
     _live: { state: true },
     _confirmClear: { state: true },
@@ -221,6 +223,8 @@ export class AnnotationsTimeline extends LitElement {
   /** "Saved “Shower”" with Show and Undo, for a few seconds after a save. */
   declare _saved: { annotation: Annotation; undo: (() => void) | null } | null;
   private _savedTimer?: number;
+  /** Each label's use, for the editor's label chips. */
+  declare _uses: LabelUse[];
   private _flashTimer?: number;
   /** The one-line "drag to annotate, hold to read" tip, until dismissed. */
   declare _hint: boolean;
@@ -289,6 +293,7 @@ export class AnnotationsTimeline extends LitElement {
     this._prices = {};
     this._flash = null;
     this._saved = null;
+    this._uses = [];
     this._hint = false;
     this._confirmClear = false;
     this._energy = [];
@@ -1336,11 +1341,12 @@ export class AnnotationsTimeline extends LitElement {
           include_general: this.entities ? true : undefined,
           limit: 2000,
         }),
-        fetchLabels(hass).catch(() => ({ labels: [], tags: [] })),
+        fetchLabels(hass).catch(() => ({ labels: [], tags: [], uses: [] })),
       ]);
       if (reload !== this._reloads) return;
       this._annotations = annotations;
       this._labels = labels.labels;
+      this._uses = labels.uses;
       if (adopt && !this.entities && !this._viewRows) this._adopt();
       const rows = this.rows();
       this._fetchedRows = rows.join(",");
@@ -2271,6 +2277,8 @@ export class AnnotationsTimeline extends LitElement {
       .hass=${this.hass}
       .draft=${this._draft}
       .labels=${this._labelsFor(this._draft?.entity_ids[0])}
+      .uses=${this._uses}
+      @guesses-off=${() => void this._loadChanges()}
       .candidates=${candidates}
       @editor-change=${(ev: CustomEvent) =>
         (this._live = ev.detail as EditorState)}

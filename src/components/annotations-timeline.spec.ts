@@ -559,9 +559,12 @@ describe("unlabeled changes", () => {
       end_ms: change.end_ms,
       amount: 12,
     });
-    const guess =
-      editor.shadowRoot!.querySelector<HTMLButtonElement>(".guess")!;
-    expect(guess.textContent!.replace(/\s+/g, " ").trim()).toBe("shower 80%");
+    const row = editor.shadowRoot!.querySelector(".guess-row")!;
+    expect(row.textContent!.replace(/\s+/g, " ").trim()).toMatch(
+      /^shower\? likely · 80%/
+    );
+    const guess = row.querySelector<HTMLButtonElement>("button.yes")!;
+    expect(guess.textContent!.trim()).toBe("Yes");
     guess.click();
     await editor.updateComplete;
     expect(
