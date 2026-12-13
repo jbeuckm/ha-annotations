@@ -2707,7 +2707,7 @@ export class AnnotationsTimeline extends LitElement {
                 value=${String(p.ms)}
                 ?selected=${!day && Math.abs(span - p.ms) < 60_000}
               >
-                Last ${periodName(p.ms)}
+                ${p.label}
               </option>`
           )}
         </select>

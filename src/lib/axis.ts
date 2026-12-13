@@ -238,8 +238,11 @@ export function timeTicks(
     l >= 0 &&
     r <= width + room &&
     placed.every(([a, b]) => r + AXIS_GAP / 2 <= a || l >= b + AXIS_GAP / 2);
-  if (now !== undefined && now >= range.from && now <= range.to) {
-    const x = xOf(now, range, width);
+  // A live period ends when it was loaded: "now" a few minutes on is still
+  // its end.
+  const late = Math.max(10 * 60_000, span * 0.02);
+  if (now !== undefined && now >= range.from && now <= range.to + late) {
+    const x = xOf(Math.min(now, range.to), range, width);
     const w = textWidth("now");
     const anchor =
       x + w / 2 > width + right ? "end" : x - w / 2 < 0 ? "start" : "middle";

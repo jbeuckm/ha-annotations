@@ -276,8 +276,14 @@ export class AnnotationChart extends LitElement {
     /* The past interval: the same hue, muted and dashed. */
     .ghost {
       fill: none;
-      stroke: var(--meter-color, var(--primary-color, #03a9f4));
-      stroke-opacity: 0.6;
+      /* Muted toward the text colour, so it shows over this period's bars
+       * of the same hue too. */
+      stroke: color-mix(
+        in srgb,
+        var(--meter-color, var(--primary-color, #03a9f4)) 55%,
+        var(--primary-text-color, #222)
+      );
+      stroke-opacity: 0.75;
       stroke-width: 1.75;
       stroke-dasharray: 5 3;
     }
@@ -457,7 +463,12 @@ export class AnnotationChart extends LitElement {
     }
     .legend i.past {
       border-top-style: dashed;
-      opacity: 0.65;
+      border-top-color: color-mix(
+        in srgb,
+        var(--meter-color, var(--primary-color)) 55%,
+        var(--primary-text-color, #222)
+      );
+      opacity: 0.75;
     }
     .drag-tip {
       position: absolute;
@@ -1626,11 +1637,7 @@ export class AnnotationChart extends LitElement {
                 : nothing
             }
             <line class="now" x1=${nowX} x2=${nowX} y1=${this._strip} y2=${bottom + 4}></line>
-            ${
-              axis.now.x >= pw - RIGHT
-                ? svg`<text class="axis now-label now-top" x=${nowX + 3} y=${this._strip + 10}>now</text>`
-                : nothing
-            }
+
             <text class="axis now-label" x=${axis.now.x} y=${this._h - 3}
               text-anchor=${axis.now.anchor}>${axis.now.label}</text>`
           : nothing
@@ -1845,6 +1852,8 @@ export class AnnotationChart extends LitElement {
     const box = this.renderRoot.querySelector<HTMLElement>(".readout");
     if (box) clampInside(box, this._width);
     // The edge's time, centred on the edge but kept inside the chart.
+    // The legend and live tip, outside the SVG, in the meter's colour too.
+    this.style.setProperty("--meter-color", this.color);
     for (const el of this.renderRoot.querySelectorAll<HTMLElement>(
       ".drag-tip"
     )) {
@@ -1982,7 +1991,8 @@ export class AnnotationChart extends LitElement {
   private _bandShape(a: Annotation, top: number) {
     const { x, w } = this._band(a.start, a.end);
     const color = colorFor(a);
-    const edge = `color-mix(in srgb, ${color} 72%, black)`;
+    // The full colour: darker than the light fill on either theme.
+    const edge = color;
     const time = this.time;
     const height = this.plotHeight;
     return svg`<g>
@@ -2002,7 +2012,8 @@ export class AnnotationChart extends LitElement {
    * alone). Tapping either opens the annotation, full text and all. */
   private _bandLabel(a: Annotation, label: PlacedLabel) {
     const color = colorFor(a);
-    const edge = `color-mix(in srgb, ${color} 72%, black)`;
+    // The full colour: darker than the light fill on either theme.
+    const edge = color;
     const { x } = this._band(a.start, a.end);
     const cluster = a.id.startsWith("cluster:");
     const open = cluster ? undefined : a.id;
@@ -2015,7 +2026,8 @@ export class AnnotationChart extends LitElement {
     }
     if (a.end === null) return nothing;
     const cx = Math.min(this._pw + RIGHT - 7, Math.max(7, x + 1));
-    const cy = this._strip - 8;
+    // Inside the plot's top, clear of the labels above it.
+    const cy = this._strip + 8;
     return svg`<g class="badge" data-annotation=${open ?? nothing}>
       <circle cx=${cx} cy=${cy} r="7" fill=${edge}></circle>
       <text class="badge-letter" x=${cx} y=${cy + 3.5} text-anchor="middle">${(a.label.trim()[0] ?? "•").toUpperCase()}</text>
