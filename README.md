@@ -487,8 +487,9 @@ Guesses never save, label or notify anything. Turn them off in
   Only a guess from your own labels is written on the
   chart ("shower? · 14 ft³ · 07:22"), once you have annotated at least 3
   like it and it matches with 60% confidence. At most 8 are drawn, the
-  biggest; the line under the chart says how many are marked and how
-  many shaded, with "Mark N more". Frequent small changes are one
+  biggest; the line under the chart says in plain words how many are
+  outlined and how many shaded ("31 small uses (about 8 ft³ each) aren't
+  labeled — shaded grey"), with "Mark N more". Frequent small changes are one
   grey band each stretch: a furnace's bursts on a gas meter (only
   isolated burns of 12 ft³ or more, after 20 min of no gas, get their own
   mark), and appliances under the minimum power (the fridge).
@@ -862,24 +863,33 @@ From a review panel (a designer, a UX researcher and a home hobbyist):
 
 - **Meters open as bars.** Gas, water, energy and other total meters show
   their use per hour (per day from 7 days) by default, with a **Bars |
-  Total** switch per chart and in the toolbar, remembered per chart.
+  Total** switch per chart, remembered per chart (⋮ sets all of them).
   Dragging across bars says the amount and cost live, and the span snaps
   to the meter's readings. Compared with last week, its bars are a dashed
   step in the same hue, with a two-item legend.
 - **A Totals headline:** this period so far against the last, same time,
   in money and per meter type, unlabeled use included. A label new this
   period gets a "new" chip; the "last week, same time: 0×" lines are gone.
-- **Annotations are easy to spot.** Bands are at least 4 px, lightly
+  It always has a second line, "Last week by now: $Y (±%)", or why not
+  ("no readings"). Where state history began later, last week comes from
+  hourly long-term statistics and is marked "≈", priced as Compare
+  prices (Energy cost statistics, else the earliest known price).
+- **Annotations are easy to spot.** Bands are at least 6 px, lightly
   filled with an edge in the label's colour; labels sit above their
   band's start, in up to three rows, cut short on a phone with the cost
   kept ("Lau… $0.27"), and a band with no room gets its initial. "Now"
-  has room at the right with its word. A saved annotation flashes, and
-  the note after saving has **Show** as well as **Undo**.
+  has room at the right with its word. Over a week or a month, narrow
+  bands close together are one mark with a count ("3× Shower"), and
+  labels with no room are counted in a "+N". A saved annotation flashes,
+  and the note after saving (under the toolbar, off the editor's
+  buttons) has **Show** as well as **Undo**. On a phone a drag of about
+  half an hour's bar selects, even from a band; only a tap opens one.
 - **Guesses** from your own labels ("Looks like: Shower?") with how sure
   and why, Yes and No, in the editor and a list of unlabeled changes; at
   most 8 marked per chart. On by default, off in Settings or the ⋮ beside
-  them. Nothing is saved, labeled or sent for you; "What was that?"
-  prompts are unchanged.
+  them. Before any label has its 3 examples the editor says so, once.
+  Nothing is saved, labeled or sent for you; "What was that?" prompts
+  are unchanged.
 - **Label is the one word.** The editor asks **What happened?** ("e.g.
   Shower"), says a missing label at the field, and offers at most 6 short
   labels used on those meters or their type (no "Sauna" on the gas
@@ -887,8 +897,9 @@ From a review panel (a designer, a UX researcher and a home hobbyist):
 - **Home Assistant's controls and phone sizes.** Home Assistant's
   switches, chips and alert where its frontend has them; everything
   tapped on a phone is at least 44 px. On a phone the toolbar is one
-  sticky row: period, Bars | Total, Compare, and a ⋮ menu for moving,
-  zooming and unlabeled changes. Axis text is 12 px; the size select is a
+  sticky row: period, Compare, and a ⋮ menu for moving, zooming, all
+  meters as bars or totals, and unlabeled changes. Switches are read out
+  by their words. Axis text is 12 px; the size select is a
   height menu with sizes by name.
 - **A colour per meter type**, the Energy dashboard's, for lines and
   bars; label colours stay the palette's (no red or green).
