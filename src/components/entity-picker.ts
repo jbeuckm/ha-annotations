@@ -1,5 +1,5 @@
 import { LitElement, css, html, nothing } from "lit";
-import { fetchLibrary, fetchRegistries, fetchWatched } from "../lib/api";
+import { fetchRegistries, fetchWatched } from "../lib/api";
 import {
   CONTEXT_EVENT,
   currentContext,
@@ -36,7 +36,6 @@ export class EntityPicker extends LitElement {
     annotated: { attribute: false },
     _registries: { state: true },
     _watched: { state: true },
-    _known: { state: true },
     _text: { state: true },
     _area: { state: true },
     _kind: { state: true },
@@ -54,7 +53,6 @@ export class EntityPicker extends LitElement {
   declare annotated: string[];
   declare _registries: Registries;
   declare _watched: Array<{ entity_id: string; enabled: boolean }>;
-  declare _known: Set<string>;
   declare _text: string;
   declare _area: string;
   declare _kind: string;
@@ -71,7 +69,6 @@ export class EntityPicker extends LitElement {
     this.annotated = [];
     this._registries = EMPTY_REGISTRIES;
     this._watched = [];
-    this._known = new Set();
     this._text = "";
     this._area = "";
     this._kind = "";
@@ -206,26 +203,23 @@ export class EntityPicker extends LitElement {
   private async _load() {
     const hass = this.hass;
     if (!hass) return;
-    const [registries, , watched, library] = await Promise.all([
+    const [registries, , watched] = await Promise.all([
       fetchRegistries(hass).catch(() => EMPTY_REGISTRIES),
       loadContext(hass, true),
       fetchWatched(hass).catch(() => []),
-      fetchLibrary(hass).catch(() => null),
     ]);
     this._registries = registries;
     this._watched = watched;
-    this._known = new Set(library?.known.map((k) => k.entity_id) ?? []);
   }
 
   /** Every chartable entity, sorted; the filtered ones are `_matches`. */
   private _items(): PickItem[] {
     if (!this.hass) return [];
     const ctx = currentContext();
-    const rank = rankContext(ctx, [
-      ...this.annotated,
-      ...this._known,
-      ...this._watched.map((w) => w.entity_id),
-    ]);
+    // "annotated" only where an annotation is: the server's list and those
+    // loaded. A watched entity (every one ever annotated is watched, and
+    // stays so after its annotations are deleted) is tagged "watched".
+    const rank = rankContext(ctx, this.annotated);
     return buildItems(this.hass, this._registries, {
       annotated: new Set(rank.annotated),
       energy: ctx.energy,

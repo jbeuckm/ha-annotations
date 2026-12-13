@@ -561,7 +561,11 @@ export class AnnotationEditor extends LitElement {
           before.id
             ? saveAnnotation(hass, before)
             : deleteAnnotation(hass, saved.id)
-        ).catch(() => undefined),
+        )
+          .catch(() => undefined)
+          // "Entities with annotations" and Recent follow the undo.
+          .then(() => loadContext(hass, true))
+          .catch(() => undefined),
     });
   }
 
@@ -593,9 +597,10 @@ export class AnnotationEditor extends LitElement {
       toast(this, `Deleted “${before.label}”`, {
         text: "Undo",
         action: () =>
-          void saveAnnotation(hass, { ...before, id: undefined }).catch(
-            () => undefined
-          ),
+          void saveAnnotation(hass, { ...before, id: undefined })
+            .catch(() => undefined)
+            .then(() => loadContext(hass, true))
+            .catch(() => undefined),
       });
     } catch (err) {
       this._error = (err as { message?: string })?.message ?? String(err);
