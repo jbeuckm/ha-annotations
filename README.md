@@ -582,7 +582,7 @@ Configure it under Settings → Devices & services → Annotations → **Configu
 | Option                                                      | Default     |
 | ----------------------------------------------------------- | ----------- |
 | Suggest common appliances (starter guesses)                 | off         |
-| Look for changes                                            | off         |
+| Ask "What was that?" about new changes                      | off         |
 | Ask on these phones (`notify.mobile_app_*`)                 | none        |
 | Include quick-label buttons                                 | on          |
 | Also ask out loud on a voice assistant (`assist_satellite`) | off         |

@@ -50,6 +50,10 @@ describe("annotations-library", () => {
     expect(text).toContain("×6 shower 12–14 ft³, 11–13 min, mornings");
     expect(text).toContain("Starter guesses");
     expect(text).toContain("furnace cycle 3–15 ft³, 5–25 min");
+    // Off by default: folded away, and it says so.
+    const starters = el.shadowRoot!.querySelector("details.starters")!;
+    expect(starters.hasAttribute("open")).toBe(false);
+    expect(text).toContain("Starter guesses (off)");
   });
 
   it("renames a known change on its entity", async () => {

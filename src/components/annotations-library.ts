@@ -2,6 +2,7 @@ import { LitElement, css, html, nothing } from "lit";
 import {
   CHANGED_EVENT,
   fetchLibrary,
+  fetchOptions,
   forgetLabel,
   listAnnotations,
   renameLabel,
@@ -20,6 +21,7 @@ export class AnnotationsLibrary extends LitElement {
   static properties = {
     hass: { attribute: false },
     _library: { state: true },
+    _startersOn: { state: true },
     _renaming: { state: true },
     _message: { state: true },
     _error: { state: true },
@@ -27,6 +29,8 @@ export class AnnotationsLibrary extends LitElement {
 
   declare hass?: HassLike;
   declare _library: Library | null;
+  /** "Suggest common appliances" (starter guesses) is on. */
+  declare _startersOn: boolean;
   declare _renaming: string;
   declare _message: string;
   declare _error: string;
@@ -36,6 +40,7 @@ export class AnnotationsLibrary extends LitElement {
   constructor() {
     super();
     this._library = null;
+    this._startersOn = false;
     this._renaming = "";
     this._message = "";
     this._error = "";
@@ -85,6 +90,12 @@ export class AnnotationsLibrary extends LitElement {
         gap: 4px;
         justify-content: flex-end;
       }
+      .starters summary {
+        cursor: pointer;
+      }
+      .starters summary h3 {
+        display: inline;
+      }
       .starters li {
         margin: 2px 0;
       }
@@ -131,7 +142,12 @@ export class AnnotationsLibrary extends LitElement {
   async reload(): Promise<void> {
     if (!this.hass) return;
     try {
-      this._library = await fetchLibrary(this.hass);
+      const [library, options] = await Promise.all([
+        fetchLibrary(this.hass),
+        fetchOptions(this.hass).catch(() => null),
+      ]);
+      this._library = library;
+      this._startersOn = options?.suggest_starters === true;
       this._error = "";
     } catch (err) {
       this._error = (err as { message?: string })?.message ?? String(err);
@@ -397,10 +413,19 @@ export class AnnotationsLibrary extends LitElement {
             appears here.
           </section>`}
       ${families.length
-        ? html`<section class="starters">
-            <h3>Starter guesses</h3>
+        ? html`<details class="starters" ?open=${this._startersOn}>
+            <summary>
+              <h3>
+                Starter
+                guesses${this._startersOn
+                  ? ""
+                  : html` <span class="muted">(off)</span>`}
+              </h3>
+            </summary>
             <div class="muted">
-              Typical changes suggested as “maybe …” until you have your own.
+              ${this._startersOn
+                ? "Typical changes suggested as “maybe …” until you have your own."
+                : "Typical changes that could be suggested as “maybe …” until you have your own. They aren't used: turn on “Suggest common appliances” in Settings to use them."}
             </div>
             ${families.map(
               (fam) =>
@@ -427,7 +452,7 @@ export class AnnotationsLibrary extends LitElement {
                     )}
                   </ul>`
               : nothing}
-          </section>`
+          </details>`
         : nothing}
     `;
   }

@@ -189,7 +189,7 @@
         "data": {
           "sidebar": "Show Annotations in the sidebar",
           "suggest_starters": "Suggest common appliances (starter guesses)",
-          "detect": "Look for changes",
+          "detect": "Ask \"What was that?\" about new changes",
           "notify_targets": "Ask on these phones",
           "quick_labels": "Include quick-label buttons",
           "announce_entity": "Also ask out loud on this voice assistant",

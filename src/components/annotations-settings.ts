@@ -258,9 +258,14 @@ export class AnnotationsSettings extends LitElement {
       <section>
         <h3>"What was that?" prompts per entity</h3>
         <p class="muted">
-          Entities are watched once you have annotated them. Prompts, phones,
-          quiet hours and the default size are in Settings → Devices & services
-          → Annotations → Configure.
+          Entities are watched once you have annotated them. Phones, quiet
+          hours, the default size, the sidebar and the more-info button are in
+          the integration's options.
+          ${admin
+            ? html`<button class="more-options" @click=${() => openOptions()}>
+                More options…
+              </button>`
+            : nothing}
         </p>
         ${asking
           ? nothing
@@ -326,7 +331,7 @@ export class AnnotationsSettings extends LitElement {
                                   type="number"
                                   min="1"
                                   max="100"
-                                  placeholder="default"
+                                  placeholder="auto"
                                   aria-label="Smallest change for ${entityName(
                                     hass,
                                     w.entity_id
@@ -390,6 +395,19 @@ function isPower(hass: HassLike, entityId: string): boolean {
   const attrs = hass.states[entityId]?.attributes ?? {};
   const unit = String(attrs.unit_of_measurement ?? "").toLowerCase();
   return attrs.device_class === "power" || unit === "w" || unit === "kw";
+}
+
+/** Home Assistant's page for the integration, where Configure opens the
+ * options (navigated inside the app, as its own links do). */
+export function openOptions(): void {
+  window.history.pushState(
+    null,
+    "",
+    "/config/integrations/integration/annotations"
+  );
+  window.dispatchEvent(
+    new CustomEvent("location-changed", { detail: { replace: false } })
+  );
 }
 
 if (!customElements.get("annotations-settings")) {

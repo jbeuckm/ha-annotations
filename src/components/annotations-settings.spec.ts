@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import "./annotations-settings";
 import type { AnnotationsSettings } from "./annotations-settings";
 import { fakeHass, until } from "./test-hass";
@@ -238,6 +238,36 @@ describe("annotations-settings", () => {
       entity_id: "sensor.power",
       min_power: 150,
     });
+  });
+
+  it("opens the integration's options with More options", async () => {
+    const { hass } = fakeHass({
+      "annotations/watched": () => ({ watched: [] }),
+    });
+    const el = document.createElement(
+      "annotations-settings"
+    ) as AnnotationsSettings;
+    el.hass = hass;
+    document.body.appendChild(el);
+    await until(() => el._watched !== null, "loaded");
+    await el.updateComplete;
+    const push = vi
+      .spyOn(window.history, "pushState")
+      .mockImplementation(() => undefined);
+    let changed = false;
+    const onGo = () => (changed = true);
+    window.addEventListener("location-changed", onGo);
+    el.shadowRoot!.querySelector<HTMLButtonElement>(
+      "button.more-options"
+    )!.click();
+    window.removeEventListener("location-changed", onGo);
+    expect(push).toHaveBeenCalledWith(
+      null,
+      "",
+      "/config/integrations/integration/annotations"
+    );
+    expect(changed).toBe(true);
+    push.mockRestore();
   });
 
   it("turns starter guesses on, off by default", async () => {
