@@ -243,6 +243,38 @@ async def _async_stat_unit(hass: HomeAssistant, stat_id: str) -> str | None:
     return None
 
 
+async def _async_last_attributes(hass: HomeAssistant, entity_id: str) -> dict[str, Any]:
+    """An entity's attributes in its last recorded state; else, from its
+    long-term statistics' metadata, its unit and whether it is a running
+    total. {} when the recorder has neither."""
+    from homeassistant.components.recorder import get_instance  # noqa: PLC0415
+    from homeassistant.components.recorder.history import (  # noqa: PLC0415
+        get_last_state_changes,
+    )
+    from homeassistant.components.recorder.statistics import (  # noqa: PLC0415
+        get_metadata,
+    )
+
+    instance = get_instance(hass)
+    last = await instance.async_add_executor_job(
+        get_last_state_changes, hass, 1, entity_id
+    )
+    for state in reversed((last or {}).get(entity_id) or []):
+        attrs = dict(getattr(state, "attributes", None) or {})
+        if attrs.get("unit_of_measurement") or attrs.get("state_class"):
+            return attrs
+    meta = await instance.async_add_executor_job(
+        lambda: get_metadata(hass, statistic_ids={entity_id})
+    )
+    info = (meta or {}).get(entity_id, (None, {}))[1]
+    if not info:
+        return {}
+    return {
+        "unit_of_measurement": info.get("statistics_unit_of_measurement"),
+        "state_class": "total_increasing" if info.get("has_sum") else "measurement",
+    }
+
+
 def _energy_cost_sensor(hass: HomeAssistant, meter: str) -> str | None:
     """The cost sensor the Energy integration keeps for a meter priced by a
     price entity or a fixed price (its long-term statistics are the cost)."""
@@ -269,10 +301,35 @@ class Pricer:
         self._series: dict[str, list[tuple[float, float, list]]] = {}
         self._matched: dict[str, dict[str, Any] | None] = {}
         self._first: dict[str, tuple[float, float] | None] = {}
+        self._recalled: dict[str, dict[str, Any]] = {}
 
     def attributes(self, entity_id: str) -> dict[str, Any]:
+        """An entity's attributes now, else as last recorded (see
+        `recall`): a meter whose integration hasn't loaded yet after a
+        restart still counts."""
         state = self.hass.states.get(entity_id)
-        return dict(state.attributes) if state is not None else {}
+        if state is not None:
+            return dict(state.attributes)
+        return dict(self._recalled.get(entity_id) or {})
+
+    async def recall(self, entity_ids) -> None:
+        """For entities with no state now (an integration still starting,
+        or one that dropped out): their attributes as last recorded, else
+        from their statistics' metadata, so their use isn't taken for none.
+        Once per entity."""
+        missing = {
+            e
+            for e in entity_ids
+            if isinstance(e, str)
+            and "." in e
+            and e not in self._recalled
+            and self.hass.states.get(e) is None
+        }
+        for entity_id in sorted(missing):
+            found: dict[str, Any] = {}
+            with contextlib.suppress(*_ERRORS, ImportError, RuntimeError, TypeError):
+                found = await _async_last_attributes(self.hass, entity_id)
+            self._recalled[entity_id] = found
 
     def source_for(self, entity_id: str) -> dict[str, Any] | None:
         """The Energy source an entity's use is priced from; a power or
@@ -611,6 +668,7 @@ async def async_with_costs(
         return annotations
     if pricer is None:
         pricer = Pricer(hass, await async_energy_prefs(hass))
+    await pricer.recall({e for a in annotations for e, *_ in _parts(a)})
     if not pricer.sources and not any(
         is_cost_meter(pricer.attributes(e)) for a in annotations for e, *_ in _parts(a)
     ):
@@ -796,6 +854,7 @@ async def _async_unlabeled(
         # the Totals headline. Taken out of the row by `async_totals`.
         "meters": {},
     }
+    await pricer.recall(meters.values())
     for key, meter in meters.items():
         attrs = pricer.attributes(meter)
         if not attrs or detect_mode(attrs) != "counter" or is_cost_meter(attrs):
@@ -891,6 +950,9 @@ async def _async_unlabeled_meter(
         "gap": gap,
     }
     row["meters"][meter] = entry
+    if since is not None or gap is not None:
+        # A lower bound: not compared with the other period.
+        row["short"] = True
     # An hour's statistics are no single jump.
     jump = None if stats or not clean else biggest_jump(clean, start_ms, end_ms)
     if jump is not None and rest > 0 and jump[1] > JUMP_SHARE * rest:

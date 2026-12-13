@@ -191,6 +191,7 @@ async def async_compare(
         return kind, out
 
     rows = []
+    await pricer.recall(entity_ids)
     for entity_id in entity_ids:
         attrs = pricer.attributes(entity_id)
         if not attrs:

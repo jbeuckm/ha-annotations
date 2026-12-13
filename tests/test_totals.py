@@ -646,3 +646,35 @@ def it_says_hours_neither_source_has(house, monkeypatch):
         ms(DAY0) + 24 * H,
         ms(DAY0) + 2 * 24 * H + 3 * H + 10 * M,
     ]
+
+
+def it_keeps_a_meter_missing_from_the_state_machine(house, monkeypatch):
+    # After a restart the water meter's integration hasn't loaded yet: no
+    # state, but the recorder has its last attributes. Its use, its label
+    # rows and the headline keep it.
+    states = house.hass.states
+    get = states.get
+    states.get = lambda e: None if e == "sensor.water_meter" else get(e)
+    asked = []
+
+    async def last(_hass, entity_id):
+        asked.append(entity_id)
+        return dict(WATER) if entity_id == "sensor.water_meter" else {}
+
+    monkeypatch.setattr(costs, "_async_last_attributes", last)
+    found = totals(house, period="week")
+    assert "sensor.water_meter" in asked
+    assert [m["entity_id"] for m in found["meters"]] == ["sensor.water_meter"]
+    shower = next(r for r in found["rows"] if r["label"] == "Shower")
+    assert shower["amounts"]["sensor.water_meter"] > 0
+    assert shower["cost"] is not None
+
+
+def it_gives_no_change_against_a_lower_bound(house, monkeypatch):
+    _utility_history(house, monkeypatch, until=ms(DAY0) + 24 * H)
+    found = totals(house, period="week", compare="elapsed")
+    rest = next(r for r in found["rows"] if r.get("unlabeled"))
+    # This week has hours with no readings: at least, so not compared.
+    assert rest["short"] is True
+    assert rest["change"]["cost"] is None
+    assert rest["change"]["amounts"] == {"sensor.water_meter": None}

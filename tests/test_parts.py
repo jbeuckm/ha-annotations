@@ -372,3 +372,24 @@ def it_groups_the_library_by_label_whatever_its_case(house):
     ]
     [together] = library["together"]
     assert (together["label"], together["count"]) == ("Shower", 3)
+
+
+def it_measures_again_a_meter_that_was_missing(house, monkeypatch):
+    # Asked while the meter has no state (its integration still starting)
+    # and nothing recorded to go by: no estimate, and none kept for later.
+    old = house.store.create(
+        {"label": "shower", "entity_ids": [W], "start_ms": 0, "end_ms": 60_000}
+    )
+    calls = []
+
+    async def measure(_hass, entity_id, _start, _end):
+        calls.append(entity_id)
+        return None
+
+    states = house.hass.states
+    get = states.get
+    states.get = lambda e: None if e == W else get(e)
+    monkeypatch.setattr(manager, "async_measure", measure)
+    asyncio.run(manager.async_with_estimates(house.hass, [old]))
+    asyncio.run(manager.async_with_estimates(house.hass, [old]))
+    assert calls == [W, W]

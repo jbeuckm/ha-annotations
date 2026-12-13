@@ -213,6 +213,7 @@ def compare(
                     "currency",
                     "partial_since",
                     "hourly",
+                    "short",
                 )
             }
             if prev
@@ -227,14 +228,25 @@ def compare(
         )
         row["units"] = {**(before or {}).get("units", {}), **row.get("units", {})}
         meters = set(row["amounts"]) | set(row["previous"]["amounts"])
+        # Like for like only: a side measured over part of the period
+        # (readings begin late, or hours with none) or priced for part of
+        # it is a lower bound, and no change is worked out against it.
+        short = bool(row.get("short") or row["previous"].get("short"))
+        partial = bool(row.get("partial_since") or row["previous"]["partial_since"])
         row["change"] = {
             "count": _change(row["count"], row["previous"]["count"]),
             "cost": _change(row["cost"], row["previous"]["cost"])
-            if row["currency"] in (None, row["previous"]["currency"])
-            or row["previous"]["currency"] is None
+            if not short
+            and not partial
+            and (
+                row["currency"] in (None, row["previous"]["currency"])
+                or row["previous"]["currency"] is None
+            )
             else None,
             "amounts": {
-                u: _change(row["amounts"].get(u), row["previous"]["amounts"].get(u))
+                u: None
+                if short
+                else _change(row["amounts"].get(u), row["previous"]["amounts"].get(u))
                 for u in sorted(meters)
             },
         }

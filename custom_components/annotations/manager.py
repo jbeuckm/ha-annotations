@@ -419,10 +419,29 @@ async def async_measure_span(
     """An entity measured over a span by `measure_span`, from history or,
     before it, hourly statistics: {amount, ...}, with `hourly` when the
     statistics gave it and the span isn't whole hours (so it is ≈)."""
-    state = hass.states.get(entity_id)
-    if state is None or end_ms is None or end_ms <= start_ms:
+    if end_ms is None or end_ms <= start_ms:
         return None
-    attributes = dict(state.attributes)
+    state = hass.states.get(entity_id)
+    if state is not None:
+        attributes = dict(state.attributes)
+    else:
+        # Not in the state machine now (its integration still starting
+        # after a restart): as last recorded, so its use is still measured.
+        from .costs import _async_last_attributes  # noqa: PLC0415
+
+        attributes = {}
+        with contextlib.suppress(
+            HomeAssistantError,
+            LookupError,
+            ValueError,
+            TypeError,
+            ImportError,
+            RuntimeError,
+            AttributeError,
+        ):
+            attributes = await _async_last_attributes(hass, entity_id)
+        if not attributes:
+            return None
     points, hourly = await async_span_points(
         hass, entity_id, attributes, start_ms, end_ms, series
     )
@@ -855,6 +874,10 @@ async def async_with_estimates(
                     amount = await async_measure(
                         hass, entity_id, annotation["start"], annotation["end"]
                     )
+                if amount is None and hass.states.get(entity_id) is None:
+                    # Not known now: measured again next time, not kept as
+                    # nothing for the rest of the session.
+                    continue
                 cache[key] = amount
             if cache[key] is not None:
                 estimated[entity_id] = cache[key]
