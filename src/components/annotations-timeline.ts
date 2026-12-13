@@ -91,6 +91,7 @@ import {
 } from "../lib/picker";
 import {
   fetchCompare,
+  fetchStatistics,
   fetchViews,
   storeViews,
   type Against,
@@ -102,6 +103,8 @@ import {
   againstShort,
   alignGhost,
   diffText,
+  noReadings,
+  noReadingsText,
   sidesText,
 } from "../lib/compare";
 import {
@@ -1297,12 +1300,28 @@ export class AnnotationsTimeline extends LitElement {
       });
       if (ask !== this._compares) return;
       const offset = found.start - found.compare_start;
+      const pastEnd = found.compare_start + (to - from);
       const past = await fetchHistory(
         hass,
         rows,
         found.compare_start,
-        found.compare_start + (to - from)
+        pastEnd
       ).catch(() => ({}) as Record<string, HistoryPoint[]>);
+      // Where state history doesn't reach back, the hourly statistics
+      // draw the past line (as Compare's figures come from them).
+      const short = rows.filter(
+        (id) => !(past[id] ?? []).some(([t]) => t <= found.compare_start)
+      );
+      if (short.length) {
+        const stats = await fetchStatistics(
+          hass,
+          short,
+          found.compare_start,
+          pastEnd,
+          (id) => isCumulative(hass, id)
+        ).catch(() => ({}) as Record<string, HistoryPoint[]>);
+        for (const id of short) if (stats[id]?.length) past[id] = stats[id];
+      }
       if (ask !== this._compares) return;
       this._compared = found;
       this._ghost = Object.fromEntries(
@@ -1396,6 +1415,11 @@ export class AnnotationsTimeline extends LitElement {
     const row = this._compared?.rows.find((r) => r.entity_id === id);
     if (!hass || !this._compare || !row) return nothing;
     const text = diffText(row, hass.locale?.language);
+    if (!text && noReadings(row.then, row))
+      // Said, not left out: the past interval had nothing to compare.
+      return html`<span class="compare-note none"
+        >${noReadingsText(this._compare.against)}</span
+      >`;
     if (!text) return nothing;
     return html`<span
       class="compare-note"

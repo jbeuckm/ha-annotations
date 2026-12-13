@@ -605,11 +605,13 @@ export class AnnotationsTotals extends LitElement {
       (r.change.cost?.abs ?? r.change.count?.abs ?? 0) > 0 ? "up" : "down";
     const units = this._totals?.units ?? {};
     const name = (id: string) => entityName(this.hass!, id);
-    const used = amountsText(r.amounts, units, name, locale);
+    const hourly = (f: { hourly?: boolean | null }, text: string) =>
+      text && f.hourly ? `${text} (≈ hourly)` : text;
+    const used = hourly(r, amountsText(r.amounts, units, name, locale));
     const opts = timeOpts(this.hass);
     const before = [
       r.unlabeled ? "" : `${r.previous.count}×`,
-      amountsText(r.previous.amounts, units, name, locale),
+      hourly(r.previous, amountsText(r.previous.amounts, units, name, locale)),
       costText(r.previous, locale),
     ]
       .filter((p) => p)

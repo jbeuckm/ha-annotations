@@ -114,6 +114,9 @@ export interface TotalsFigures {
   currency: string | null;
   /** Use before this had no price: the cost is at least this much. */
   partial_since?: number | null;
+  /** Measured from hourly statistics (state history didn't reach back)
+   * over a period that isn't whole hours: ≈. */
+  hourly?: boolean | null;
 }
 
 export interface Change {

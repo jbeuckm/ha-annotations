@@ -248,6 +248,53 @@ export async function fetchHistory(
   return out;
 }
 
+/** Hourly long-term statistics as [ms, value] points, per entity, for
+ * where state history doesn't reach: a meter's running sum (or state) at
+ * the end of each hour, anything else's mean at its start. */
+export async function fetchStatistics(
+  hass: HassLike,
+  entityIds: string[],
+  start: number,
+  end: number,
+  cumulative: (entityId: string) => boolean
+): Promise<Record<string, HistoryPoint[]>> {
+  if (!entityIds.length) return {};
+  const result = await send<
+    Record<
+      string,
+      Array<{
+        start: number | string;
+        sum?: number | null;
+        state?: number | null;
+        mean?: number | null;
+      }>
+    >
+  >(hass, {
+    type: "recorder/statistics_during_period",
+    start_time: new Date(start - HOUR_MS).toISOString(),
+    end_time: new Date(end).toISOString(),
+    statistic_ids: entityIds,
+    period: "hour",
+    types: ["sum", "state", "mean"],
+  });
+  const out: Record<string, HistoryPoint[]> = {};
+  for (const entityId of entityIds) {
+    const meter = cumulative(entityId);
+    const points: HistoryPoint[] = [];
+    for (const row of result[entityId] ?? []) {
+      const begin =
+        typeof row.start === "number" ? row.start : Date.parse(row.start);
+      const value = meter ? (row.sum ?? row.state) : row.mean;
+      if (typeof value === "number" && Number.isFinite(begin))
+        points.push([meter ? begin + HOUR_MS : begin, value]);
+    }
+    out[entityId] = points;
+  }
+  return out;
+}
+
+const HOUR_MS = 3_600_000;
+
 // ── library of known changes ─────────────────────────────────────────────
 
 export async function fetchLibrary(hass: HassLike): Promise<Library> {
@@ -616,6 +663,9 @@ export interface CompareSide {
   mean?: number | null;
   /** Priced at a price from another time (the earliest known). */
   approx?: string;
+  /** Measured from hourly statistics over an interval that isn't whole
+   * hours (state history didn't reach back): ≈. */
+  hourly?: boolean;
 }
 
 export interface CompareRow {

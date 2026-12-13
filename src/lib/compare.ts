@@ -76,7 +76,27 @@ export function diffText(row: CompareRow, locale?: string): string {
         signed(formatCost(Math.abs(cost.abs), currency, locale), cost.abs)
     );
   }
+  if (parts.length && (row.now.hourly || row.then.hourly))
+    parts.push("≈ hourly");
   return parts.join(" · ");
+}
+
+/** Whether a side has nothing measured: no readings then, from history or
+ * the hourly statistics. */
+export function noReadings(side: CompareRow["now"], row: CompareRow): boolean {
+  return row.kind === "level" ? side.mean == null : side.amount == null;
+}
+
+/** "No readings for last week": what a row says when the past interval had
+ * nothing to compare. */
+export function noReadingsText(against: Against): string {
+  return {
+    previous: "No readings for the interval before",
+    week: "No readings for last week",
+    month: "No readings for last month",
+    year: "No readings for last year",
+    custom: "No readings then",
+  }[against];
 }
 
 /** What each side was, for a tooltip: "78 ft³ · $0.91 vs 66 ft³ · $0.78". */
@@ -85,9 +105,9 @@ export function sidesText(row: CompareRow, locale?: string): string {
     if (row.kind === "level")
       return s.mean == null
         ? "no readings"
-        : `avg ${Math.round(s.mean * 10) / 10} ${row.unit}`;
+        : `${s.hourly ? "≈" : ""}avg ${Math.round(s.mean * 10) / 10} ${row.unit}`;
     if (s.amount == null) return "no readings";
-    const amount = amountText(s.amount, row);
+    const amount = (s.hourly ? "≈" : "") + amountText(s.amount, row);
     return s.cost != null && s.currency
       ? `${amount} · ${formatCost(s.cost, s.currency, locale)}`
       : amount;

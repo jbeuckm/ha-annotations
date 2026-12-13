@@ -59,6 +59,8 @@ import {
   againstName,
   againstShort,
   diffText,
+  noReadings,
+  noReadingsText,
   sidesText,
 } from "../lib/compare";
 
@@ -96,6 +98,7 @@ export class AnnotationEditor extends LitElement {
     _end: { state: true },
     _entities: { state: true },
     _against: { state: true },
+    _compareStart: { state: true },
     _compared: { state: true },
     _busy: { state: true },
     _error: { state: true },
@@ -123,6 +126,8 @@ export class AnnotationEditor extends LitElement {
   declare _entities: string[];
   /** "Compare with…" for this span: what with, and what it found. */
   declare _against: Against | "";
+  /** "Custom start…": where the past span begins. */
+  declare _compareStart: number | null;
   declare _compared: CompareResult | null;
   declare _busy: boolean;
   declare _error: string;
@@ -163,6 +168,7 @@ export class AnnotationEditor extends LitElement {
     this._end = null;
     this._entities = [];
     this._against = "";
+    this._compareStart = null;
     this._compared = null;
     this._busy = false;
     this._error = "";
@@ -380,7 +386,7 @@ export class AnnotationEditor extends LitElement {
     const key = `${this._start}|${this._end}|${this._entities.join()}`;
     if (this._against && key !== this._comparedFor) {
       this._comparedFor = key;
-      void this.compare(this._against);
+      void this.compare(this._against, this._compareStart ?? undefined);
     }
   }
 
@@ -890,6 +896,9 @@ export class AnnotationEditor extends LitElement {
   /** This span on each ticked entity beside a past one as long. */
   async compare(against: Against | "", customStart?: number): Promise<void> {
     this._against = against;
+    if (against === "custom")
+      this._compareStart =
+        customStart ?? this._compareStart ?? this._start - 7 * 24 * 3_600_000;
     this._comparedFor = `${this._start}|${this._end}|${this._entities.join()}`;
     const ask = ++this._compareAsk;
     if (
@@ -908,9 +917,7 @@ export class AnnotationEditor extends LitElement {
         end_ms: this._end,
         against,
         compare_start_ms:
-          against === "custom"
-            ? (customStart ?? this._start - 7 * 24 * 3_600_000)
-            : undefined,
+          against === "custom" ? (this._compareStart ?? undefined) : undefined,
       });
       if (ask === this._compareAsk) this._compared = found;
     } catch {
@@ -933,21 +940,38 @@ export class AnnotationEditor extends LitElement {
           )}
       >
         <option value="" ?selected=${!against}>Compare with…</option>
-        ${AGAINST.filter((a) => a !== "custom").map(
+        ${AGAINST.map(
           (a) =>
             html`<option value=${a} ?selected=${against === a}>
-              ${againstName(a, "span")}
+              ${againstName(a, "span")}${a === "custom" ? "…" : ""}
             </option>`
         )}
       </select>
+      ${against === "custom"
+        ? html`<input
+            type="datetime-local"
+            class="compare-start"
+            aria-label="Compare with the span starting"
+            .value=${toLocalInput(this._compareStart ?? this._start)}
+            @change=${(e: Event) => {
+              const ms = fromLocalInput((e.target as HTMLInputElement).value);
+              if (ms !== null) void this.compare("custom", ms);
+            }}
+          />`
+        : nothing}
       ${against && found
         ? found.rows.map((row) => {
             const text = diffText(row, hass.locale?.language);
+            if (!text && noReadings(row.then, row))
+              return html`<span class="muted compare-row none"
+                >${entityName(hass, row.entity_id)}:
+                ${noReadingsText(against)}</span
+              >`;
             return html`<span
               class="muted compare-row"
               title=${sidesText(row, hass.locale?.language)}
               >${entityName(hass, row.entity_id)} ${againstShort(against)}:
-              ${text || "no readings to compare"}</span
+              ${text || "no change to compare"}</span
             >`;
           })
         : nothing}

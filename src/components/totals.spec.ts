@@ -352,3 +352,78 @@ describe("totals text", () => {
     expect(chartMetric(one).title).toBe("Used (gal)");
   });
 });
+
+describe("Totals before state history", () => {
+  it("is not new where last week had use, and marks hourly figures", async () => {
+    const { el } = await mount({
+      ...TOTALS,
+      rows: [
+        row({
+          key: "__unlabeled__",
+          label: "Unlabeled",
+          unlabeled: true,
+          count: 0,
+          amounts: { "sensor.water": 35 },
+          cost: 0.44,
+          previous: {
+            count: 0,
+            amounts: { "sensor.water": 30 },
+            cost: null,
+            currency: null,
+            hourly: true,
+          },
+          change: { count: null, cost: { abs: 0.44, pct: null }, amounts: {} },
+        }),
+        row({
+          previous: {
+            count: 3,
+            amounts: {},
+            cost: null,
+            currency: null,
+          },
+          change: {
+            count: { abs: 4, pct: 133 },
+            cost: { abs: 3.27, pct: null },
+            amounts: {},
+          },
+        }),
+      ],
+    });
+    const rows = [...el.shadowRoot!.querySelectorAll("tbody tr")].map((r) =>
+      (r.textContent ?? "").replace(/\s+/g, " ").trim()
+    );
+    const shower = rows.find((r) => r.includes("Shower"))!;
+    const unlabeled = rows.find((r) => r.includes("Unlabeled"))!;
+    expect(shower).not.toContain("new");
+    expect(shower).toContain("+4×");
+    expect(unlabeled).not.toContain("new");
+    expect(unlabeled).toContain("30 gal (≈ hourly)");
+  });
+
+  it("offers Today and Yesterday", async () => {
+    const { el, sendMessagePromise } = await mount();
+    const radio = (name: string) =>
+      [
+        ...el.shadowRoot!.querySelectorAll<HTMLButtonElement>("[role=radio]"),
+      ].find((b) => b.textContent?.trim() === name)!;
+    radio("Yesterday").click();
+    await until(
+      () =>
+        sendMessagePromise.mock.calls.some(
+          ([m]) =>
+            m.period === "day" && Number(m.anchor_ms) < Date.now() - DAY / 2
+        ),
+      "yesterday"
+    );
+    radio("Today").click();
+    await until(
+      () =>
+        sendMessagePromise.mock.calls.some(
+          ([m]) =>
+            m.period === "day" &&
+            Math.abs(Number(m.anchor_ms) - Date.now()) < 60_000
+        ),
+      "today"
+    );
+  });
+});
