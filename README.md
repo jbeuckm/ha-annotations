@@ -114,8 +114,13 @@ annotation. A span on a meter is measured, as in the panel.
   ```
 
 - **Quick note**: `text.annotations_quick_note`. Typing into it (an
-  entities card, a phone widget, `text.set_value` in an automation) saves a
-  general moment now; the first line is the label and the rest the note.
+  entities card, a phone widget, `text.set_value` in an automation) saves an
+  annotation; the first line is the label and the rest the note. A time
+  phrase at the start or end of the first line sets when ("plumber fixed
+  the water heater yesterday 2-4pm", "this morning: filter changed", "at
+  3pm", "20 minutes ago"), never in the future, and "on <entity>" at its
+  end attaches that entity ("shower on gas"). Without them it is a general
+  moment now. The field is cleared once saved.
 - **Mark now**: `button.annotations_mark_now` saves a moment now on the
   entities chosen in the options (or a general one), labelled "Something
   happened" or your own label, to fill in later. Handy on a wall tablet.
@@ -123,7 +128,10 @@ annotation. A span on a meter is measured, as in the panel.
   opens the panel focused on that entity, zoomed to the span, with the
   editor filled in. `start` and `end` take ISO times, epoch seconds or
   milliseconds, `now`, or `-30m`, `-2h`, `-1d`; `label` and `note` fill
-  those in; without `new=1` it only shows the span. As a dashboard button:
+  those in; without `new=1` it only shows the span. A span ending `now`
+  opens on a period ending now. `/annotations?annotation=<id>` opens the
+  panel on one annotation; **Link to this annotation** in the editor copies
+  it. As a dashboard button:
 
   ```yaml
   type: button
@@ -175,6 +183,8 @@ charts, and Annotations doesn't patch them.
 
 - **Annotations panel** (sidebar). It opens on a timeline graph of the last
   24 hours, with 6 h / 24 h / 7 d / 30 d periods, zoom and pan. Every
+  period rolls: it ends now and moves with the clock ("Last 24 h · Fri 3:00
+  PM – now") until you page back. Every
   annotation in the period is a band. Each entity that has annotations in
   view gets its own chart; **+ Add entity** plots another one, and ✕ hides
   one.
@@ -205,13 +215,23 @@ charts, and Annotations doesn't patch them.
   - **Labels** sit above the plot, never on the line, with their amount
     ("shower · 12 ft³"). When crowded they shorten to one word, and then
     to a small marker; the readout gives the full text.
-  - **Snap to change** narrows a rough selection to the change inside it,
-    and leaves you typing in the label. The selection on the chart moves
+  - **Snap to change** narrows a rough selection to the change that best
+    covers it, and leaves you typing in the label. A long selection that no
+    single change covers (a whole afternoon) is kept, with **Snap to the
+    biggest change inside** offered. The selection on the chart moves
     with it, and on several meters each ticked meter's chart highlights
     its own change.
-  - The panel also has a filterable **List** tab (each item with its date
-    and each meter's amount, "Water meter 20 gal · Gas meter 18 ft³"; opening one jumps the timeline there), the **Library** and
-    **Settings**.
+  - The panel also has a **List** tab, searched as you type across labels,
+    notes, tags and entity names and ids, with matches highlighted and a
+    date range (each item with its date and each meter's amount, "Water
+    meter 20 gal · Gas meter 18 ft³"; opening one jumps the timeline
+    there), the **Library** and **Settings**.
+  - **Power** annotations are energy: the sauna is "10.2 kWh", with "avg
+    6.8 kW · peak 7 kW" in the readout and the editor. Energy and cost
+    meters are measured over the annotation's span (or the power sensor's
+    own run).
+  - **Don't learn from this** in the editor makes a one-off (the plumber's
+    visit): saved and shown, but kept out of the Library and its guesses.
   - To use only Home Assistant's own screens, turn off **Show Annotations
     in the sidebar** in the options.
 - **Zoom.** Ctrl/⌘ + scroll (or a trackpad pinch) zooms around the
@@ -670,6 +690,60 @@ Tap a change together, pick a guess and save:
   its own change.
 - **Moments** look like moments: a line with a diamond, not a narrow box.
   A short or shaky click makes one; Shift + drag turns one into a range.
+
+Fixes from two persona testers:
+
+- **List search** as you type, across label, note, tags and entity names
+  and ids, case-insensitive and inside words ("plumber", "water", "gas"),
+  with matches highlighted and a date range.
+- **Power annotations are energy.** A power sensor's amount is the energy
+  over the span (kWh, by the trapezoid rule over its history), with the
+  average and peak power in the readout and editor; shown in the editor,
+  List, chart labels and Library. It had shown a single power reading.
+- **Cumulative meters measured.** A night span on a lifetime energy meter
+  (about 53,513 kWh) or a grid-cost meter said "no change"; it now gives
+  the rise over the span. Every total and total_increasing sensor, monetary
+  and large ones included, is measured over the span.
+- **Each meter over its own span.** A meter's own change counts only if it
+  overlaps the annotation's span. Energy and cost meters are measured over
+  the annotation's span, or the power sensor's own run, so the sauna's
+  cost no longer counts from 31 min before it.
+- **Snap on a long span** prefers the change that best covers the
+  selection; a selection longer than any one change is kept, with
+  **Snap to the biggest change inside**.
+- **Long loads are marked.** A sustained block above the power minimum (a
+  heater on for hours) is never folded into the small changes.
+- **Saved views** change only when you save: hiding or adding a chart says
+  "modified · Save / Revert". **Clear charts** removes them all.
+- **Quick note** reads a leading or trailing time phrase and "on
+  <entity>", accepts the same text twice, and clears itself after saving.
+  `when: "this morning"` just after midnight no longer means later today.
+- **More-info "Its last change"** shows a change with its amount ("0.8 kWh
+  · 11:00 PM–12:00 AM"), not a raw reading, and is chosen by default when
+  it just happened.
+- **Picker and editor:** a click anywhere on a picker row ticks it; Enter
+  in **+ entity** attaches it without saving.
+- **Link to this annotation** copies `/annotations?annotation=<id>`.
+- **Don't learn from this** (a one-off) keeps an annotation out of the
+  Library, its guesses and merges.
+- **Moments** that pile up at the edge of a period are one marker with a
+  count; a tap on a phone makes a moment (a line), not a box.
+- **Now** is saved to the minute it shows; **+ New annotation** starts now
+  when now is in the period.
+- **Links** to a span measure it (≈ amount), and one ending now opens on a
+  period ending now, not a week of empty future.
+- **Periods** all roll, ending now, until you page back, and say so.
+- The editor fits a narrow card; General-lane labels no longer overlap at
+  30 d.
+- **Time zones and Data Points.** Notes recorded in Data Points before its
+  2026-12-09 fix with a time without an offset (the action UI's time
+  picker) were stored by Data Points as UTC, so "10:30" shows as 3:30 AM in
+  both Data Points and Annotations. Annotations reads every Data Points
+  timestamp as Data Points does; nothing is migrated. To correct one, edit
+  its time in either place (by the zone's UTC offset on that date); sync
+  carries it across.
+
+Bigger requests are written up as [proposals for 0.4](docs/proposals-0.4.md).
 
 ### 0.3.1
 
