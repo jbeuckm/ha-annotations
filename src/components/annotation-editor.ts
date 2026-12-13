@@ -1117,6 +1117,7 @@ export class AnnotationEditor extends LitElement {
           >What happened?
           <input
             name="label"
+            aria-label="What happened?"
             autofocus
             maxlength="64"
             .value=${this._label}
@@ -1267,6 +1268,7 @@ export class AnnotationEditor extends LitElement {
           <input
             name="start"
             type="datetime-local"
+            aria-label=${this._end === null ? "At" : "Start"}
             .value=${toLocalInput(this._start)}
             @change=${(e: Event) => {
               const ms = fromLocalInput((e.target as HTMLInputElement).value);
@@ -1297,6 +1299,7 @@ export class AnnotationEditor extends LitElement {
                 <input
                   name="end"
                   type="datetime-local"
+                  aria-label="End"
                   .value=${toLocalInput(this._end)}
                   @change=${(e: Event) => {
                     const end = fromLocalInput(
@@ -1362,6 +1365,7 @@ export class AnnotationEditor extends LitElement {
           >Note
           <textarea
             name="note"
+            aria-label="Note"
             .value=${this._note}
             @input=${(e: Event) =>
               (this._note = (e.target as HTMLTextAreaElement).value)}
@@ -1371,6 +1375,7 @@ export class AnnotationEditor extends LitElement {
           >Tags
           <input
             name="tags"
+            aria-label="Tags"
             placeholder="comma, separated"
             .value=${this._tags}
             @input=${(e: Event) =>

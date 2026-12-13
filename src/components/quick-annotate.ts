@@ -494,6 +494,7 @@ export class QuickAnnotate extends LitElement {
         >On
         <select
           name="entity"
+          aria-label="On"
           @change=${(e: Event) =>
             void this.choose((e.target as HTMLSelectElement).value || null)}
         >
@@ -554,6 +555,7 @@ export class QuickAnnotate extends LitElement {
           >What happened?
           <input
             name="label"
+            aria-label="What happened?"
             maxlength="64"
             autocomplete="off"
             .value=${this.label}
@@ -622,6 +624,7 @@ export class QuickAnnotate extends LitElement {
                   <input
                     type="datetime-local"
                     name="start"
+                    aria-label="From"
                     .value=${toLocalInput(this._start)}
                     @change=${(e: Event) => {
                       const ms = fromLocalInput(
@@ -635,6 +638,7 @@ export class QuickAnnotate extends LitElement {
                   <input
                     type="datetime-local"
                     name="end"
+                    aria-label="To"
                     .value=${toLocalInput(this._end)}
                     @change=${(e: Event) => {
                       const ms = fromLocalInput(
@@ -650,6 +654,7 @@ export class QuickAnnotate extends LitElement {
           >Note
           <textarea
             name="note"
+            aria-label="Note"
             rows="2"
             .value=${this._note}
             @input=${(e: Event) =>
@@ -660,6 +665,7 @@ export class QuickAnnotate extends LitElement {
           >Tags
           <input
             name="tags"
+            aria-label="Tags"
             placeholder="comma, separated"
             .value=${this._tags}
             @input=${(e: Event) =>

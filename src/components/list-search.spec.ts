@@ -73,6 +73,32 @@ describe("List search", () => {
     expect(marks).toContain("Water");
   });
 
+  it("opens a row from the keyboard, and names every field", async () => {
+    const { hass } = fakeHass({
+      "annotations/list": () => ({ annotations: [SHOWER] }),
+    });
+    const el = document.createElement("annotations-list") as AnnotationsList;
+    el.hass = hass;
+    document.body.appendChild(el);
+    await until(() => el.shadowRoot!.querySelectorAll("li").length === 1);
+    const row = el.shadowRoot!.querySelector<HTMLElement>("li [role=button]")!;
+    expect(row.tabIndex).toBe(0);
+    // Its name is its text, label first.
+    expect(row.textContent!.trim().startsWith("Shower")).toBe(true);
+    const opened: unknown[] = [];
+    el.addEventListener("show-annotation", (e) =>
+      opened.push((e as CustomEvent).detail.annotation.id)
+    );
+    row.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter" }));
+    row.dispatchEvent(new KeyboardEvent("keydown", { key: " " }));
+    row.dispatchEvent(new KeyboardEvent("keydown", { key: "a" }));
+    expect(opened).toEqual(["s", "s"]);
+    const label = (sel: string) =>
+      el.shadowRoot!.querySelector(sel)!.getAttribute("aria-label");
+    expect(label("input.from")).toBe("From");
+    expect(label("input.to")).toBe("To");
+  });
+
   it("asks for a date range", async () => {
     const { hass, sendMessagePromise } = fakeHass({
       "annotations/list": () => ({ annotations: [] }),

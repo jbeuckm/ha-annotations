@@ -85,8 +85,14 @@ export class AnnotationsList extends LitElement {
         border-top: 1px solid var(--divider-color, #eee);
         cursor: pointer;
       }
-      li:hover {
+      li:hover,
+      li:focus-within {
         background: var(--secondary-background-color, #f7f7f7);
+      }
+      .meta:focus-visible {
+        outline: 2px solid var(--primary-color, #03a9f4);
+        outline-offset: 2px;
+        border-radius: 2px;
       }
       mark {
         background: color-mix(
@@ -164,6 +170,7 @@ export class AnnotationsList extends LitElement {
           <input
             class="from"
             type="date"
+            aria-label="From"
             .value=${this._from}
             @change=${(e: Event) =>
               (this._from = (e.target as HTMLInputElement).value)}
@@ -174,6 +181,7 @@ export class AnnotationsList extends LitElement {
           <input
             class="to"
             type="date"
+            aria-label="To"
             .value=${this._to}
             @change=${(e: Event) =>
               (this._to = (e.target as HTMLInputElement).value)}
@@ -205,18 +213,28 @@ export class AnnotationsList extends LitElement {
                         : nothing} `;
                     })
                   : "· General";
-                return html`<li
-                  @click=${() =>
-                    this.dispatchEvent(
-                      new CustomEvent("show-annotation", {
-                        detail: { annotation: a },
-                        bubbles: true,
-                        composed: true,
-                      })
-                    )}
-                >
+                const open = () =>
+                  this.dispatchEvent(
+                    new CustomEvent("show-annotation", {
+                      detail: { annotation: a },
+                      bubbles: true,
+                      composed: true,
+                    })
+                  );
+                // The row's text is its button's name, label first; Tab
+                // reaches it, and Enter or Space opens it.
+                return html`<li @click=${open}>
                   <span class="dot" style="background:${colorFor(a)}"></span>
-                  <span class="meta">
+                  <span
+                    class="meta"
+                    role="button"
+                    tabindex="0"
+                    @keydown=${(e: KeyboardEvent) => {
+                      if (e.key !== "Enter" && e.key !== " ") return;
+                      e.preventDefault();
+                      open();
+                    }}
+                  >
                     <span class="label">${highlight(a.label, terms)}</span>
                     <span class="muted">
                       · ${when(hass, a)}
