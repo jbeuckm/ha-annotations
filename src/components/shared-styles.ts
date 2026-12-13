@@ -59,6 +59,64 @@ export const buttonStyles = css`
     outline: 2px solid var(--primary-color, #03a9f4);
     outline-offset: -2px;
   }
+  /* A menu behind an icon button (see lib/ha menu). */
+  details.menu {
+    position: relative;
+    display: inline-block;
+  }
+  details.menu > summary {
+    list-style: none;
+    display: grid;
+    place-items: center;
+    width: 36px;
+    height: 36px;
+    border-radius: 50%;
+    cursor: pointer;
+    color: var(--secondary-text-color);
+  }
+  details.menu > summary::-webkit-details-marker {
+    display: none;
+  }
+  details.menu > summary:hover,
+  details.menu > summary:focus-visible,
+  details.menu[open] > summary {
+    background: color-mix(in srgb, var(--primary-text-color) 8%, transparent);
+    outline: none;
+  }
+  details.menu > summary:focus-visible {
+    box-shadow: 0 0 0 2px var(--primary-color, #03a9f4);
+  }
+  .menu-items {
+    position: absolute;
+    right: 0;
+    top: calc(100% + 4px);
+    z-index: 6;
+    display: flex;
+    flex-direction: column;
+    min-width: 180px;
+    padding: 4px 0;
+    border-radius: 8px;
+    background: var(--card-background-color, #fff);
+    box-shadow: 0 4px 16px rgba(0, 0, 0, 0.3);
+  }
+  .menu-items .menu-item {
+    border: 0;
+    border-radius: 0;
+    text-align: left;
+    padding: 10px 16px;
+    min-height: 44px;
+    white-space: nowrap;
+    background: transparent;
+  }
+  .menu-items .menu-item:hover,
+  .menu-items .menu-item:focus-visible {
+    background: color-mix(in srgb, var(--primary-text-color) 8%, transparent);
+  }
+  .menu-items .tick {
+    display: inline-block;
+    width: 1.4em;
+    color: var(--primary-color, #03a9f4);
+  }
   label.toggle {
     display: flex;
     align-items: center;
@@ -108,6 +166,10 @@ export const buttonStyles = css`
     label.toggle,
     label.check {
       min-height: 44px;
+    }
+    details.menu > summary {
+      width: 44px;
+      height: 44px;
     }
   }
   input,
