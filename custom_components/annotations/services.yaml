@@ -131,6 +131,11 @@ add:
       selector:
         text:
           multiple: true
+    one_off:
+      required: false
+      default: false
+      selector:
+        boolean:
 totals:
   fields:
     period:

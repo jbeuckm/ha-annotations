@@ -86,8 +86,34 @@ data:
 
 It takes `label`, `entity_id` (optional), `start`, `end`, `when` ("20
 minutes ago", "at 3", "this morning"), `duration` (a span ending at `end`,
-or now, or starting at `start`), `note` and `tags`, and returns the
-annotation. A span on a meter is measured, as in the panel.
+or now, or starting at `start`), `note`, `tags` and `one_off` (don't learn
+from it: no suggestions, no Library entry), and returns the annotation. A
+span on a meter is measured, as in the panel.
+
+For example, to note each finished task of the
+[Home Maintenance](https://github.com/TJPoorman/home_maintenance)
+integration (its task sensors' `last_performed` changes when a task is
+marked done):
+
+```yaml
+triggers:
+  - trigger: event
+    event_type: state_changed
+conditions:
+  - condition: template
+    value_template: >-
+      {{ trigger.event.data.entity_id in integration_entities('home_maintenance')
+         and trigger.event.data.old_state is not none
+         and trigger.event.data.new_state is not none
+         and trigger.event.data.old_state.attributes.last_performed
+             != trigger.event.data.new_state.attributes.last_performed }}
+actions:
+  - action: annotations.add
+    data:
+      label: "{{ trigger.event.data.new_state.name }}"
+      tags: [maintenance]
+      one_off: true
+```
 
 ### Annotating from anywhere in Home Assistant
 
@@ -856,6 +882,12 @@ Tap a change together, pick a guess and save:
 ![Tap a change together, pick "shower" and save](docs/screenshots/38-tap-change-together.gif)
 
 ## Changes
+
+### 0.5.1
+
+- `annotations.add` takes `one_off`, so automations can note things
+  without the Library learning from them. The README shows an automation
+  that notes each finished Home Maintenance task.
 
 ### 0.5.0
 

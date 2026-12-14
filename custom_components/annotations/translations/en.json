@@ -147,6 +147,10 @@
         "tags": {
           "name": "Tags",
           "description": "Extra tags."
+        },
+        "one_off": {
+          "name": "One-off",
+          "description": "Don't learn from it: it won't be suggested or added to the Library."
         }
       }
     },

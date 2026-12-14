@@ -39,6 +39,7 @@ platform = sys.modules.setdefault(
 platform.AddEntitiesCallback = object
 
 from custom_components.annotations import (  # noqa: E402
+    add_fields,
     add_span,
     button,  # noqa: E402
     text,
@@ -220,3 +221,13 @@ def it_saves_now_to_the_minute():
     later = NOW + timedelta(seconds=34, microseconds=5)
     assert add_span({}, later) == (ms(NOW), None)
     assert quick("Kettle on", later)["start_ms"] == ms(NOW)
+
+
+def test_add_fields_one_off_defaults_off_and_passes_through() -> None:
+    base = {"label": "Furnace filter changed", "tags": ["maintenance"]}
+    assert add_fields(base, NOW)["one_off"] is False
+    fields = add_fields({**base, "one_off": True}, NOW)
+    assert fields["one_off"] is True
+    assert fields["tags"] == ["maintenance"]
+    assert fields["entity_ids"] == []
+    assert (fields["start_ms"], fields["end_ms"]) == (ms(NOW), None)

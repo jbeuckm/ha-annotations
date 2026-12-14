@@ -100,6 +100,8 @@ ADD_SCHEMA = vol.Schema(
         vol.Optional("duration"): cv.time_period,
         vol.Optional("note"): vol.All(cv.string, vol.Length(max=MAX_NOTE)),
         vol.Optional("tags"): vol.All(cv.ensure_list, [cv.string]),
+        # A one-off isn't learned from: no suggestions, no Library entry.
+        vol.Optional("one_off", default=False): cv.boolean,
     }
 )
 ANNOTATE_CHANGE_SCHEMA = vol.Schema(
@@ -221,6 +223,20 @@ def add_span(data: dict, now) -> tuple[int, int | None]:
     return start_ms, end_ms
 
 
+def add_fields(data: dict, now) -> dict:
+    """The annotation fields annotations.add creates from its call data."""
+    start_ms, end_ms = add_span(data, now)
+    return {
+        "label": data["label"],
+        "entity_ids": data.get("entity_id", []),
+        "start_ms": start_ms,
+        "end_ms": end_ms,
+        "note": data.get("note", ""),
+        "tags": data.get("tags", []),
+        "one_off": bool(data.get("one_off", False)),
+    }
+
+
 def service_fields(data: dict) -> dict:
     """Service call data to store fields."""
     fields: dict = {}
@@ -308,15 +324,7 @@ async def async_setup(hass: HomeAssistant, config: dict) -> bool:
     async def handle_add(call: ServiceCall) -> dict:
         from homeassistant.util import dt as dt_util  # noqa: PLC0415
 
-        start_ms, end_ms = add_span(call.data, dt_util.now())
-        fields = {
-            "label": call.data["label"],
-            "entity_ids": call.data.get("entity_id", []),
-            "start_ms": start_ms,
-            "end_ms": end_ms,
-            "note": call.data.get("note", ""),
-            "tags": call.data.get("tags", []),
-        }
+        fields = add_fields(call.data, dt_util.now())
         # A span on meters is measured, as when saved in the panel.
         return {"annotation": await async_create(hass, fields, measure=True)}
 
