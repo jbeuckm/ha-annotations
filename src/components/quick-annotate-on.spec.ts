@@ -52,3 +52,44 @@ describe("the Annotate dialog's On", () => {
     expect(sendMessagePromise).toHaveBeenCalled();
   });
 });
+
+describe("the Annotate dialog right after a restart", () => {
+  it("offers a meter with no state yet, as last known", async () => {
+    const { hass } = fakeHass({
+      "annotations/entities": () => ({ entities: [], favourites: [] }),
+      "annotations/recall": () => ({
+        entities: {
+          "sensor.gas": {
+            state: "1010",
+            attributes: {
+              friendly_name: "Gas",
+              state_class: "total_increasing",
+              unit_of_measurement: "ft³",
+            },
+            last_changed: null,
+          },
+        },
+      }),
+    });
+    delete (hass.states as Record<string, unknown>)["sensor.gas"];
+    await loadContext(hass);
+    const dialog = openQuickAnnotate(hass, "sensor.gas");
+    await dialog.updateComplete;
+    const options = () => [
+      ...dialog.shadowRoot!.querySelectorAll<HTMLOptionElement>(
+        "select[name=entity] option"
+      ),
+    ];
+    // Named and grouped as the meter it is, not a bare id.
+    await until(
+      () =>
+        !!options()
+          .find((o) => o.value === "sensor.gas")
+          ?.textContent?.includes("Gas") &&
+        !!dialog.shadowRoot!.querySelector(
+          "optgroup[label^='Meters'] option[value='sensor.gas']"
+        ),
+      "gas offered as a meter"
+    );
+  });
+});

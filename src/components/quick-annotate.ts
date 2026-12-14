@@ -1,4 +1,5 @@
 import { LitElement, css, html, nothing } from "lit";
+import { RECALLED_EVENT, recall, withRecalled } from "../lib/recall";
 import {
   fetchChanges,
   fetchHistory,
@@ -201,7 +202,6 @@ export function changeFromHistory(
  * time range. */
 export class QuickAnnotate extends LitElement {
   static properties = {
-    hass: { attribute: false },
     entityId: { attribute: false },
     label: { attribute: false },
     _when: { state: true },
@@ -215,7 +215,20 @@ export class QuickAnnotate extends LitElement {
     _tags: { state: true },
   };
 
-  declare hass?: HassLike;
+  private _hass?: HassLike;
+
+  /** Home Assistant, with a meter that has no state yet (after a restart)
+   * as last known: the dialog still offers it. */
+  get hass(): HassLike | undefined {
+    return withRecalled(this._hass);
+  }
+
+  set hass(value: HassLike | undefined) {
+    const old = this._hass;
+    this._hass = value;
+    this.requestUpdate("hass", old);
+  }
+
   declare entityId: string | null;
   declare label: string;
   declare _when: When;
@@ -350,6 +363,8 @@ export class QuickAnnotate extends LitElement {
     const hass = this.hass;
     if (!hass) return;
     window.addEventListener(CONTEXT_EVENT, this._onContext);
+    window.addEventListener(RECALLED_EVENT, this._onContext);
+    void recall(hass, this.entityId ? [this.entityId] : []);
     void loadContext(hass).catch(() => undefined);
     await this._loadFor();
   }
@@ -358,6 +373,7 @@ export class QuickAnnotate extends LitElement {
 
   disconnectedCallback(): void {
     window.removeEventListener(CONTEXT_EVENT, this._onContext);
+    window.removeEventListener(RECALLED_EVENT, this._onContext);
     super.disconnectedCallback();
   }
 
