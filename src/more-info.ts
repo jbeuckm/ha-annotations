@@ -10,9 +10,13 @@
  * root). A Home Assistant update that changes the dialog can break it;
  * then the button just doesn't appear, and nothing else is affected.
  *
- * It imports nothing: the button opens the quick-annotate dialog that
- * the main Annotations module defines.
+ * It imports only the small helper that keeps a meter with no state yet
+ * (after a restart) as last known; the button opens the quick-annotate
+ * dialog that the main Annotations module defines.
  */
+
+import { recall, withRecalled } from "./lib/recall";
+import type { HassLike } from "./lib/types";
 
 const BUTTON_CLASS = "annotations-more-info-annotate";
 /** mdi:tag-plus-outline */
@@ -54,7 +58,9 @@ async function annotate(entityId: string | null) {
       })
     | null;
   if (!dialog) return;
-  dialog.hass = hass;
+  // A meter with no state yet (after a restart), as last known.
+  await recall(hass as HassLike, entityId ? [entityId] : []);
+  dialog.hass = withRecalled(hass as HassLike);
   dialog.entityId = entityId;
   document.body.appendChild(dialog);
   await dialog.show?.();

@@ -136,3 +136,59 @@ describe("annotations-panel", () => {
     expect(tabNames(el)).toContain("What was that?");
   });
 });
+
+describe("annotations-panel, right after a restart", () => {
+  it("keeps a meter with no state yet: its chart, waiting for a reading", async () => {
+    window.localStorage.setItem(
+      "annotations.timeline.shown",
+      JSON.stringify(["sensor.gas"])
+    );
+    const { hass } = fakeHass({
+      "annotations/options": () => ({
+        options: { detect: false, suggest_starters: false },
+      }),
+      "annotations/recall": () => ({
+        entities: {
+          "sensor.gas": {
+            state: "1010",
+            attributes: {
+              friendly_name: "Gas",
+              state_class: "total_increasing",
+              unit_of_measurement: "ft³",
+            },
+            last_changed: null,
+          },
+        },
+      }),
+    });
+    delete (hass.states as Record<string, unknown>)["sensor.gas"];
+    const el = document.createElement("annotations-panel") as AnnotationsPanel;
+    el.hass = hass;
+    document.body.appendChild(el);
+    const timeline = () =>
+      el.shadowRoot!.querySelector("annotations-timeline") as HTMLElement & {
+        hass: { states: Record<string, unknown> };
+      };
+    await until(
+      () => !!timeline()?.hass.states["sensor.gas"],
+      "gas as last known"
+    );
+    await until(
+      () =>
+        !!timeline().shadowRoot?.querySelector(".row .waiting") &&
+        !!timeline().shadowRoot?.querySelector(
+          'annotation-chart[entity-id="sensor.gas"]'
+        ),
+      "gas chart"
+    );
+    const chart = timeline().shadowRoot!.querySelector(
+      'annotation-chart[entity-id="sensor.gas"]'
+    ) as HTMLElement & { cumulative: boolean; unit: string };
+    expect(chart.cumulative).toBe(true);
+    expect(chart.unit).toBe("ft³");
+    expect(
+      timeline().shadowRoot!.querySelector(".row .waiting")!.textContent
+    ).toContain("waiting for the next reading");
+    window.localStorage.clear();
+  });
+});

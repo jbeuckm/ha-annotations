@@ -134,6 +134,7 @@ import {
 } from "../lib/entity-context";
 import { usageMeters } from "../lib/rank";
 import { agoText } from "../lib/format";
+import { isRecalled, recall } from "../lib/recall";
 import { buttonStyles } from "./shared-styles";
 import "./star-button";
 
@@ -1290,6 +1291,13 @@ export class AnnotationsTimeline extends LitElement {
     if (changed.has("hours") && !rangeMoved && this.hours && !this._restored) {
       this.range = lastPeriod(this.hours * HOUR, Date.now());
       this._preset = this.hours * HOUR;
+    }
+    // A chart whose entity has no state now (after a restart): as last
+    // known, so it draws its history instead of going.
+    const hass = this.hass;
+    if (hass && changed.has("hass")) {
+      const missing = this.rows().filter((id) => !hass.states[id]);
+      if (missing.length) void recall(hass, missing);
     }
   }
 
@@ -2944,6 +2952,13 @@ export class AnnotationsTimeline extends LitElement {
                         entity-id=${id}
                       ></annotations-star>`}
                   <span class="name">${name}</span>
+                  ${isRecalled(hass, id)
+                    ? html`<span
+                        class="muted waiting"
+                        title="Home Assistant has no state for it yet (its integration may still be starting); its history is shown"
+                        >waiting for the next reading</span
+                      >`
+                    : nothing}
                   ${this._periodNote(id)} ${this._compareNote(id)}
                   ${this._barsToggle(id)} ${this._rowTools(id, name)}
                   ${this.entities || focus

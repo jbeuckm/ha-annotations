@@ -7,6 +7,7 @@ import "./components/annotations-totals";
 import "./components/annotations-timeline";
 import type { AnnotationsTimeline } from "./components/annotations-timeline";
 import { colorScheme } from "./lib/format";
+import { RECALLED_EVENT, recall, withRecalled } from "./lib/recall";
 import {
   fetchOptions,
   fetchPending,
@@ -160,6 +161,19 @@ export class AnnotationsPanel extends LitElement {
 
   protected willUpdate(): void {
     this.style.colorScheme = colorScheme(this.hass);
+    if (this.hass) void recall(this.hass);
+  }
+
+  private _recalled = () => this.requestUpdate();
+
+  connectedCallback(): void {
+    super.connectedCallback();
+    window.addEventListener(RECALLED_EVENT, this._recalled);
+  }
+
+  disconnectedCallback(): void {
+    window.removeEventListener(RECALLED_EVENT, this._recalled);
+    super.disconnectedCallback();
   }
 
   /** A link such as `/annotations?entity=sensor.gas_meter&start=-1h&new=1`:
@@ -292,26 +306,26 @@ export class AnnotationsPanel extends LitElement {
   }
 
   private _body() {
+    // Meters with no state yet (after a restart) as last known.
+    const hass = withRecalled(this.hass);
     switch (this._tab) {
       case "prompts":
-        return html`<annotations-prompts
-          .hass=${this.hass}
-        ></annotations-prompts>`;
+        return html`<annotations-prompts .hass=${hass}></annotations-prompts>`;
       case "list":
         return html`<annotations-list
-          .hass=${this.hass}
+          .hass=${hass}
           @show-annotation=${(e: CustomEvent) =>
             this._show((e.detail as { annotation: Annotation }).annotation)}
         ></annotations-list>`;
       case "library":
         return html`<annotations-library
-          .hass=${this.hass}
+          .hass=${hass}
           @show-annotation=${(e: CustomEvent) =>
             this._show((e.detail as { annotation: Annotation }).annotation)}
         ></annotations-library>`;
       case "totals":
         return html`<annotations-totals
-          .hass=${this.hass}
+          .hass=${hass}
           @show-span=${(e: CustomEvent) =>
             this._showSpan(
               e.detail as { entity_id: string; start: number; end: number }
@@ -319,14 +333,14 @@ export class AnnotationsPanel extends LitElement {
         ></annotations-totals>`;
       case "settings":
         return html`<annotations-settings
-          .hass=${this.hass}
+          .hass=${hass}
           @options-changed=${(e: CustomEvent) =>
             (this._promptsOn = (e.detail as { detect: boolean }).detect)}
         ></annotations-settings>`;
       default:
         return html`<annotations-timeline
           sync-url
-          .hass=${this.hass}
+          .hass=${hass}
         ></annotations-timeline>`;
     }
   }

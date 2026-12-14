@@ -1,6 +1,7 @@
 import { LitElement, css, html } from "lit";
 import "./components/annotations-timeline";
 import { colorScheme } from "./lib/format";
+import { RECALLED_EVENT, recall, withRecalled } from "./lib/recall";
 import { parseHeight } from "./lib/heights";
 import type { HassLike } from "./lib/types";
 
@@ -59,6 +60,19 @@ export class AnnotationsCard extends LitElement {
 
   protected willUpdate(): void {
     this.style.colorScheme = colorScheme(this.hass);
+    if (this.hass) void recall(this.hass, this._config?.entities ?? []);
+  }
+
+  private _recalled = () => this.requestUpdate();
+
+  connectedCallback(): void {
+    super.connectedCallback();
+    window.addEventListener(RECALLED_EVENT, this._recalled);
+  }
+
+  disconnectedCallback(): void {
+    window.removeEventListener(RECALLED_EVENT, this._recalled);
+    super.disconnectedCallback();
   }
 
   render() {
@@ -67,7 +81,7 @@ export class AnnotationsCard extends LitElement {
         ? html`<div class="header">${this._config.title}</div>`
         : ""}
       <annotations-timeline
-        .hass=${this.hass}
+        .hass=${withRecalled(this.hass)}
         .entities=${this._config?.entities?.length
           ? this._config.entities
           : null}
