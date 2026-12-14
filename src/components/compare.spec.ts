@@ -1,4 +1,12 @@
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  onTestFinished,
+  vi,
+} from "vitest";
 import "./annotations-timeline";
 import "./annotations-totals";
 import "./annotation-editor";
@@ -48,6 +56,10 @@ function compared(msg: Record<string, unknown>): CompareResult {
 
 describe("Compare with… on the timeline", () => {
   it("draws the past faintly on each chart and says the difference", async () => {
+    // Midday: just after midnight the last 24 h would be "yesterday".
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(Date.UTC(2026, 11, 13, 12, 7));
+    onTestFinished(() => vi.useRealTimers());
     const asked: Array<Record<string, unknown>> = [];
     const { hass } = fakeHass({
       "annotations/compare": (msg) => {
