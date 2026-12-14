@@ -103,3 +103,52 @@ def it_recalls_only_entities_with_no_state(monkeypatch):
     found = asyncio.run(known.async_recall(hass(live), ["sensor.asked"]))
     assert sorted(found) == ["sensor.asked", "sensor.gas_meter_reading"]
     assert asked == ["sensor.asked", "sensor.gas_meter_reading"]
+
+
+def test_recall_takes_the_restart_stand_in_as_no_reading(monkeypatch):
+    """After a restart Home Assistant writes "unavailable" (restored, no
+    unit) for a registry entity whose integration hasn't loaded: that is no
+    reading, so the meter is recalled; a live reading is not."""
+
+    async def last(_hass, entity_id):
+        # Oldest first: a reading, then the stand-in written at restart.
+        return [
+            SimpleNamespace(
+                state="1010",
+                attributes={
+                    "unit_of_measurement": "ft³",
+                    "state_class": "total_increasing",
+                },
+                last_changed=None,
+            ),
+            SimpleNamespace(
+                state="unavailable",
+                # As recorded: the recorder drops "restored".
+                attributes={
+                    "state_class": "total_increasing",
+                    "friendly_name": "Reading",
+                },
+                last_changed=None,
+            ),
+        ]
+
+    async def prefs(_hass):
+        return {"energy_sources": [{"type": "gas", "stat_energy_from": "sensor.gas"}]}
+
+    from custom_components.annotations import costs, manager
+
+    monkeypatch.setattr(known, "_async_last_states", last)
+    monkeypatch.setattr(costs, "async_energy_prefs", prefs)
+    monkeypatch.setattr(
+        manager, "get_store", lambda _h: (_ for _ in ()).throw(LookupError())
+    )
+    live = {
+        "sensor.gas": SimpleNamespace(
+            state="unavailable",
+            attributes={"restored": True, "state_class": "total_increasing"},
+        ),
+        "sensor.water": SimpleNamespace(state="12", attributes={}),
+    }
+    found = asyncio.run(known.async_recall(hass(live), ["sensor.water"]))
+    assert sorted(found) == ["sensor.gas"]
+    assert found["sensor.gas"]["attributes"]["unit_of_measurement"] == "ft³"

@@ -28,6 +28,13 @@ _LAST_STATES = 6
 _NOT_A_READING = ("unavailable", "unknown", "")
 
 
+def no_reading(state: Any) -> bool:
+    """No reading now: no state, or Home Assistant's stand-in after a
+    restart ("unavailable", restored from the entity registry, often with
+    no unit) until the entity's integration has loaded."""
+    return state is None or getattr(state, "state", None) in _NOT_A_READING
+
+
 def _number(value: Any) -> bool:
     try:
         float(value)
@@ -97,24 +104,32 @@ async def async_last_known(
     attributes: dict[str, Any] = {}
     state: str | None = None
     changed: float | None = None
+    # Home Assistant's stand-in after a restart ("unavailable", from the
+    # registry, often with no unit) is recorded too: a reading's own
+    # attributes first, a stand-in's only when there are none.
+    standin: dict[str, Any] = {}
     with contextlib.suppress(*_ERRORS):
         for found in reversed(await _async_last_states(hass, entity_id)):
             value = getattr(found, "state", None)
-            if (
-                state is None
-                and isinstance(value, str)
+            reading = (
+                isinstance(value, str)
                 and value not in _NOT_A_READING
                 and _number(value)
-            ):
+            )
+            if state is None and reading:
                 state = str(value)
                 last = getattr(found, "last_changed", None)
                 changed = last.timestamp() * 1000 if last is not None else None
-            if not attributes:
-                attrs = dict(getattr(found, "attributes", None) or {})
-                if attrs.get("unit_of_measurement") or attrs.get("state_class"):
-                    attributes = attrs
+            attrs = dict(getattr(found, "attributes", None) or {})
+            if not (attrs.get("unit_of_measurement") or attrs.get("state_class")):
+                continue
+            if reading and not attributes:
+                attributes = attrs
+            elif not reading and not standin:
+                standin = attrs
             if state is not None and attributes:
                 break
+    attributes = attributes or standin
     with contextlib.suppress(*_ERRORS):
         if not attributes.get("unit_of_measurement") or not attributes.get(
             "state_class"
@@ -167,7 +182,10 @@ async def async_recall(
         # A statistic only ("xcel:gas") is no entity.
         if not isinstance(entity_id, str) or "." not in entity_id.split(":")[0]:
             continue
-        if hass.states.get(entity_id) is not None:
+        # A live reading wins; Home Assistant's stand-in after a restart
+        # ("unavailable", restored from the entity registry, often with no
+        # unit) does not.
+        if not no_reading(hass.states.get(entity_id)):
             continue
         found = await async_last_known(hass, entity_id)
         if found is not None:

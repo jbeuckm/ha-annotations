@@ -27,6 +27,7 @@ from .const import (
 )
 from .detect import background, big_enough, covered, detect_changes
 from .guesses import offerable
+from .known import no_reading
 from .library import build_library, suggest, without_starters
 from .model import InvalidAnnotation, clean_entity_ids, display_name
 from .store import AnnotationStore
@@ -874,7 +875,7 @@ async def async_with_estimates(
                     amount = await async_measure(
                         hass, entity_id, annotation["start"], annotation["end"]
                     )
-                if amount is None and hass.states.get(entity_id) is None:
+                if amount is None and no_reading(hass.states.get(entity_id)):
                     # Not known now: measured again next time, not kept as
                     # nothing for the rest of the session.
                     continue

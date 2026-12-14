@@ -17,6 +17,7 @@ from homeassistant.exceptions import HomeAssistantError
 from . import manager as _manager
 from .bumps import detect_mode
 from .const import DOMAIN
+from .known import no_reading
 from .model import label_key
 from .pricing import (
     amount_unit,
@@ -286,9 +287,10 @@ class Pricer:
         `recall`): a meter whose integration hasn't loaded yet after a
         restart still counts."""
         state = self.hass.states.get(entity_id)
-        if state is not None:
+        if not no_reading(state):
             return dict(state.attributes)
-        return dict(self._recalled.get(entity_id) or {})
+        live = dict(state.attributes) if state is not None else {}
+        return {**live, **(self._recalled.get(entity_id) or {})}
 
     async def recall(self, entity_ids) -> None:
         """For entities with no state now (an integration still starting,
@@ -301,7 +303,7 @@ class Pricer:
             if isinstance(e, str)
             and "." in e
             and e not in self._recalled
-            and self.hass.states.get(e) is None
+            and no_reading(self.hass.states.get(e))
         }
         for entity_id in sorted(missing):
             found: dict[str, Any] = {}
