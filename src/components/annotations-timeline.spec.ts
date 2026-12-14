@@ -73,6 +73,7 @@ describe("annotations-timeline", () => {
         ],
       }),
     });
+    await until(() => !el["_loading"], "loaded");
     await until(
       () =>
         !!el.shadowRoot
@@ -91,6 +92,35 @@ describe("annotations-timeline", () => {
     show.click();
     await el.updateComplete;
     expect(el.rows().sort()).toEqual(["sensor.gas", "sensor.water"]);
+    window.localStorage.clear();
+  });
+
+  it("counts an Energy meter that gets its state after the panel loaded", async () => {
+    // Right after a restart: the gas meter has no state yet when the
+    // Energy dashboard's meters are read; it is known a moment later.
+    const { hass } = fakeHass({
+      "energy/get_prefs": () => ({
+        energy_sources: [
+          { type: "gas", stat_energy_from: "sensor.gas" },
+          { type: "water", stat_energy_from: "sensor.water" },
+        ],
+      }),
+    });
+    const gas = hass.states["sensor.gas"];
+    const early = {
+      ...hass,
+      states: { "sensor.water": hass.states["sensor.water"] },
+    } as typeof hass;
+    const el = document.createElement(
+      "annotations-timeline"
+    ) as AnnotationsTimeline;
+    el.hass = early;
+    document.body.appendChild(el);
+    const chip = () =>
+      el.shadowRoot?.querySelector("button.show-energy")?.textContent ?? "";
+    await until(() => chip().includes("(1)"), "one meter at first");
+    el.hass = { ...early, states: { ...early.states, "sensor.gas": gas } };
+    await until(() => chip().includes("(2)"), "gas joins");
     window.localStorage.clear();
   });
 

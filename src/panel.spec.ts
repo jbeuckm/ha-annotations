@@ -191,4 +191,57 @@ describe("annotations-panel, right after a restart", () => {
     ).toContain("waiting for the next reading");
     window.localStorage.clear();
   });
+
+  it("takes Home Assistant's stand-in for a meter as no reading", async () => {
+    // As on a real house: after a restart Home Assistant writes
+    // "unavailable" for a registry entity whose integration hasn't loaded,
+    // with no unit; the gas meter read as no meter at all.
+    const { hass } = fakeHass({
+      "annotations/options": () => ({
+        options: { detect: false, suggest_starters: false },
+      }),
+      "energy/get_prefs": () => ({
+        energy_sources: [
+          { type: "gas", stat_energy_from: "sensor.gas" },
+          { type: "water", stat_energy_from: "sensor.water" },
+        ],
+      }),
+      "annotations/recall": () => ({
+        entities: {
+          "sensor.gas": {
+            state: "1010",
+            attributes: {
+              friendly_name: "Gas",
+              state_class: "total_increasing",
+              unit_of_measurement: "ft³",
+            },
+            last_changed: null,
+          },
+        },
+      }),
+    });
+    hass.states["sensor.gas"] = {
+      entity_id: "sensor.gas",
+      state: "unavailable",
+      attributes: {
+        restored: true,
+        state_class: "total_increasing",
+        device_class: "gas",
+        friendly_name: "Reading",
+      },
+    };
+    const el = document.createElement("annotations-panel") as AnnotationsPanel;
+    el.hass = hass;
+    document.body.appendChild(el);
+    const timeline = () =>
+      el.shadowRoot!.querySelector("annotations-timeline") as HTMLElement & {
+        hass: { states: Record<string, { state: string }> };
+      };
+    const chip = () =>
+      timeline()?.shadowRoot?.querySelector("button.show-energy")
+        ?.textContent ?? "";
+    await until(() => chip().includes("(2)"), "both Energy meters");
+    expect(timeline().hass.states["sensor.gas"].state).toBe("1010");
+    window.localStorage.clear();
+  });
 });

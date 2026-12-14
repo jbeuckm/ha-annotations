@@ -13,6 +13,13 @@ interface Recalled {
   last_changed?: number | null;
 }
 
+/** No reading now: no state at all, or Home Assistant's stand-in after a
+ * restart ("unavailable", restored from the entity registry, often with
+ * no unit) until the entity's integration has loaded. */
+export function noReading(state: HassEntityState | undefined): boolean {
+  return !state || state.state === "unavailable" || state.state === "unknown";
+}
+
 /** Entities with no state, as last known, per Home Assistant connection. */
 const known = new WeakMap<object, Map<string, HassEntityState>>();
 /** Entities asked for already, per connection (asked once each). */
@@ -37,7 +44,9 @@ export function recall(
   const seen = asked.get(hass.connection) ?? new Set<string>();
   asked.set(hass.connection, seen);
   const first = !seen.has("*");
-  const wanted = entityIds.filter((id) => !seen.has(id) && !hass.states[id]);
+  const wanted = entityIds.filter(
+    (id) => !seen.has(id) && noReading(hass.states[id])
+  );
   if (!first && !wanted.length) return Promise.resolve(false);
   seen.add("*");
   wanted.forEach((id) => seen.add(id));
@@ -69,11 +78,27 @@ export function recall(
       if (added) window.dispatchEvent(new CustomEvent(RECALLED_EVENT));
       return added;
     } catch {
+      // Right after a restart the integration may not be loaded yet (an
+      // unknown command): ask again in a moment, not never.
+      if (first) seen.delete("*");
+      wanted.forEach((id) => seen.delete(id));
+      retry(hass, entityIds);
       return false;
     }
   });
   pending.set(hass.connection, next);
   return next;
+}
+
+const RETRY_MS = 5_000;
+const RETRIES = 24;
+const tries = new WeakMap<object, number>();
+
+function retry(hass: HassLike, entityIds: string[]) {
+  const n = (tries.get(hass.connection) ?? 0) + 1;
+  tries.set(hass.connection, n);
+  if (n > RETRIES) return;
+  setTimeout(() => void recall(hass, entityIds), RETRY_MS);
 }
 
 /** `hass` with the entities that have no state now added as last known,
@@ -85,7 +110,9 @@ export function withRecalled(hass: HassLike | undefined): HassLike | undefined {
   if (!hass?.connection) return hass;
   const found = known.get(hass.connection);
   if (!found?.size) return hass;
-  const missing = [...found.values()].filter((s) => !hass.states[s.entity_id]);
+  const missing = [...found.values()].filter((s) =>
+    noReading(hass.states[s.entity_id])
+  );
   if (!missing.length) return hass;
   const cached = wrapped.get(hass);
   if (cached && cached.size === missing.length) return cached.hass;

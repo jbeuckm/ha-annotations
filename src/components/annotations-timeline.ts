@@ -134,7 +134,7 @@ import {
 } from "../lib/entity-context";
 import { usageMeters } from "../lib/rank";
 import { agoText } from "../lib/format";
-import { isRecalled, recall } from "../lib/recall";
+import { isRecalled, recall, noReading } from "../lib/recall";
 import { buttonStyles } from "./shared-styles";
 import "./star-button";
 
@@ -177,7 +177,6 @@ export class AnnotationsTimeline extends LitElement {
     _hint: { state: true },
     _live: { state: true },
     _confirmClear: { state: true },
-    _energy: { state: true },
     _recentOpen: { state: true },
     _compare: { state: true },
     _compared: { state: true },
@@ -242,7 +241,6 @@ export class AnnotationsTimeline extends LitElement {
   declare _hint: boolean;
   declare _confirmClear: boolean;
   /** The Energy dashboard's entities, offered when there is no chart. */
-  declare _energy: string[];
   /** The Recent list is open. */
   declare _recentOpen: boolean;
   /** "Compare with…": the past interval the period is compared with, or
@@ -308,7 +306,6 @@ export class AnnotationsTimeline extends LitElement {
     this._uses = [];
     this._hint = false;
     this._confirmClear = false;
-    this._energy = [];
     this._recentOpen = false;
     this._compare = null;
     this._compared = null;
@@ -794,19 +791,30 @@ export class AnnotationsTimeline extends LitElement {
   private _onContext = () => this.requestUpdate();
 
   private _energyLoaded = false;
+  private _energyReady = false;
   private _loadEnergy() {
     const hass = this.hass;
     if (!hass || this._energyLoaded) return;
     this._energyLoaded = true;
     loadContext(hass)
-      .then((ctx) => {
-        const energy = firstRunEntities(hass, ctx.consumers);
-        // No Energy dashboard: the usage meters the house has.
-        this._energy = energy.length
-          ? energy
-          : firstRunEntities(hass, usageMeters(hass, rankContext(ctx)));
+      .then(() => {
+        this._energyReady = true;
+        this.requestUpdate();
       })
       .catch(() => undefined);
+  }
+
+  /** The Energy dashboard's meters to offer, worked out from Home
+   * Assistant as it is now (a meter with no state yet joins when it is
+   * known); with no Energy dashboard, the usage meters the house has. */
+  private _energyMeters(): string[] {
+    const hass = this.hass;
+    if (!hass || !this._energyReady) return [];
+    const ctx = currentContext();
+    const energy = firstRunEntities(hass, ctx.consumers);
+    return energy.length
+      ? energy
+      : firstRunEntities(hass, usageMeters(hass, rankContext(ctx)));
   }
 
   /** Saved views live on the server, so they follow the user to every
@@ -857,7 +865,7 @@ export class AnnotationsTimeline extends LitElement {
     const shown = new Set(this.rows());
     const fresh = (ids: string[]) => ids.filter((id) => !shown.has(id));
     const favourites = ctx.favourites.filter(has);
-    const energy = this._energy.filter(has);
+    const energy = this._energyMeters().filter(has);
     const annotated = [
       ...new Set([
         ...ctx.activity.map((a) => a.entity_id),
@@ -947,7 +955,7 @@ export class AnnotationsTimeline extends LitElement {
     const hass = this.hass;
     if (!hass) return nothing;
     if (!this.entities && !this._energyLoaded) this._loadEnergy();
-    const energy = this._energy.filter((id) => hass.states[id]);
+    const energy = this._energyMeters().filter((id) => hass.states[id]);
     const names = energy.map((id) => entityName(hass, id)).join(", ");
     return html`<div class="empty first-run">
       <p class="lead">Pick what to look at.</p>
@@ -1296,7 +1304,7 @@ export class AnnotationsTimeline extends LitElement {
     // known, so it draws its history instead of going.
     const hass = this.hass;
     if (hass && changed.has("hass")) {
-      const missing = this.rows().filter((id) => !hass.states[id]);
+      const missing = this.rows().filter((id) => noReading(hass.states[id]));
       if (missing.length) void recall(hass, missing);
     }
   }

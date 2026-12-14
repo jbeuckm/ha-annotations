@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { isRecalled, recall, RECALLED, withRecalled } from "./recall";
 import { isCumulative, numericEntities, entityUnit } from "./format";
 import type { HassLike } from "./types";
@@ -69,5 +69,34 @@ describe("an entity with no state yet", () => {
       type: "annotations/recall",
       entity_ids: ["sensor.other"],
     });
+  });
+});
+
+describe("asking before the integration is loaded", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("asks again in a moment, not never", async () => {
+    vi.useFakeTimers();
+    let loaded = false;
+    const sendMessagePromise = vi.fn(async () => {
+      if (!loaded) throw { code: "unknown_command" };
+      return { entities: { "sensor.gas_meter_reading": GAS } };
+    });
+    const h = {
+      states: {},
+      connection: { sendMessagePromise },
+    } as unknown as HassLike;
+    expect(await recall(h)).toBe(false);
+    expect(withRecalled(h)).toBe(h);
+    loaded = true;
+    const arrived = new Promise((done) =>
+      window.addEventListener("annotations-recalled", done, { once: true })
+    );
+    await vi.advanceTimersByTimeAsync(5_000);
+    await arrived;
+    expect(sendMessagePromise).toHaveBeenCalledTimes(2);
+    expect(isRecalled(withRecalled(h), "sensor.gas_meter_reading")).toBe(true);
   });
 });
