@@ -59,7 +59,9 @@ describe("Compare with… on the timeline", () => {
     // Midday: just after midnight the last 24 h would be "yesterday".
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(Date.UTC(2026, 11, 13, 12, 7));
-    onTestFinished(() => vi.useRealTimers());
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
     const asked: Array<Record<string, unknown>> = [];
     const { hass } = fakeHass({
       "annotations/compare": (msg) => {
