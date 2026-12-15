@@ -299,6 +299,23 @@ def cost_of_increments(
     return {"used": used, "cost": cost, "unpriced": unpriced}
 
 
+def use_weighted_price(
+    prices: list[tuple[float, float | None]],
+    uses: list[tuple[float, float]],
+) -> float | None:
+    """The price over a span where it changed during it: each use (time,
+    size) at the price in force when it happened, as one price per unit.
+    Use with no price then is left out; None when none was priced."""
+    used = paid = 0.0
+    for t, size in uses:
+        rate = held(prices, t)
+        if rate is None or size <= 0:
+            continue
+        used += size
+        paid += size * rate
+    return paid / used if used > 0 else None
+
+
 def biggest_jump(
     meter: list[tuple[float, float | None]], start_ms: float, end_ms: float
 ) -> tuple[float, float] | None:

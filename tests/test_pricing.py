@@ -266,6 +266,50 @@ def it_uses_the_price_in_force_at_the_annotations_time(home):
     assert b["costs"]["sensor.house_power"]["cost"] == pytest.approx(1.836)
 
 
+def it_prices_a_power_sensor_at_each_price_in_force_over_its_span(home, monkeypatch):
+    # 1 kW from an hour before the price rises to an hour after: 1 kWh at
+    # $0.12 and 1 kWh at $0.18, not 2 kWh at the price at the start.
+    monkeypatch.setitem(HISTORY, "sensor.house_power", [(float(SEPT - 2 * H), 1000.0)])
+    span = annotation(["sensor.house_power"], [2000], start=SEPT - H, end=SEPT + H)
+    [a] = priced(home, span)
+    cost = a["costs"]["sensor.house_power"]
+    assert cost["cost"] == pytest.approx(0.30)
+    assert cost["price"] == pytest.approx(0.15)
+    # The editor's amounts not saved yet are priced the same way.
+    found = asyncio.run(
+        costs.async_price_items(
+            home.hass,
+            [
+                {
+                    "entity_id": "sensor.house_power",
+                    "amount": 2000,
+                    "start_ms": SEPT - H,
+                    "end_ms": SEPT + H,
+                }
+            ],
+        )
+    )
+    assert found["costs"][0]["cost"] == pytest.approx(0.30)
+
+
+def it_prices_a_meters_readings_at_the_price_in_force_at_each(home, monkeypatch):
+    # 1 kWh before the price rises and 3 kWh after.
+    monkeypatch.setitem(
+        HISTORY,
+        "sensor.house_energy",
+        [
+            (float(SEPT - 2 * H), 2000.0),
+            (float(SEPT - 30 * M), 2001.0),
+            (float(SEPT + 30 * M), 2004.0),
+        ],
+    )
+    span = annotation(["sensor.house_energy"], [4.0], start=SEPT - H, end=SEPT + H)
+    [a] = priced(home, span)
+    assert a["costs"]["sensor.house_energy"]["cost"] == pytest.approx(
+        1 * 0.12 + 3 * 0.18
+    )
+
+
 def it_shows_nothing_when_no_price_applies(home):
     # A temperature, and a moment: no cost.
     temp = annotation(["sensor.living_room"], [2.5])

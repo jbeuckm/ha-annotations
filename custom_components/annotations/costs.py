@@ -29,17 +29,26 @@ from .pricing import (
     energy_sources,
     grid_fallback,
     held,
+    increments,
     is_cost_meter,
     match_source,
     part_cost,
     price_unit,
     ratio_price,
     source_meters,
+    use_weighted_price,
 )
 from .together import for_entity
 from .totals import UNLABELED_KEY, group, period_bounds, usage_items
 from .totals import compare as compare_rows
-from .usage import EDGE_MS, counter_usage, covers, hour_aligned, is_power
+from .usage import (
+    EDGE_MS,
+    counter_usage,
+    covers,
+    hour_aligned,
+    is_power,
+    power_energy,
+)
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -472,6 +481,44 @@ class Pricer:
             }
         return None
 
+    async def over_span(
+        self,
+        found: dict[str, Any],
+        entity_id: str,
+        attrs: dict[str, Any],
+        start_ms: float,
+        end_ms: float | None,
+    ) -> dict[str, Any]:
+        """A price entity's price over a span it changed during (time of
+        use): each reading interval of the entity's use at the price in
+        force then, as one price per unit. `found` (the price at the start)
+        when it didn't change, or the entity's use can't be read."""
+        if not end_ms or end_ms <= start_ms:
+            return found
+        prices = await self.series(
+            found["entity_id"], start_ms - EDGE_MS, end_ms + EDGE_MS
+        )
+        if not any(start_ms < t < end_ms for t, _v in prices):
+            return found
+        points, _hourly = await _manager.async_span_points(
+            self.hass, entity_id, attrs, start_ms, end_ms, self.series
+        )
+        clean = [(t, v) for t, v in points if v is not None]
+        uses: list[tuple[float, float]] = []
+        if detect_mode(attrs) == "counter":
+            uses = increments(clean, start_ms, end_ms)
+        elif is_power(attrs):
+            # The energy between each change of price, priced at its start.
+            cuts = sorted(
+                {start_ms, end_ms} | {t for t, _v in prices if start_ms < t < end_ms}
+            )
+            for lo, hi in zip(cuts, cuts[1:], strict=False):
+                energy = power_energy(points, lo, hi)
+                if energy is not None:
+                    uses.append((lo, energy["energy"]))
+        value = use_weighted_price(prices, uses)
+        return found if value is None else {**found, "price": value}
+
     async def part(
         self,
         entity_id: str,
@@ -501,6 +548,8 @@ class Pricer:
         found = await self.price(source, start_ms, end_ms)
         if found is None:
             return None
+        if found.get("via") == "entity" and not found.get("approx"):
+            found = await self.over_span(found, entity_id, attrs, start_ms, end_ms)
         cost = part_cost(amount, amount_unit(attrs), found["price"], found["per"])
         if cost is None:
             return None
