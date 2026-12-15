@@ -29,7 +29,7 @@ from .detect import background, big_enough, covered, detect_changes
 from .guesses import offerable
 from .known import no_reading
 from .library import build_library, suggest, without_starters
-from .model import InvalidAnnotation, clean_entity_ids, display_name
+from .model import InvalidAnnotation, clean_entity_ids, display_name, label_key
 from .store import AnnotationStore
 from .together import (
     LAG_MS,
@@ -942,17 +942,65 @@ async def async_library(hass: HomeAssistant) -> dict[str, Any]:
 
 async def _async_typical_costs(hass: HomeAssistant, library: dict[str, Any]) -> None:
     """Each known change's typical (median) amount priced at today's
-    Energy price, as `typical_cost` {cost, currency}; none without one."""
+    Energy price, as `typical_cost` {cost, currency}; none without one.
+
+    A label on several meters of one carrier (an EV charge on the charger
+    and on grid import) is priced from one of them, as everywhere else: its
+    chosen meter, else the most specific. `prices` lists those labels, each
+    {label, meters, automatic, chosen}; their other meters' known changes
+    say `priced_from` instead of a second price."""
     from .costs import Pricer, async_energy_prefs, async_typical_cost  # noqa: PLC0415
+    from .specific import label_meter  # noqa: PLC0415
 
     try:
         pricer = Pricer(hass, await async_energy_prefs(hass))
     except (HomeAssistantError, LookupError, ValueError, TypeError) as err:
         _LOGGER.debug("No prices for the library: %s", err)
         return
+    store = get_store(hass)
+    chosen = await hass.async_add_executor_job(store.price_meters)
+    by_label: dict[str, list[dict[str, Any]]] = {}
+    for known in library.get("known", []):
+        by_label.setdefault(label_key(known["label"]), []).append(known)
+    prices = []
+    for key, items in by_label.items():
+        # Per carrier: the label's meters that measure what it used.
+        carriers: dict[str, list[dict[str, Any]]] = {}
+        for known in items:
+            entity_id = known["entity_id"]
+            if not pricer.is_usage(entity_id):
+                continue
+            source = pricer.cost_source(entity_id) or pricer.source_for(entity_id)
+            carrier = source["kind"] if source else f"entity:{entity_id}"
+            carriers.setdefault(carrier, []).append(known)
+        for group in carriers.values():
+            meters = [k["entity_id"] for k in group]
+            auto = label_meter(
+                meters,
+                pricer.tree,
+                pricer.attributes,
+                pricer._device,  # noqa: SLF001
+                {k["entity_id"]: k["count"] for k in group},
+            )
+            pick = chosen.get(key) if chosen.get(key) in meters else auto
+            if len(meters) > 1:
+                prices.append(
+                    {
+                        "label": group[0]["label"],
+                        "meters": meters,
+                        "automatic": auto,
+                        "chosen": chosen.get(key)
+                        if chosen.get(key) in meters
+                        else None,
+                    }
+                )
+            for known in group:
+                if known["entity_id"] != pick:
+                    known["priced_from"] = pick
+    library["prices"] = sorted(prices, key=lambda p: label_key(p["label"]))
     for known in library.get("known", []):
         median = (known.get("amount") or {}).get("median")
-        if median is None:
+        if median is None or known.get("priced_from"):
             continue
         found = await async_typical_cost(hass, known["entity_id"], median, pricer)
         if found is not None:
@@ -962,6 +1010,17 @@ async def _async_typical_costs(hass: HomeAssistant, library: dict[str, Any]) -> 
             }
             if found.get("grid_price"):
                 known["typical_cost"]["grid_price"] = True
+
+
+async def async_set_price_meter(
+    hass: HomeAssistant, label: str, entity_id: str | None
+) -> dict[str, str]:
+    """Price a label from one of its meters, or automatically (None)."""
+    found = await hass.async_add_executor_job(
+        get_store(hass).set_price_meter, label, entity_id
+    )
+    _changed(hass, "library", "")
+    return found
 
 
 async def _async_min_power(hass: HomeAssistant) -> dict[str, float]:

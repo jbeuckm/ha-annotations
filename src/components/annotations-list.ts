@@ -355,8 +355,11 @@ export function meterText(hass: HassLike, a: Annotation, id: string): string {
   const amount = saved ?? a.estimated?.[id] ?? null;
   if (amount == null) return name;
   const prefix = saved == null ? "≈" : "";
-  // What it cost at the Energy dashboard's prices, where one applies.
-  const cost = costSuffix(a.costs?.[id], hass.locale?.language);
+  // What it cost at the Energy dashboard's prices, where one applies; none
+  // on a meter another one prices for (grid import beside the EV charger).
+  const own = a.costs?.[id];
+  const cost =
+    own?.counted === false ? "" : costSuffix(own, hass.locale?.language);
   if (isPowerUnit(unit)) {
     // A power sensor's amount is the energy it used over the span.
     return `${name} ${prefix}${formatEnergy(amount, unit, hass.locale?.language)}${cost}`;
@@ -364,10 +367,24 @@ export function meterText(hass: HassLike, a: Annotation, id: string): string {
   return `${name} ${prefix}${formatAmount(amount, unit, hass.locale?.language)}${cost}`;
 }
 
-/** " · total $0.47" for an annotation priced on more than one meter. */
+/** " · total $0.47" for an annotation priced on more than one meter, and
+ * " · $6.04 priced from: EV charger" where a meter on it doesn't count
+ * (one event, one price). */
 export function totalText(hass: HassLike, a: Annotation): string {
-  if (!a.cost || Object.keys(a.costs ?? {}).length < 2) return "";
-  return ` · total ${formatCost(a.cost.total, a.cost.currency, hass.locale?.language)}`;
+  const costs = Object.values(a.costs ?? {});
+  if (!a.cost || costs.length < 2) return "";
+  const money = formatCost(
+    a.cost.total,
+    a.cost.currency,
+    hass.locale?.language
+  );
+  const counted = costs.filter((c) => c.counted !== false).length;
+  const from = a.cost.priced_by ?? [];
+  if (counted < costs.length && from.length)
+    return `${counted > 1 ? ` · total ${money}` : ` · ${money}`} · priced from: ${from
+      .map((id) => entityName(hass, id))
+      .join(", ")}`;
+  return ` · total ${money}`;
 }
 
 if (!customElements.get("annotations-list")) {

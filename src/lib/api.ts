@@ -8,6 +8,7 @@ import type {
   LabelUse,
   Annotation,
   Cost,
+  CostTotal,
   NoCost,
   Totals,
   TotalsPeriod,
@@ -24,6 +25,7 @@ import type {
   Suggestion,
   UnlabeledChange,
   Watched,
+  WeatherCompare,
 } from "./types";
 
 const DOMAIN = "annotations";
@@ -560,15 +562,23 @@ export interface PriceItem {
   end_ms?: number | null;
 }
 
-/** As priceItems, with why each one without a cost has none. */
+/** As priceItems, with why each one without a cost has none, and their
+ * total by the one-price rule (the label's meter, else the most specific;
+ * see `CostTotal`). */
 export async function priceWithReasons(
   hass: HassLike,
-  items: PriceItem[]
-): Promise<{ costs: (Cost | null)[]; reasons: (NoCost | null)[] }> {
-  if (!items.length) return { costs: [], reasons: [] };
+  items: PriceItem[],
+  label?: string
+): Promise<{
+  costs: (Cost | null)[];
+  reasons: (NoCost | null)[];
+  total: CostTotal | null;
+}> {
+  if (!items.length) return { costs: [], reasons: [], total: null };
   const result = await send<{
     costs: (Cost | null)[];
     reasons?: (NoCost | null)[];
+    total?: CostTotal | null;
   }>(hass, {
     type: `${DOMAIN}/price`,
     items: items.map((i) => ({
@@ -576,9 +586,27 @@ export async function priceWithReasons(
       start_ms: Math.round(i.start_ms),
       end_ms: i.end_ms == null ? null : Math.round(i.end_ms),
     })),
+    ...(label?.trim() ? { label: label.trim() } : {}),
   });
   const costs = result.costs ?? [];
-  return { costs, reasons: result.reasons ?? costs.map(() => null) };
+  return {
+    costs,
+    reasons: result.reasons ?? costs.map(() => null),
+    total: result.total ?? null,
+  };
+}
+
+/** Price a label from one of its meters, or automatically (null). Admin. */
+export async function setPriceMeter(
+  hass: HassLike,
+  label: string,
+  entityId: string | null
+): Promise<void> {
+  await send(hass, {
+    type: `${DOMAIN}/set_price_meter`,
+    label,
+    entity_id: entityId,
+  });
 }
 
 export interface TotalsQuery {
@@ -704,6 +732,9 @@ export interface CompareRow {
     amount: { abs: number; pct: number | null } | null;
     cost: { abs: number; pct: number | null } | null;
   };
+  /** Where several meters measure one carrier: whether this one prices
+   * it (the label's meter, else the most specific). */
+  counted?: boolean;
 }
 
 export interface CompareResult {
@@ -715,6 +746,16 @@ export interface CompareResult {
   so_far: boolean;
   currency: string;
   rows: CompareRow[];
+  /** The cost now and then of the rows that count, one per carrier. */
+  total?: {
+    now: number | null;
+    then: number | null;
+    currency: string;
+    change: { abs: number; pct: number | null } | null;
+    priced_by: string[];
+  } | null;
+  /** Outdoor temperature over both: degree-days and use per degree-day. */
+  weather?: WeatherCompare | null;
 }
 
 /** Each entity over [start, end) beside a past interval as long. */
@@ -727,6 +768,7 @@ export function fetchCompare(
     against?: Against;
     compare_start_ms?: number;
     elapsed?: boolean;
+    label?: string;
   }
 ): Promise<CompareResult> {
   const clean = Object.fromEntries(

@@ -1,4 +1,4 @@
-import type { Against, CompareRow } from "./api";
+import type { Against, CompareResult, CompareRow } from "./api";
 import { formatCost, formatEnergy, isPowerUnit } from "./format";
 import type { HistoryPoint } from "./types";
 
@@ -64,7 +64,11 @@ function amountText(value: number, row: CompareRow, locale?: string): string {
 /** "12 ft³ more (up 18%) · $0.13 more": a meter's change in amount and
  * cost, in words; a level's change in its mean ("avg 1.2 °F higher"); ""
  * when nothing to say. */
-export function diffText(row: CompareRow, locale?: string): string {
+export function diffText(
+  row: CompareRow,
+  locale?: string,
+  withCost = row.counted !== false
+): string {
   const amount = row.change.amount;
   const parts: string[] = [];
   if (amount) {
@@ -78,7 +82,7 @@ export function diffText(row: CompareRow, locale?: string): string {
   }
   const cost = row.change.cost;
   const currency = row.now.currency ?? row.then.currency;
-  if (cost && currency && row.kind !== "money") {
+  if (cost && currency && row.kind !== "money" && withCost) {
     const approx = row.now.approx || row.then.approx ? "≈" : "";
     parts.push(
       approx +
@@ -151,4 +155,24 @@ export function alignGhost(
   if (now === null || then === null) return [];
   const delta = now - then;
   return moved.map(([t, v]): HistoryPoint => [t, v + delta]);
+}
+
+/** "$0.13 more (up 18%) · priced from: EV charger": the one price's change
+ * where several meters measure one carrier; "" when nothing to say. */
+export function totalDiffText(
+  total: CompareResult["total"],
+  names: (id: string) => string,
+  locale?: string
+): string {
+  const change = total?.change;
+  if (!total || !change) return "";
+  const text = signed(
+    formatCost(Math.abs(change.abs), total.currency, locale),
+    change.abs
+  );
+  const pct =
+    change.pct === null || text === "about the same"
+      ? ""
+      : pctWords(change.pct);
+  return `${text}${pct} · priced from: ${total.priced_by.map(names).join(", ")}`;
 }

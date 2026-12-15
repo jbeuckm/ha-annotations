@@ -39,6 +39,7 @@ import { toast } from "../lib/toast";
 import type {
   AnnotationDraft,
   Cost,
+  CostTotal,
   DraftPart,
   FoundPart,
   HassLike,
@@ -69,6 +70,7 @@ import {
   noReadings,
   noReadingsText,
   sidesText,
+  totalDiffText,
 } from "../lib/compare";
 
 /** Said under the label field when Save is pressed without one. */
@@ -121,6 +123,7 @@ export class AnnotationEditor extends LitElement {
     _oneOff: { state: true },
     _copied: { state: true },
     _costs: { state: true },
+    _total: { state: true },
     _missing: { state: true },
     _beyond: { state: true },
   };
@@ -164,6 +167,8 @@ export class AnnotationEditor extends LitElement {
   declare _copied: string;
   /** Each meter's amount at the Energy dashboard's prices then. */
   declare _costs: Record<string, Cost>;
+  /** Their one price, from the server (each carrier once). */
+  declare _total: CostTotal | null;
   /** Why a meter that used something has no cost. */
   declare _missing: Record<string, NoCost>;
   /** Ticked meters whose own change runs past the span. */
@@ -197,6 +202,7 @@ export class AnnotationEditor extends LitElement {
     this._oneOff = false;
     this._copied = "";
     this._costs = {};
+    this._total = null;
     this._missing = {};
     this._beyond = {};
   }
@@ -960,17 +966,21 @@ export class AnnotationEditor extends LitElement {
   private async _loadCosts(): Promise<void> {
     if (!this.hass || !this.draft) return;
     const items = this._priceable();
-    const key = JSON.stringify(items);
+    // The label counts only where it was set to be priced from one meter.
+    const label = items.length > 1 ? this._label.trim().toLowerCase() : "";
+    const key = JSON.stringify([items, label]);
     if (key === this._costKey) return;
     this._costKey = key;
     if (!items.length) {
       this._costs = {};
       this._missing = {};
+      this._total = null;
       return;
     }
     try {
-      const found = await priceWithReasons(this.hass, items);
+      const found = await priceWithReasons(this.hass, items, label);
       if (key !== this._costKey) return;
+      this._total = found.total;
       const out: Record<string, Cost> = {};
       const missing: Record<string, NoCost> = {};
       items.forEach((item, i) => {
@@ -984,21 +994,34 @@ export class AnnotationEditor extends LitElement {
     } catch {
       this._costs = {};
       this._missing = {};
+      this._total = null;
     }
   }
 
-  /** " · total $0.47" when more than one meter is priced: each energy
-   * carrier once (a cost meter's, else the Energy source meter's, else a
-   * power sensor's), as the server totals it. */
-  private _costTotal(): string {
+  /** " · total $0.47" when more than one meter counts, and "priced from:
+   * EV charger" when a meter that is ticked doesn't (one event, one price:
+   * the label's meter, else the most specific, as the server totals it). */
+  private _costTotal() {
+    const hass = this.hass;
     const costs = this._entities
       .map((id) => this._costs[id])
       .filter((c): c is Cost => !!c);
-    if (costs.length < 2) return "";
-    const total = carrierTotal(costs);
-    return total === null
-      ? ""
-      : ` · total ${formatCost(total, costs[0].currency, this.hass?.locale?.language)}`;
+    if (costs.length < 2 || !hass) return "";
+    const counted = costs.filter((c) => c.counted !== false);
+    const total = this._total?.total ?? carrierTotal(costs);
+    if (total === null) return "";
+    const money = formatCost(total, costs[0].currency, hass.locale?.language);
+    const from = this._entities.filter(
+      (id) => this._costs[id] && this._costs[id].counted !== false
+    );
+    const skipped = costs.length > counted.length;
+    return html`${counted.length > 1 ? ` · total ${money}` : ""}${skipped
+      ? html` ·
+          <span class="priced-from"
+            >${counted.length > 1 ? "" : `${money} `}priced from:
+            ${from.map((id) => entityName(hass, id)).join(", ")}</span
+          >`
+      : ""}`;
   }
 
   /** "≈18 ft³" for one meter over the span, once measured. */
@@ -1045,6 +1068,7 @@ export class AnnotationEditor extends LitElement {
         against,
         compare_start_ms:
           against === "custom" ? (this._compareStart ?? undefined) : undefined,
+        label: this._label.trim() || undefined,
       });
       if (ask === this._compareAsk) this._compared = found;
     } catch {
@@ -1085,6 +1109,16 @@ export class AnnotationEditor extends LitElement {
               if (ms !== null) void this.compare("custom", ms);
             }}
           />`
+        : nothing}
+      ${against && found?.total && found.rows.some((r) => r.counted === false)
+        ? html`<span class="muted compare-row compare-total"
+            >Cost ${againstShort(against)}:
+            ${totalDiffText(
+              found.total,
+              (id) => entityName(hass, id),
+              hass.locale?.language
+            ) || "no change to compare"}</span
+          >`
         : nothing}
       ${against && found
         ? found.rows.map((row) => {
@@ -1166,7 +1200,13 @@ export class AnnotationEditor extends LitElement {
     const text = this._partAmount(id);
     if (!text) return "";
     if (!this._entities.includes(id)) return ` · ${text}`;
-    const cost = costSuffix(this._costs[id], this.hass?.locale?.language);
+    // A meter another one prices for (grid import beside the EV charger)
+    // shows its amount only: the annotation has one price.
+    const own = this._costs[id];
+    const cost =
+      own?.counted === false
+        ? ""
+        : costSuffix(own, this.hass?.locale?.language);
     const why = this._missing[id];
     if (cost || !why) return ` · ${text}${cost}`;
     return html` · ${text} · ${noCost(noCostText(why, timeOpts(this.hass)))}`;
@@ -1759,17 +1799,28 @@ function carrierOf(cost: Cost, index: number): string {
     : cost.source.split(":")[0];
 }
 
-/** A total over meters' costs counting each energy carrier once: a cost
- * meter's, else the Energy source meter's, else one at its own source's
- * price, else the largest. null across currencies. Exported for tests. */
+/** A total over meters' costs counting each energy carrier once: the most
+ * specific meter's (a device before the whole house), else a cost meter's,
+ * else the Energy source meter's, else one at its own source's price, else
+ * the largest; where the server marked which ones count, those. null
+ * across currencies. Exported for tests. */
 export function carrierTotal(costs: Cost[]): number | null {
   if (!costs.length) return null;
   const currency = costs[0].currency;
   if (costs.some((c) => c.currency !== currency)) return null;
+  if (costs.some((c) => c.counted !== undefined))
+    return costs
+      .filter((c) => c.counted !== false)
+      .reduce((a, c) => a + c.cost, 0);
   const metered = new Set(
     costs.filter((c) => c.via !== "cost_meter").map(carrierOf)
   );
+  // As the server ranks them (specific.rank): the most specific meter,
+  // then in the whole house a cost meter's, the source meter's, one at its
+  // own price, the largest.
   const rank = (c: Cost) => [
+    c.specific?.depth ?? 0,
+    c.specific?.level === "device" ? 1 : 0,
     c.via === "cost_meter" ? 1 : 0,
     c.source_meter ? 1 : 0,
     c.grid_price ? 0 : 1,

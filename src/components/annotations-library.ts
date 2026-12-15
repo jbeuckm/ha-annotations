@@ -6,10 +6,17 @@ import {
   forgetLabel,
   listAnnotations,
   renameLabel,
+  setPriceMeter,
   setPromptMode,
 } from "../lib/api";
 import { entityName, formatCost } from "../lib/format";
-import type { HassLike, KnownChange, KnownGroup, Library } from "../lib/types";
+import type {
+  HassLike,
+  KnownChange,
+  KnownGroup,
+  LabelPrice,
+  Library,
+} from "../lib/types";
 import { buttonStyles } from "./shared-styles";
 
 const FAMILY_NAMES = { gas: "Gas", water: "Water", electricity: "Electricity" };
@@ -153,6 +160,69 @@ export class AnnotationsLibrary extends LitElement {
     } catch (err) {
       this._error = (err as { message?: string })?.message ?? String(err);
     }
+  }
+
+  /** Price a label from one of its meters, or automatically (""). */
+  async setPriceMeter(p: LabelPrice, entityId: string): Promise<void> {
+    if (!this.hass) return;
+    try {
+      await setPriceMeter(this.hass, p.label, entityId || null);
+      const name = entityName(this.hass, entityId || p.automatic || "");
+      this._message = entityId
+        ? `“${p.label}” is now priced from ${name}.`
+        : `“${p.label}” is priced automatically again, from the most specific meter (${name}).`;
+      await this.reload();
+    } catch (err) {
+      this._error = (err as { message?: string })?.message ?? String(err);
+    }
+  }
+
+  /** Labels on several meters of one carrier: which one prices each. */
+  private _renderPrices(prices: LabelPrice[]) {
+    const hass = this.hass!;
+    const admin = hass.user?.is_admin !== false;
+    return html`<section class="prices">
+      <h3>Priced from</h3>
+      <div class="muted">
+        A label on more than one meter of the same kind (an EV charge on the
+        charger and on grid import) has one price, from one meter: automatically
+        the most specific (a device before a circuit before the whole house), or
+        the one you choose.
+      </div>
+      <table>
+        ${prices.map((p) => {
+          const auto = p.automatic ? entityName(hass, p.automatic) : "";
+          return html`<tr data-label=${p.label.toLowerCase()}>
+            <td><span class="label">${p.label}</span></td>
+            <td>
+              <div class="actions">
+                <select
+                  class="price-meter"
+                  aria-label="Price ${p.label} from"
+                  ?disabled=${!admin}
+                  .value=${p.chosen ?? ""}
+                  @change=${(e: Event) =>
+                    void this.setPriceMeter(
+                      p,
+                      (e.target as HTMLSelectElement).value
+                    )}
+                >
+                  <option value="" ?selected=${!p.chosen}>
+                    Automatic${auto ? ` (${auto})` : ""}
+                  </option>
+                  ${p.meters.map(
+                    (id) =>
+                      html`<option value=${id} ?selected=${p.chosen === id}>
+                        ${entityName(hass, id)}
+                      </option>`
+                  )}
+                </select>
+              </div>
+            </td>
+          </tr>`;
+        })}
+      </table>
+    </section>`;
   }
 
   private _key(k: KnownChange) {
@@ -316,7 +386,9 @@ export class AnnotationsLibrary extends LitElement {
         <div class="muted">
           ${k.typical || "no measurements yet"}${k.typical_cost
             ? ` · about ${formatCost(k.typical_cost.cost, k.typical_cost.currency, hass.locale?.language)} each at the current ${k.typical_cost.grid_price ? "grid " : ""}price`
-            : ""}
+            : k.priced_from
+              ? ` · priced from ${entityName(hass, k.priced_from)}`
+              : ""}
           · last ${new Date(k.last).toLocaleDateString(hass.locale?.language)}
           ${k.forgotten ? " · not suggested" : ""}
         </div>
@@ -396,6 +468,7 @@ export class AnnotationsLibrary extends LitElement {
       ${this._error
         ? html`<div class="message error" role="alert">${this._error}</div>`
         : nothing}
+      ${library.prices?.length ? this._renderPrices(library.prices) : nothing}
       ${library.together?.length
         ? this._renderTogether(library.together)
         : nothing}

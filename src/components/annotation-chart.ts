@@ -940,7 +940,7 @@ export class AnnotationChart extends LitElement {
     cost: string | null;
   } {
     const whole = this._annotationAmount(a);
-    const suffix = costSuffix(a.costs?.[this.entityId], this.time?.language);
+    const suffix = this._costSuffix(a);
     if (!whole) return { amount: null, cost: null };
     if (suffix && whole.endsWith(suffix))
       return {
@@ -966,7 +966,7 @@ export class AnnotationChart extends LitElement {
     }
     if (amount == null) return null;
     // What it cost at the Energy prices, where one applies: "· $0.21".
-    const cost = costSuffix(a.costs?.[this.entityId], this.time?.language);
+    const cost = this._costSuffix(a);
     // On a power sensor an annotation's amount is the energy it used.
     if (isPowerUnit(this.unit))
       return (
@@ -1005,8 +1005,29 @@ export class AnnotationChart extends LitElement {
     }
     return (
       energyReadout(amount, start, end, this.unit, peak, this.time?.language) +
-      costSuffix(a.costs?.[this.entityId], this.time?.language)
+      this._costSuffix(a) +
+      this._pricedFrom(a)
     );
+  }
+
+  /** " · $0.21": what the annotation cost on this meter, where this meter
+   * prices it; "" on one another meter prices it for (grid import beside
+   * the EV charger), so one event shows one price. */
+  private _costSuffix(a: Annotation): string {
+    const own = a.costs?.[this.entityId];
+    if (!own || own.counted === false) return "";
+    return costSuffix(own, this.time?.language);
+  }
+
+  /** " · $6.04 priced from EV charger", for the readout on a meter whose
+   * figure doesn't count. */
+  private _pricedFrom(a: Annotation): string {
+    const own = a.costs?.[this.entityId];
+    if (!own || own.counted !== false || !a.cost?.priced_by?.length) return "";
+    const from = a.cost.priced_by
+      .map((id) => this.names?.[id] ?? id)
+      .join(", ");
+    return ` · ${formatCost(a.cost.total, a.cost.currency, this.time?.language)} priced from ${from}`;
   }
 
   /** x within the plot, from a pointer event. */
@@ -1585,7 +1606,10 @@ export class AnnotationChart extends LitElement {
         a.label,
         a.start,
         a.end,
-        this._powerReadout(a) ?? this._annotationAmount(a)
+        this._powerReadout(a) ??
+          (this._annotationAmount(a) === null
+            ? null
+            : `${this._annotationAmount(a)}${this._pricedFrom(a)}`)
       );
       span = { start: a.start, end: a.end };
       missing = a.entity_ids.filter(

@@ -3000,7 +3000,10 @@ export class AnnotationsTimeline extends LitElement {
                     ? (this._changes[id] ?? []).filter(inView)
                     : []}
                   .names=${Object.fromEntries(
-                    all.map((r) => [r, entityName(hass, r)])
+                    [
+                      ...all,
+                      ...visible.flatMap((a) => a.cost?.priced_by ?? []),
+                    ].map((r) => [r, entityName(hass, r)])
                   )}
                   .unit=${entityUnit(hass, id)}
                   .cumulative=${isCumulative(hass, id)}

@@ -38,6 +38,12 @@ from .pricing import (
     source_meters,
     use_weighted_price,
 )
+from .specific import (
+    device_kind,
+    energy_tree,
+    specificity,
+)
+from .specific import pick as pick_meter
 from .together import for_entity
 from .totals import UNLABELED_KEY, group, period_bounds, usage_items
 from .totals import compare as compare_rows
@@ -281,7 +287,12 @@ class Pricer:
         self.hass = hass
         self.sources = energy_sources(prefs)
         self.meters = source_meters(prefs)
-        self.signature = json.dumps(self.sources, sort_keys=True, default=str)
+        self.tree = energy_tree(prefs)
+        self.signature = json.dumps(
+            [self.sources, sorted(self.tree["house"]), self.tree["devices"]],
+            sort_keys=True,
+            default=str,
+        )
         config = getattr(hass, "config", None)
         currency = getattr(config, "currency", None)
         self.currency = currency if isinstance(currency, str) else "USD"
@@ -290,6 +301,19 @@ class Pricer:
         self._matched: dict[str, dict[str, Any] | None] = {}
         self._first: dict[str, tuple[float, float] | None] = {}
         self._recalled: dict[str, dict[str, Any]] = {}
+        self._specific: dict[str, dict[str, Any]] = {}
+
+    def specific(self, entity_id: str) -> dict[str, Any]:
+        """How specific a meter is (see `specific.specificity`)."""
+        if entity_id not in self._specific:
+            self._specific[entity_id] = specificity(
+                entity_id,
+                self.tree,
+                self.attributes,
+                self._device,
+                cost_meter=is_cost_meter(self.attributes(entity_id)),
+            )
+        return self._specific[entity_id]
 
     def attributes(self, entity_id: str) -> dict[str, Any]:
         """An entity's attributes now, else as last recorded (see
@@ -326,11 +350,26 @@ class Pricer:
         if entity_id not in self._matched:
             found = match_source(entity_id, self.sources, self.attributes, self._device)
             if found is None:
+                found = self._device_source(entity_id)
+            if found is None:
                 found = grid_fallback(
                     entity_id, self.sources, self.attributes(entity_id), self.meters
                 )
             self._matched[entity_id] = found
         return self._matched[entity_id]
+
+    def _device_source(self, entity_id: str) -> dict[str, Any] | None:
+        """An Energy gas or water device's meter: priced at that source's
+        price, where the units convert."""
+        kind = device_kind(entity_id, self.tree, self.attributes, self._device)
+        if kind is None:
+            return None
+        unit = amount_unit(self.attributes(entity_id))
+        for source in self.sources:
+            meter_unit = amount_unit(self.attributes(source["meter"]))
+            if source["kind"] == kind and convert(1.0, unit, meter_unit) is not None:
+                return {**source, "device_price": True}
+        return None
 
     async def first_price(
         self, entity_id: str, after_ms: float
@@ -541,6 +580,7 @@ class Pricer:
                 "source": source["key"] if source else f"cost:{entity_id}",
                 "kind": source["kind"] if source else None,
                 "via": "cost_meter",
+                "specific": self.specific(entity_id),
             }
         source = self.source_for(entity_id)
         if source is None:
@@ -563,6 +603,7 @@ class Pricer:
             "via": found["via"],
             "price": found["price"],
             "per": found["per"],
+            "specific": self.specific(entity_id),
         }
         if entity_id == source["meter"]:
             out["source_meter"] = True
@@ -612,41 +653,34 @@ def _carrier(item: dict[str, Any]) -> str:
     return item.get("kind") or item["source"]
 
 
-def total_cost(costs: dict[str, dict[str, Any]]) -> dict[str, Any] | None:
+def total_cost(
+    costs: dict[str, dict[str, Any]], chosen: str | None = None
+) -> dict[str, Any] | None:
     """An annotation's total over its meters, each energy carrier counted
-    once: its cost meter's cost when it has one, else the Energy source
-    meter's, else the power sensor's (the sauna's power, its kWh meter and
-    the grid cost aren't counted three times; an unpaired cost meter beside
-    a single metered carrier counts as its cost). None across currencies."""
-    by_carrier: dict[str, dict[str, Any]] = {}
+    once, from the meter that prices it (`specific.rank`): the label's
+    chosen meter, else the most specific (the EV charger, not grid import
+    beside it), so an annotation on a device and on the whole house isn't
+    counted twice. An unpaired cost meter beside a single metered carrier
+    is that carrier's. {total, currency, priced_by: [entity ids]}; None
+    across currencies."""
+    by_carrier: dict[str, list[dict[str, Any]]] = {}
     others = {_carrier(i) for i in costs.values() if i["via"] != "cost_meter"}
-    for item in costs.values():
+    for entity_id, item in costs.items():
         carrier = _carrier(item)
         if item["source"].startswith("cost:") and len(others) == 1:
             # A cost meter not paired in the Energy dashboard, beside one
             # metered carrier: it is that carrier's cost, not a second one.
             carrier = next(iter(others))
-        best = by_carrier.get(carrier)
-        if best is None or _rank(item) > _rank(best):
-            by_carrier[carrier] = item
-    currencies = {i["currency"] for i in by_carrier.values()}
+        by_carrier.setdefault(carrier, []).append({**item, "entity_id": entity_id})
+    picked = [pick_meter(items, chosen) for items in by_carrier.values()]
+    currencies = {i["currency"] for i in picked}
     if len(currencies) != 1:
         return None
     return {
-        "total": round(sum(i["cost"] for i in by_carrier.values()), 4),
+        "total": round(sum(i["cost"] for i in picked), 4),
         "currency": currencies.pop(),
+        "priced_by": [i["entity_id"] for i in picked],
     }
-
-
-def _rank(item: dict[str, Any]) -> tuple:
-    """Which of a carrier's figures counts: a cost meter's, then the Energy
-    source meter's, then one priced at its own source, then the largest."""
-    return (
-        item.get("via") == "cost_meter",
-        bool(item.get("source_meter")),
-        not item.get("grid_price"),
-        item.get("cost") or 0.0,
-    )
 
 
 async def async_costs(
@@ -686,6 +720,18 @@ async def async_costs(
     return out, missing
 
 
+async def async_price_meters(hass: HomeAssistant) -> dict[str, str]:
+    """Each label's chosen meter ("priced from", set in the Library), by
+    label key; a label not in it is automatic. {} without a store."""
+    try:
+        store = _manager.get_store(hass)
+    except (*_ERRORS, KeyError):
+        return {}
+    with contextlib.suppress(*_ERRORS, RuntimeError):
+        return await hass.async_add_executor_job(store.price_meters)
+    return {}
+
+
 async def async_with_costs(
     hass: HomeAssistant,
     annotations: list[dict[str, Any]],
@@ -709,13 +755,17 @@ async def async_with_costs(
         await pricer.preload(
             min(a["start"] for a in spans), max(a["end"] for a in spans)
         )
+    chosen = await async_price_meters(hass)
     out = []
     for annotation in annotations:
         costs, missing = await async_costs(hass, annotation, pricer)
         extra: dict[str, Any] = {}
         if costs:
-            extra["costs"] = costs
-            total = total_cost(costs)
+            total = total_cost(costs, chosen.get(label_key(annotation["label"])))
+            counted = set(total["priced_by"]) if total else set(costs)
+            extra["costs"] = {
+                e: {**c, "counted": e in counted} for e, c in costs.items()
+            }
             if total is not None:
                 extra["cost"] = total
         if missing:
@@ -725,11 +775,13 @@ async def async_with_costs(
 
 
 async def async_price_items(
-    hass: HomeAssistant, items: list[dict[str, Any]]
-) -> dict[str, list[Any]]:
+    hass: HomeAssistant, items: list[dict[str, Any]], label: str | None = None
+) -> dict[str, Any]:
     """The cost of amounts not saved yet (the editor's parts, a tile's last
     change): each {entity_id, amount, start_ms, end_ms} → a cost or None,
-    in `costs`, and in `reasons` why there is none."""
+    in `costs`, and in `reasons` why there is none. `total` is what they
+    cost together, by the same rule as a saved annotation (`total_cost`,
+    with the label's chosen meter), and each cost says if it `counted`."""
     pricer = Pricer(hass, await async_energy_prefs(hass))
     costs: list[dict[str, Any] | None] = []
     reasons: list[dict[str, Any] | None] = []
@@ -750,7 +802,23 @@ async def async_price_items(
                 reason = await pricer.reason(item["entity_id"], item["start_ms"])
         costs.append(found)
         reasons.append(reason)
-    return {"costs": costs, "reasons": reasons}
+    by_entity = {
+        item["entity_id"]: cost
+        for item, cost in zip(items, costs, strict=True)
+        if cost is not None
+    }
+    total = None
+    if by_entity:
+        chosen = (
+            (await async_price_meters(hass)).get(label_key(label)) if label else None
+        )
+        total = total_cost(by_entity, chosen)
+        counted = set(total["priced_by"]) if total else set(by_entity)
+        costs = [
+            None if cost is None else {**cost, "counted": item["entity_id"] in counted}
+            for item, cost in zip(items, costs, strict=True)
+        ]
+    return {"costs": costs, "reasons": reasons, "total": total}
 
 
 async def async_typical_cost(
@@ -766,7 +834,9 @@ async def async_typical_cost(
 # ── totals ────────────────────────────────────────────────────────────────
 
 
-def _usage(pricer: Pricer, annotation: dict[str, Any]) -> dict[str, list]:
+def _usage(
+    pricer: Pricer, annotation: dict[str, Any], chosen: dict[str, str] | None = None
+) -> dict[str, list]:
     costs = annotation.get("costs") or {}
     parts = []
     for entity_id, amount, _start, _end in _parts(annotation):
@@ -799,6 +869,7 @@ def _usage(pricer: Pricer, annotation: dict[str, Any]) -> dict[str, list]:
                 "cost_meter": meter,
                 "source_meter": bool(source and source["meter"] == entity_id),
                 "grid_price": bool(source and source.get("grid_price")),
+                "specific": pricer.specific(entity_id),
             }
         )
     others = {p["key"] for p in parts if not p["cost_meter"]}
@@ -807,7 +878,7 @@ def _usage(pricer: Pricer, annotation: dict[str, Any]) -> dict[str, list]:
         for part in parts:
             if part["key"].startswith("cost:"):
                 part["key"] = next(iter(others))
-    return usage_items(parts)
+    return usage_items(parts, (chosen or {}).get(label_key(annotation["label"])))
 
 
 async def _async_period(
@@ -849,8 +920,9 @@ async def _async_unlabeled(
     labeled_cost: dict[str, list[tuple[float, float]]] = {}
     by_kind = {s["kind"]: s["key"] for s in reversed(pricer.sources)}
     meters: dict[str, str] = {s["key"]: s["meter"] for s in pricer.sources}
+    chosen = await async_price_meters(hass)
     for annotation in annotations:
-        for item in _usage(pricer, annotation)["carriers"]:
+        for item in _usage(pricer, annotation, chosen)["carriers"]:
             key = by_kind.get(item["key"], item["key"])
             if key.startswith("entity:"):
                 meters.setdefault(key, key.split(":", 1)[1])
@@ -1196,7 +1268,8 @@ async def async_totals(
     await pricer.preload(before[0], window[1])
     now_found = await _async_period(hass, pricer, *window, label)
     prev_found = await _async_period(hass, pricer, *before, label)
-    usage = lambda a: _usage(pricer, a)  # noqa: E731
+    chosen = await async_price_meters(hass)
+    usage = lambda a: _usage(pricer, a, chosen)  # noqa: E731
     current = group(now_found, usage, include_one_offs)
     previous = group(prev_found, usage, include_one_offs)
     if unlabeled and not label:

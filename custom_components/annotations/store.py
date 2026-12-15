@@ -890,6 +890,11 @@ class AnnotationStore:
         }
         if moved != forgotten:
             self._set_forgotten(moved)
+        meters = self.price_meters()
+        if entity_id is None and old_key in meters and label_key(new) not in meters:
+            # The label's "priced from" goes with it.
+            meters[label_key(new)] = meters.pop(old_key)
+            self.set_meta("price_meters", json.dumps(meters, sort_keys=True))
         return ids
 
     def prompt_modes(self) -> dict[str, str]:
@@ -907,6 +912,39 @@ class AnnotationStore:
         else:
             modes[key] = mode
         self.set_meta("prompt_modes", json.dumps(modes, sort_keys=True))
+
+    def price_meters(self) -> dict[str, str]:
+        """Each label's chosen meter ("priced from"), by label key. A label
+        not in it (every label before 0.6.0) is automatic: priced from the
+        most specific meter on each annotation."""
+        raw = self.get_meta("price_meters")
+        try:
+            value = json.loads(raw) if raw else {}
+        except ValueError:
+            return {}
+        if not isinstance(value, dict):
+            return {}
+        return {
+            k: v
+            for k, v in value.items()
+            if isinstance(k, str) and isinstance(v, str) and _ENTITY_ID.match(v)
+        }
+
+    def set_price_meter(self, label: str, entity_id: str | None) -> dict[str, str]:
+        """Price a label from one meter; None goes back to automatic."""
+        key = label_key(label)
+        if not key:
+            raise InvalidAnnotation("A label is required.")
+        meters = self.price_meters()
+        if entity_id is None:
+            meters.pop(key, None)
+        else:
+            entity_id = entity_id.strip().lower()
+            if not _ENTITY_ID.match(entity_id):
+                raise InvalidAnnotation(f"Not an entity id: {entity_id}")
+            meters[key] = entity_id
+        self.set_meta("price_meters", json.dumps(meters, sort_keys=True))
+        return meters
 
     def forgotten(self) -> set[str]:
         """`entity_id|label` pairs never to suggest."""

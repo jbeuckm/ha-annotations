@@ -755,7 +755,10 @@ export class AnnotationsTotals extends LitElement {
             >`
           : nothing}
         ${r.unlabeled
-          ? html`<span class="sub">meters' use outside any annotation</span>`
+          ? html`<span class="sub"
+              >meters' use outside any annotation (the whole house less what
+              each label's own meter measured)</span
+            >`
           : nothing}
         ${(r.jumps ?? []).map(
           (j) =>
@@ -798,6 +801,11 @@ export class AnnotationsTotals extends LitElement {
           ? html`<span class="sub partial"
               >(partial: no price before
               ${dayTimeShort(r.partial_since, opts)})</span
+            >`
+          : nothing}
+        ${pricedFromText(r, name)
+          ? html`<span class="sub priced-from"
+              >${pricedFromText(r, name)}</span
             >`
           : nothing}
         ${r.unpriced && cost
@@ -992,6 +1000,23 @@ export class AnnotationsTotals extends LitElement {
                   Nothing annotated this ${word} or the one before.
                 </p>`}`}`;
   }
+}
+
+/** "priced from: EV charger" for a label on more than one meter, where one
+ * of them prices it (several when its annotations differ: "EV charger 3,
+ * Grid import 1"). "" otherwise. */
+export function pricedFromText(
+  r: TotalsRow,
+  name: (id: string) => string
+): string {
+  const from = Object.entries(r.priced_by ?? {});
+  if (r.unlabeled || !from.length) return "";
+  if (Object.keys(r.amounts ?? {}).length < 2) return "";
+  if (from.length === 1) return `priced from: ${name(from[0][0])}`;
+  return `priced from: ${from
+    .sort((a, b) => b[1] - a[1])
+    .map(([id, n]) => `${name(id)} ${n}`)
+    .join(", ")}`;
 }
 
 if (!customElements.get("annotations-totals")) {

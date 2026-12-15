@@ -111,11 +111,17 @@ async def async_compare(
     custom_start_ms: int | None = None,
     elapsed: bool = True,
     now_ms: int | None = None,
+    label: str | None = None,
 ) -> dict[str, Any]:
     """Each entity over [start, end) beside a past interval of the same
     length. With `elapsed` (the default) an interval still in progress is
     compared only as far as it has got: so far against the same part of the
-    past one."""
+    past one.
+
+    Where several meters measure one carrier (an EV charge on the charger
+    and on grid import), one prices it as everywhere else: the label's
+    chosen meter, else the most specific. Each priced row says if it is
+    that one (`counted`), and `total` is their cost now and then."""
     from . import costs as _costs  # noqa: PLC0415
     from . import manager as _manager  # noqa: PLC0415
     from .bumps import detect_mode  # noqa: PLC0415
@@ -212,6 +218,12 @@ async def async_compare(
             rows.append(item)
         else:
             rows.append(row(entity_id, kind, unit, now, then))
+    chosen = None
+    if label:
+        from .model import label_key  # noqa: PLC0415
+
+        chosen = (await _costs.async_price_meters(hass)).get(label_key(label))
+    total = counted_total(rows, pricer, chosen)
     return {
         "start": window[0],
         "end": window[1],
@@ -221,4 +233,58 @@ async def async_compare(
         "so_far": so_far,
         "currency": pricer.currency,
         "rows": rows,
+        "total": total,
+    }
+
+
+def counted_total(rows: list[dict[str, Any]], pricer, chosen: str | None):
+    """Mark the row that prices each carrier (`counted`), and the cost of
+    those now and then with the change: None for fewer than two priced
+    rows or several currencies."""
+    from .specific import pick  # noqa: PLC0415
+
+    by_carrier: dict[str, list[dict[str, Any]]] = {}
+    for item in rows:
+        if item["kind"] == "level":
+            continue
+        cost = item["now"].get("cost", item["then"].get("cost"))
+        if cost is None:
+            continue
+        entity_id = item["entity_id"]
+        source = pricer.cost_source(entity_id) or pricer.source_for(entity_id)
+        carrier = source["kind"] if source else f"entity:{entity_id}"
+        by_carrier.setdefault(carrier, []).append(
+            {
+                "row": item,
+                "entity_id": entity_id,
+                "specific": pricer.specific(entity_id),
+                "cost_meter": item["kind"] == "money",
+                "source_meter": bool(source and source.get("meter") == entity_id),
+                "grid_price": bool(source and source.get("grid_price")),
+                "cost": cost,
+            }
+        )
+    picked = []
+    for items in by_carrier.values():
+        best = pick(items, chosen)
+        for i in items:
+            i["row"]["counted"] = i is best
+        picked.append(best["row"])
+    if len(picked) < 2 and not any(len(v) > 1 for v in by_carrier.values()):
+        return None
+    currencies = {
+        r[side].get("currency") for r in picked for side in ("now", "then")
+    } - {None}
+    if len(currencies) > 1:
+        return None
+    now = [r["now"].get("cost") for r in picked]
+    then = [r["then"].get("cost") for r in picked]
+    total_now = None if None in now else round(sum(now), 4)
+    total_then = None if None in then else round(sum(then), 4)
+    return {
+        "now": total_now,
+        "then": total_then,
+        "currency": currencies.pop() if currencies else pricer.currency,
+        "change": change(total_now, total_then),
+        "priced_by": [r["entity_id"] for r in picked],
     }

@@ -43,6 +43,7 @@ from .manager import (
     async_reject_guess,
     async_rename_label,
     async_set_forgotten,
+    async_set_price_meter,
     async_set_prompt_mode,
     async_suggest,
     async_suggest_span,
@@ -77,6 +78,7 @@ def async_register(hass: HomeAssistant) -> None:
         ws_rename_label,
         ws_forget,
         ws_set_prompt,
+        ws_set_price_meter,
         ws_options,
         ws_set_options,
         ws_datapoints_status,
@@ -668,6 +670,29 @@ def _options(hass: HomeAssistant) -> dict[str, bool]:
     }
 
 
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{DOMAIN}/set_price_meter",
+        vol.Required("label"): vol.All(str, vol.Length(min=1, max=MAX_LABEL)),
+        # None: automatic (the most specific meter on each annotation).
+        vol.Required("entity_id"): vol.Any(None, str),
+    }
+)
+@websocket_api.require_admin
+@websocket_api.async_response
+async def ws_set_price_meter(
+    hass: HomeAssistant, connection, msg: dict[str, Any]
+) -> None:
+    """Price a label from one of its meters ("priced from"), kept in Home
+    Assistant; None goes back to automatic."""
+    try:
+        found = await async_set_price_meter(hass, msg["label"], msg["entity_id"])
+    except (HomeAssistantError, InvalidAnnotation) as err:
+        connection.send_error(msg["id"], "invalid", str(err))
+        return
+    connection.send_result(msg["id"], {"price_meters": found})
+
+
 @websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/options"})
 @callback
 def ws_options(hass: HomeAssistant, connection, msg: dict[str, Any]) -> None:
@@ -765,14 +790,18 @@ async def ws_datapoints_export(
             ],
             vol.Length(max=50),
         ),
+        # The label being written: its chosen meter prices the total.
+        vol.Optional("label"): vol.Any(None, str),
     }
 )
 @websocket_api.async_response
 async def ws_price(hass: HomeAssistant, connection, msg: dict[str, Any]) -> None:
     """What amounts not saved yet would cost at the Energy dashboard's
     prices then (the editor's parts, a tile's last change): a cost or None
-    for each item."""
-    await _run(connection, msg, async_price_items(hass, msg["items"]), None)
+    for each item, and their total by the one-price rule."""
+    await _run(
+        connection, msg, async_price_items(hass, msg["items"], msg.get("label")), None
+    )
 
 
 @websocket_api.websocket_command(
@@ -815,6 +844,8 @@ async def ws_totals(hass: HomeAssistant, connection, msg: dict[str, Any]) -> Non
         vol.Optional("against", default="previous"): vol.In(list(AGAINST)),
         vol.Optional("compare_start_ms"): int,
         vol.Optional("elapsed", default=True): bool,
+        # The annotation's label: its chosen meter prices the total.
+        vol.Optional("label"): vol.Any(None, str),
     }
 )
 @websocket_api.async_response
@@ -830,6 +861,7 @@ async def ws_compare(hass: HomeAssistant, connection, msg: dict[str, Any]) -> No
             msg["against"],
             msg.get("compare_start_ms"),
             msg["elapsed"],
+            label=msg.get("label"),
         )
     except (HomeAssistantError, ValueError) as err:
         connection.send_error(msg["id"], "invalid", str(err))

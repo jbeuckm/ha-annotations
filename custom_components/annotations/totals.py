@@ -5,8 +5,8 @@ Labels are grouped as everywhere else (case and spacing don't count). An
 annotation counts in the period it starts in. Its usage is each meter's
 amount, per meter: a solar gateway's power and the grid import meter both
 measure the sauna, so their kWh are shown side by side, never added. Its
-cost counts each energy carrier once: a cost meter on the annotation, else
-the Energy source meter's, else the power sensor's.
+cost and use count each energy carrier once, from the meter that prices it:
+the label's chosen meter, else the most specific (`specific.rank`).
 """
 
 from __future__ import annotations
@@ -16,6 +16,7 @@ from datetime import datetime, time, timedelta
 from typing import Any
 
 from .model import first_spelling, label_key
+from .specific import pick
 
 PERIODS = ("day", "week", "month", "custom")
 UNLABELED_KEY = "__unlabeled__"
@@ -61,13 +62,16 @@ def period_bounds(
     return fix(first), fix(after), fix(before), fix(first)
 
 
-def usage_items(parts: list[dict[str, Any]]) -> dict[str, list[dict[str, Any]]]:
+def usage_items(
+    parts: list[dict[str, Any]], chosen: str | None = None
+) -> dict[str, list[dict[str, Any]]]:
     """One annotation's usage from its parts, each {entity_id, key (its
     energy carrier, or itself), unit, amount, cost, currency, cost_meter,
-    source_meter, grid_price}: `meters`, each meter's amount
+    source_meter, grid_price, specific}: `meters`, each meter's amount
     [{entity_id, unit, amount}]; and `carriers`, one figure per carrier
-    [{key, unit, amount, cost, currency}], the Energy source meter's amount
-    before a power sensor's, and a cost meter's cost before either."""
+    [{key, unit, amount, cost, currency, entity_id}] from the meter that
+    prices it (`specific.rank`: the label's `chosen` meter, else the most
+    specific), so a device and the whole house aren't both counted."""
     meters = [
         {"entity_id": p["entity_id"], "unit": p["unit"], "amount": p["amount"]}
         for p in parts
@@ -79,26 +83,13 @@ def usage_items(parts: list[dict[str, Any]]) -> dict[str, list[dict[str, Any]]]:
     carriers = []
     for key, items in groups.items():
         metered = [i for i in items if not i.get("cost_meter") and i.get("amount")]
-        best = max(
-            metered,
-            key=lambda i: (
-                bool(i.get("source_meter")),
-                not i.get("grid_price"),
-                i["amount"],
-            ),
-            default=None,
-        )
-        money = [i for i in items if i.get("cost_meter") and i.get("cost") is not None]
-        if money:
-            priced = max(money, key=lambda i: i["cost"])
-        elif best is not None and best.get("cost") is not None:
-            priced = best
+        costed = [i for i in items if i.get("cost") is not None]
+        priced = pick(costed, chosen) if costed else None
+        if priced is not None and not priced.get("cost_meter") and priced["amount"]:
+            best = priced
         else:
-            priced = max(
-                (i for i in items if i.get("cost") is not None),
-                key=lambda i: i["cost"],
-                default=None,
-            )
+            best = pick(metered, chosen) if metered else None
+        counted = priced or best
         carriers.append(
             {
                 "key": key,
@@ -106,6 +97,7 @@ def usage_items(parts: list[dict[str, Any]]) -> dict[str, list[dict[str, Any]]]:
                 "amount": best["amount"] if best else None,
                 "cost": priced["cost"] if priced else None,
                 "currency": priced["currency"] if priced else None,
+                "entity_id": counted["entity_id"] if counted else None,
             }
         )
     return {"meters": meters, "carriers": carriers}
@@ -117,6 +109,10 @@ def _add(row: dict[str, Any], usage: dict[str, list[dict[str, Any]]]) -> None:
         row["amounts"][entity_id] = row["amounts"].get(entity_id, 0.0) + item["amount"]
         row["units"][entity_id] = item["unit"]
     carriers = usage["carriers"]
+    for item in carriers:
+        if item.get("entity_id") and (item["cost"] is not None or item["amount"]):
+            priced_by = row.setdefault("priced_by", {})
+            priced_by[item["entity_id"]] = priced_by.get(item["entity_id"], 0) + 1
     costs = [i for i in carriers if i["cost"] is not None]
     if any(i["amount"] for i in carriers) and not costs:
         row["unpriced"] += 1

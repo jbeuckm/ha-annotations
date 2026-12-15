@@ -245,7 +245,11 @@ def it_prices_at_a_fixed_price(home):
     [a] = priced(home, annotation(["sensor.water_meter"], [20]))
     assert a["costs"]["sensor.water_meter"]["cost"] == pytest.approx(0.25)
     assert a["costs"]["sensor.water_meter"]["via"] == "fixed"
-    assert a["cost"] == {"total": pytest.approx(0.25), "currency": "USD"}
+    assert a["cost"] == {
+        "total": pytest.approx(0.25),
+        "currency": "USD",
+        "priced_by": ["sensor.water_meter"],
+    }
 
 
 def it_prices_with_a_price_entity_converting_units(home):

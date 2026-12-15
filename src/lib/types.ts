@@ -69,8 +69,10 @@ export interface Annotation {
   /** What each meter's amount cost at the Energy dashboard's prices then,
    * where one applies. Computed when listed; not stored. */
   costs?: Record<string, Cost>;
-  /** Their total, each energy carrier counted once. */
-  cost?: { total: number; currency: string };
+  /** Their total, each energy carrier counted once, from the meter that
+   * prices it (`priced_by`): the label's chosen meter, else the most
+   * specific (the EV charger, not grid import beside it). */
+  cost?: CostTotal;
   /** Why a meter that used something has no cost. Not stored. */
   cost_missing?: Record<string, NoCost>;
   created?: number;
@@ -96,6 +98,21 @@ export interface Cost {
   /** "earliest": before the price's history, at its earliest price. */
   approx?: string;
   since?: number;
+  /** False where another meter on the annotation prices its carrier (grid
+   * import beside the EV charger): its figure isn't counted or shown as
+   * the annotation's cost. */
+  counted?: boolean;
+  /** How specific the meter is: a device before a circuit before the
+   * whole house. */
+  specific?: { level: "house" | "circuit" | "device"; depth: number };
+}
+
+/** An annotation's one price: each energy carrier counted once. */
+export interface CostTotal {
+  total: number;
+  currency: string;
+  /** The meters it is priced from, one per carrier. */
+  priced_by?: string[];
 }
 
 /** Why an amount has no cost. */
@@ -139,6 +156,8 @@ export interface TotalsRow extends TotalsFigures {
   why?: NoCost | null;
   /** On Unlabeled: single jumps that are most of a meter's use. */
   jumps?: { entity_id: string; at: number; amount: number; unit: string }[];
+  /** The meters its annotations were priced from, and how many each. */
+  priced_by?: Record<string, number>;
   previous: TotalsFigures;
   change: {
     count: Change | null;
@@ -170,6 +189,48 @@ export interface Totals {
   /** Each meter's whole use and cost, labeled or not: the headline.
    * Absent from servers before 0.5.0. */
   meters?: TotalsMeter[];
+  /** Outdoor temperature over both periods: degree-days and use per
+   * degree-day. Absent before 0.6.0. */
+  weather?: WeatherCompare | null;
+}
+
+/** Degree-days over a period, from the outdoor temperature. */
+export interface DegreeDays {
+  hdd: number;
+  cdd: number;
+  /** Hours with a temperature, and hours in the period. */
+  hours: number;
+  of_hours: number;
+  /** Mean outdoor temperature. */
+  mean: number | null;
+}
+
+/** One meter's use per degree-day, this period and the last. */
+export interface PerDegreeDay {
+  entity_id: string;
+  kind: string | null;
+  unit: string;
+  /** "hdd" or "cdd": what it is per. */
+  per: "hdd" | "cdd";
+  now: number | null;
+  then: number | null;
+  change: { abs: number; pct: number | null } | null;
+}
+
+/** Outdoor temperature beside a comparison (Totals, Compare). */
+export interface WeatherCompare {
+  entity_id: string | null;
+  unit: string;
+  base: number;
+  /** "heating", "cooling" or "both": which degree-days to show. */
+  season: "heating" | "cooling" | "both" | null;
+  now: DegreeDays | null;
+  then: DegreeDays | null;
+  per_degree_day: PerDegreeDay[];
+  /** In words: "12% more gas, but 20% colder: 7% less per degree-day". */
+  sentences: string[];
+  /** Why there is nothing: "no_source" or "no_data". */
+  missing?: "no_source" | "no_data" | null;
 }
 
 /** One meter's whole use and cost over a period (labeled or not). */
@@ -285,6 +346,18 @@ export interface KnownChange {
   prompt_default?: "ask" | "suggest";
   /** The typical (median) amount at today's Energy price. */
   typical_cost?: { cost: number; currency: string; grid_price?: boolean };
+  /** Priced from another of the label's meters (no price of its own). */
+  priced_from?: string;
+}
+
+/** A label on several meters of one carrier: which one prices it. */
+export interface LabelPrice {
+  label: string;
+  meters: string[];
+  /** The most specific of them, used while it is automatic. */
+  automatic: string | null;
+  /** The meter chosen in the Library; null when automatic. */
+  chosen: string | null;
 }
 
 export interface StarterChange {
@@ -323,6 +396,8 @@ export interface Library {
   starters: StarterChange[];
   together?: KnownGroup[];
   starters_together?: StarterGroup[];
+  /** Labels on several meters of one carrier, and which one prices each. */
+  prices?: LabelPrice[];
 }
 
 /** One entity's share of a change together. */

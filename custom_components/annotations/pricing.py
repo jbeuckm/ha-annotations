@@ -354,7 +354,9 @@ def _grouped(value: float) -> str:
 
 def usage_text(annotation: dict, names: dict[str, str], units: dict[str, str]) -> str:
     """ "Gas meter 18 ft³ · $0.21, Water meter 20 gal · $0.05 (total $0.26)":
-    each meter's stored amount and, where priced, its cost."""
+    each meter's stored amount and, where priced, its cost. A meter that
+    doesn't price it (grid import beside the EV charger) gives its amount
+    only: one event, one price."""
     if annotation.get("end") is None:
         return ""
     costs = annotation.get("costs") or {}
@@ -370,7 +372,7 @@ def usage_text(annotation: dict, names: dict[str, str], units: dict[str, str]) -
             amount, units.get(entity_id, "")
         )
         cost = costs.get(entity_id)
-        if cost is not None:
+        if cost is not None and cost.get("counted") is not False:
             text += " · " + ("≈" if cost.get("approx") else "")
             text += money(cost["cost"], cost["currency"])
             if cost.get("grid_price"):
@@ -378,6 +380,7 @@ def usage_text(annotation: dict, names: dict[str, str], units: dict[str, str]) -
         items.append(text)
     total = annotation.get("cost")
     out = ", ".join(items)
-    if total is not None and len(costs) > 1:
+    counted = [c for c in costs.values() if c.get("counted") is not False]
+    if total is not None and len(counted) > 1:
         out += f" (total {money(total['total'], total['currency'])})"
     return out

@@ -372,8 +372,9 @@ Where an amount is shown, so is what it cost at the prices in Home
 Assistant's **Energy dashboard**: "18 ft³ · $0.21" in the editor, the
 List, the chart's labels and readout, a tile's or more-info's "Its last
 change", the Library (a typical amount at the current price), and the
-calendar and logbook text. On several meters each gets its own cost and
-the annotation a total ("· total $0.47").
+calendar and logbook text. On meters of different kinds (a shower's water
+and gas) each gets its own cost and the annotation a total ("· total
+$0.47"); on two meters of one kind it has one price (below).
 
 - **Prices** are read from the Energy preferences (`energy/get_prefs`,
   through Home Assistant's energy manager), never written. For the grid,
@@ -385,16 +386,43 @@ the annotation a total ("· total $0.47").
     the "/" ("USD/kWh", "$/CCF") is what it's per;
   - or a **cost entity** with its meter: the price is the cost's rise over
     the meter's rise around the annotation (at least an hour).
-- **Which source.** An annotation's meter is priced by the Energy source
-  it is the meter of, or that shares its device, or whose meter it feeds
-  or is fed by (a Riemann sum or utility meter's `source`, so a power
-  sensor is priced as the kWh meter it integrates). Units are converted:
-  Wh and kWh (a power sensor's amount is its energy); ft³, m³ and CCF;
-  gal and L.
-- **Cost meters.** A monetary total on the annotation (a grid-cost meter)
-  is its own cost. A total counts one cost per source, the cost meter's
-  when there is one, so the sauna's power, kWh meter and cost meter are
-  not added up three times.
+- **Which price.** A meter is priced by the Energy source it is the meter
+  of, or that shares its device, or whose meter it feeds or is fed by (a
+  Riemann sum or utility meter's `source`, so a power sensor is priced as
+  the kWh meter it integrates). Units are converted: Wh and kWh (a power
+  sensor's amount is its energy); ft³, m³ and CCF; gal and L.
+- **One event, one price.** An annotation on several meters that measure
+  the same thing (an EV charge on the EV charger and on grid import, a
+  heat-cable note on the cable and on House power) is priced from one of
+  them: the **most specific**. That's a device or sub-meter before a
+  circuit, and a circuit before the whole house. It is never counted twice.
+  - Whole house: the Energy dashboard's grid, gas and water source meters,
+    their power and cost sensors, and sensors on the same device or
+    integrating them. A sensor outside the Energy dashboard named like the
+    whole house ("House power", "Home consumption", a solar gateway)
+    counts as the whole house too.
+  - Devices: the Energy dashboard's **Individual devices** (electricity,
+    gas and water), each inside the meter its "upstream device"
+    (`included_in_stat`) names; one with others inside it is a circuit.
+    Any other meter or plug is a device, unless its name says "circuit"
+    or "panel".
+  - A device's use is priced at its kind's price: an energy device at the
+    electricity price in force over its span (each part at its own
+    time-of-use price), a gas or water device at the gas or water price.
+  - Where several of a carrier's meters are equally specific in the whole
+    house, a cost meter (a monetary total) counts, then the Energy source
+    meter, then the largest.
+  - It says so plainly: "$6.04 · priced from: EV charger" in the List, the
+    editor, Totals and the chart's readout. A meter that doesn't price it
+    shows its amount only.
+  - **Per label** in the **Library** (under **Priced from**): pick which of
+    a label's meters prices it, or **Automatic**. The choice is kept in
+    Home Assistant and goes with the label when it is renamed. Labels
+    saved before 0.6.0 are automatic.
+  - The editor's Compare, Totals (each label and the headline) and the
+    Library use the same rule. Totals' **Unlabeled** row is each whole-house
+    meter's use less what the labels' own meters measured, so labels and
+    the rest add up to the meter.
 - **No guesses.** Before a price entity's history the price comes from
   the Energy cost statistics then, else its earliest price, marked "≈".
   Where no price applies (no Energy prices, units that don't convert) a
@@ -1330,15 +1358,19 @@ restart.
   optional `parts` map of each entity's own `amount`, `start_ms` and
   `end_ms`.
 - **Costs and totals:** `annotations/list` gives each annotation `costs`
-  ({entity_id: {cost, currency, source, via, price, per}}) and `cost`
-  ({total, currency}) where a price applies; `annotations/price` (`items`
-  of `entity_id`, `amount`, `start_ms`, `end_ms`) prices amounts not saved
-  yet; `annotations/totals` (`period`, `anchor_ms`, or `start_ms` and
-  `end_ms` for custom, `label`, `include_one_offs`, `unlabeled`,
-  `compare`: `previous` or `elapsed`) returns per-label `rows` with
-  `previous` and `change`; `annotations/compare` (`entity_ids`,
-  `start_ms`, `end_ms`, `against`, `compare_start_ms`, `elapsed`) returns
-  each meter's `now`, `then` and `change`.
+  ({entity_id: {cost, currency, source, via, price, per, counted,
+  specific}}) and `cost` ({total, currency, priced_by}) where a price
+  applies; `annotations/price` (`items` of `entity_id`, `amount`,
+  `start_ms`, `end_ms`, and an optional `label`) prices amounts not saved
+  yet, with their `total`; `annotations/set_price_meter` (admin; `label`,
+  `entity_id` or null for automatic) sets which meter prices a label;
+  `annotations/totals` (`period`, `anchor_ms`, or `start_ms` and `end_ms`
+  for custom, `label`, `include_one_offs`, `unlabeled`, `compare`:
+  `previous` or `elapsed`) returns per-label `rows` (with `priced_by`),
+  `previous` and `change`; `annotations/compare`
+  (`entity_ids`, `start_ms`, `end_ms`, `against`, `compare_start_ms`,
+  `elapsed`, optional `label`) returns each meter's `now`, `then`,
+  `change` and `counted`, and the one price's `total`.
 - **Entities:** `annotations/entities` (annotated entities, newest
   first, and the favourites), `annotations/favourites`,
   `annotations/set_favourites` (admin; `entity_id` and `favourite`, or
