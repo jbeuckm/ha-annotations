@@ -34,6 +34,23 @@ async function mount(handlers = {}) {
 afterEach(() => document.body.replaceChildren());
 
 describe("annotations-timeline", () => {
+  it("puts a meter's period figures on their own line in a narrow card", () => {
+    // A card in a dashboard column is narrow on a wide screen: the rule
+    // follows the card's width, not the window's, or the figures are
+    // squeezed into a column one word wide.
+    const css = (
+      customElements.get("annotations-timeline") as unknown as {
+        styles: Array<{ cssText?: string }>;
+      }
+    ).styles
+      .map((s) => s.cssText ?? "")
+      .join("\n");
+    expect(css).toMatch(
+      /@container \(max-width: 480px\)\s*\{[^@]*\.row header \.period[^{]*\{[^}]*flex-basis: 100%/
+    );
+    expect(css).not.toMatch(/@media \(max-width: 480px\)/);
+  });
+
   it("shows the card's hours_to_show", async () => {
     const { hass } = fakeHass();
     const el = document.createElement(

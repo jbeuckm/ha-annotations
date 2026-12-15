@@ -502,9 +502,10 @@ export class AnnotationsTimeline extends LitElement {
       .row header .period {
         font-size: 0.9em;
       }
-      @media (max-width: 480px) {
-        /* The name, then Bars | Total, height and ✕ on one line; the
-         * period's figures on their own line under it. */
+      /* As narrow as a phone, a phone or a card in a dashboard column:
+       * the name, then Bars | Total, height and ✕ on one line; the
+       * period's figures on their own line under it. */
+      @container (max-width: 480px) {
         .row header {
           flex-wrap: wrap;
           gap: 4px;
