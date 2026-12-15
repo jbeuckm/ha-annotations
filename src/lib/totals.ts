@@ -152,8 +152,8 @@ export interface HeadlineLine {
   change: string;
   /** What `change` compares: the cost, or (unpriced) the amount. */
   basis: "cost" | "amount" | "";
-  /** With a cost compared, the use too ("71% more"), which isn't the same
-   * percent and is what the Weather box speaks of; "" otherwise. */
+  /** With a cost compared, the use too ("71% more") when it isn't the
+   * same percent: the Weather box speaks of use. "" otherwise. */
   use: string;
   /** Why it isn't compared ("readings begin Dec 9, 3 PM"); "" when it is
    * or when there is nothing before. */
@@ -300,7 +300,10 @@ export function headline(
       before: join(b),
       change: pctText(now, before),
       basis,
-      use: priced ? pctText(a!.amount, b!.amount) : "",
+      use:
+        priced && pctText(a!.amount, b!.amount) !== pctText(now, before)
+          ? pctText(a!.amount, b!.amount)
+          : "",
       why,
       direction: before == null ? 0 : Math.sign(now - before),
     };

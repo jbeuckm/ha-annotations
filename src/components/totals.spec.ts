@@ -430,6 +430,30 @@ describe("Totals headline", () => {
     expect(h.lines[0].change).toBe("72% more");
   });
 
+  it("says the percent once when use and cost agree", () => {
+    const f = (amount: number, cost: number) => ({
+      amount,
+      cost,
+      currency: "USD",
+      partial_since: null,
+    });
+    const h = headline(
+      [
+        {
+          entity_id: "sensor.gas",
+          kind: "gas",
+          unit: "ft³",
+          now: f(676, 6.01),
+          previous: f(719, 6.39),
+        },
+      ],
+      (id) => id,
+      "en-US"
+    )!;
+    expect(h.lines[0].change).toBe("6% less");
+    expect(h.lines[0].use).toBe("");
+  });
+
   it("heads the table with this period beside the last", async () => {
     const { el } = await mount({ ...TOTALS, meters, so_far: true });
     const lead = el.shadowRoot!.querySelector(".headline .lead");

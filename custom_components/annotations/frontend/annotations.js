@@ -3731,7 +3731,7 @@ function ta(e, t, n, r = (e) => new Date(e).toLocaleString(n)) {
 			before: c(u),
 			change: Zi(h, g),
 			basis: p,
-			use: f ? Zi(l.amount, u.amount) : "",
+			use: f && Zi(l.amount, u.amount) !== Zi(h, g) ? Zi(l.amount, u.amount) : "",
 			why: m,
 			direction: g == null ? 0 : Math.sign(h - g)
 		};
@@ -4534,7 +4534,7 @@ var ga = class extends T {
               ${e.before && e.change ? x`<span class="muted kind-before"
                     >—
                     ${e.use ? x`<span class="pct-use">${e.use} use,</span> ` : w}<span class="pct ${d(e.direction)}"
-                      >${e.change}${e.basis === "amount" ? " use" : e.use ? " cost" : ""}</span
+                      >${e.change}${e.basis === "amount" ? " use" : e.use ? " cost" : " use and cost"}</span
                     >
                     than
                     ${e.before}${e.basis === "amount" ? " (cost not compared: part of it has no price)" : ""}</span

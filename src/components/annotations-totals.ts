@@ -952,7 +952,7 @@ export class AnnotationsTotals extends LitElement {
                         ? " use"
                         : l.use
                           ? " cost"
-                          : ""}</span
+                          : " use and cost"}</span
                     >
                     than
                     ${l.before}${l.basis === "amount"
