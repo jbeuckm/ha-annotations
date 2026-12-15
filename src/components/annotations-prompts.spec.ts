@@ -234,6 +234,53 @@ describe("annotations-prompts groups", () => {
     });
   });
 
+  it("takes labelled changes off at once, even if a late refresh still has them", async () => {
+    // Each answer fires an event; a refresh that started before the last
+    // one closed returns the old queue. The list and the count don't.
+    const stale = { pending: [...cycles], groups: [GROUP] };
+    let undone = false;
+    const { hass } = fakeHass({
+      "annotations/pending": () =>
+        undone ? stale : { ...stale, groups: [{ ...GROUP, id: "g-stale" }] },
+      "annotations/answer_many": (m) => ({
+        annotations: (m.pending_ids as string[]).map((id) => ({
+          id: `a-${id}`,
+          pending_id: id,
+        })),
+        closed: m.pending_ids,
+      }),
+      "annotations/undo_answers": () => {
+        undone = true;
+        return { reopened: cycles.map((c) => c.id) };
+      },
+    });
+    hass.locale = { language: "en-US" };
+    const el = document.createElement(
+      "annotations-prompts"
+    ) as AnnotationsPrompts;
+    const counts: number[] = [];
+    el.addEventListener("pending-count", (e) =>
+      counts.push((e as CustomEvent).detail.count)
+    );
+    el.hass = hass;
+    document.body.appendChild(el);
+    await until(() => !!el.shadowRoot?.querySelector(".group"), "group");
+    el.shadowRoot!.querySelector<HTMLButtonElement>(
+      "button.label-all"
+    )!.click();
+    await until(() => counts.at(-1) === 0, "count drops");
+    await el.refresh();
+    await el.updateComplete;
+    expect(el.shadowRoot!.querySelector(".group")).toBeNull();
+    expect(el.shadowRoot!.querySelectorAll(".item")).toHaveLength(0);
+    expect(counts.at(-1)).toBe(0);
+    el.shadowRoot!.querySelector<HTMLButtonElement>(
+      ".done button.undo"
+    )!.click();
+    await until(() => !!el.shadowRoot!.querySelector(".group"), "back");
+    expect(counts.at(-1)).toBe(3);
+  });
+
   it("doesn't carry what was typed to the next change", async () => {
     const { el } = await mountGroup();
     el.shadowRoot!.querySelector<HTMLButtonElement>("button.expand")!.click();

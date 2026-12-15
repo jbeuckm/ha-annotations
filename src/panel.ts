@@ -100,10 +100,14 @@ export class AnnotationsPanel extends LitElement {
         .catch(() => undefined);
   }
 
+  private _pendingReads = 0;
   private async _readPending(): Promise<void> {
     if (!this.hass) return;
+    // Each answer of "Label all" fires an event: only the latest read
+    // counts, not one that started earlier and returned later.
+    const ask = ++this._pendingReads;
     const pending = await fetchPending(this.hass).catch(() => null);
-    if (pending) this._pending = pending.length;
+    if (pending && ask === this._pendingReads) this._pending = pending.length;
   }
 
   static styles = css`
@@ -428,8 +432,11 @@ export class AnnotationsPanel extends LitElement {
         id="panel"
         role="tabpanel"
         aria-labelledby="tab-${this._tab}"
-        @pending-count=${(e: CustomEvent) =>
-          (this._pending = (e.detail as { count: number }).count)}
+        @pending-count=${(e: CustomEvent) => {
+          // The list knows best: what it shows outranks a read in flight.
+          this._pendingReads++;
+          this._pending = (e.detail as { count: number }).count;
+        }}
       >
         ${this._body()}
       </main>`;

@@ -2510,7 +2510,7 @@ var Di = class extends w {
 		};
 	}
 	constructor() {
-		super(), this._started = !1, this._items = null, this._groups = [], this._open = /* @__PURE__ */ new Set(), this._offer = null, this._done = null, this._busy = /* @__PURE__ */ new Set(), this._error = "", this._on = null;
+		super(), this._closed = /* @__PURE__ */ new Set(), this._refreshes = 0, this._started = !1, this._items = null, this._groups = [], this._open = /* @__PURE__ */ new Set(), this._offer = null, this._done = null, this._busy = /* @__PURE__ */ new Set(), this._error = "", this._on = null;
 	}
 	static {
 		this.styles = [G, o`
@@ -2585,16 +2585,27 @@ var Di = class extends w {
 	}
 	async refresh() {
 		if (!this.hass) return;
-		let e = await xn(this.hass).catch(() => null);
-		this._on = e ? e.detect : null;
-		try {
-			let e = await Zt(this.hass);
-			this._items = e.pending, this._groups = e.groups, this._offer && !this._offer.ids.some((t) => e.pending.some((e) => e.id === t)) && (this._offer = null), this._error = "";
-		} catch (e) {
-			this._items = this._items ?? [], this._error = e?.message ?? String(e);
+		let e = ++this._refreshes, t = await xn(this.hass).catch(() => null);
+		if (e === this._refreshes) {
+			this._on = t ? t.detect : null;
+			try {
+				let t = await Zt(this.hass);
+				if (e !== this._refreshes) return;
+				let n = (e) => !this._closed.has(e);
+				this._items = t.pending.filter((e) => n(e.id)), this._groups = t.groups.map((e) => ({
+					...e,
+					item_ids: e.item_ids.filter(n)
+				})).filter((e) => e.item_ids.length > 1), this._offer && !this._offer.ids.some((e) => this._items.some((t) => t.id === e)) && (this._offer = null), this._error = "";
+			} catch (t) {
+				if (e !== this._refreshes) return;
+				this._items = this._items ?? [], this._error = t?.message ?? String(t);
+			}
+			this._count();
 		}
+	}
+	_count() {
 		this.dispatchEvent(new CustomEvent("pending-count", {
-			detail: { count: this._items.length },
+			detail: { count: (this._items ?? []).length },
 			bubbles: !0,
 			composed: !0
 		}));
@@ -2602,7 +2613,7 @@ var Di = class extends w {
 	async _act(e, t) {
 		this._busy = new Set(this._busy).add(e);
 		try {
-			await t(), this._items = (this._items ?? []).filter((t) => t.id !== e), this._error = "";
+			await t(), this._closed.add(e), this._items = (this._items ?? []).filter((t) => t.id !== e), this._count(), this._error = "";
 		} catch (e) {
 			this._error = e?.message ?? String(e);
 		} finally {
@@ -2627,7 +2638,8 @@ var Di = class extends w {
 		this._busy = new Set(this._busy).add(n);
 		try {
 			let n = await Qt(this.hass, e, t), r = new Set(n.annotations.map((e) => e.pending_id));
-			this._items = (this._items ?? []).filter((e) => !r.has(e.id) && !n.closed.includes(e.id)), this._offer = null;
+			for (let e of [...r, ...n.closed]) this._closed.add(e);
+			this._items = (this._items ?? []).filter((e) => !this._closed.has(e.id)), this._count(), this._offer = null;
 			let i = {
 				label: t.trim(),
 				annotationIds: n.annotations.map((e) => e.id),
@@ -2648,7 +2660,9 @@ var Di = class extends w {
 	}
 	async undo(e = this._done) {
 		if (this.hass && e) try {
-			await $t(this.hass, e.annotationIds, e.closed), this._done === e && (this._done = null), this._error = "", await this.refresh();
+			await $t(this.hass, e.annotationIds, e.closed);
+			for (let t of e.closed) this._closed.delete(t);
+			this._done === e && (this._done = null), this._error = "", await this.refresh();
 		} catch (e) {
 			this._error = e?.message ?? String(e);
 		}
@@ -10322,7 +10336,7 @@ var qs = [
 		};
 	}
 	constructor() {
-		super(), this._optionsRead = !1, this._synced = !1, this._recalled = () => this.requestUpdate(), this._link = "", this.narrow = !1, this._tab = "timeline", this._pending = 0, this._promptsOn = null;
+		super(), this._optionsRead = !1, this._pendingReads = 0, this._synced = !1, this._recalled = () => this.requestUpdate(), this._link = "", this.narrow = !1, this._tab = "timeline", this._pending = 0, this._promptsOn = null;
 	}
 	get tabs() {
 		let e = this._promptsOn === !0 || this._pending > 0 || !1;
@@ -10339,8 +10353,8 @@ var qs = [
 	}
 	async _readPending() {
 		if (!this.hass) return;
-		let e = await Xt(this.hass).catch(() => null);
-		e && (this._pending = e.length);
+		let e = ++this._pendingReads, t = await Xt(this.hass).catch(() => null);
+		t && e === this._pendingReads && (this._pending = t.length);
 	}
 	static {
 		this.styles = o`
@@ -10567,7 +10581,9 @@ var qs = [
         id="panel"
         role="tabpanel"
         aria-labelledby="tab-${this._tab}"
-        @pending-count=${(e) => this._pending = e.detail.count}
+        @pending-count=${(e) => {
+			this._pendingReads++, this._pending = e.detail.count;
+		}}
       >
         ${this._body()}
       </main>`;

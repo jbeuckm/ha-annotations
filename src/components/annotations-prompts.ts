@@ -63,6 +63,13 @@ export class AnnotationsPrompts extends LitElement {
   declare _offer: Offer | null;
   declare _done: Done | null;
   declare _busy: Set<string>;
+  /** Changes answered or dismissed here: kept off the list even if a
+   * refresh that started before the server closed them returns late (each
+   * answer of "Label all" fires its own change event). Undo takes them
+   * back out. */
+  private _closed = new Set<string>();
+  /** The latest refresh: an older one that returns after it is dropped. */
+  private _refreshes = 0;
   declare _error: string;
   /** Whether "What was that?" is turned on; null until known. */
   declare _on: boolean | null;
@@ -167,25 +174,37 @@ export class AnnotationsPrompts extends LitElement {
 
   async refresh(): Promise<void> {
     if (!this.hass) return;
+    const ask = ++this._refreshes;
     const options = await fetchOptions(this.hass).catch(() => null);
+    if (ask !== this._refreshes) return;
     this._on = options ? options.detect : null;
     try {
       const queue = await fetchQueue(this.hass);
-      this._items = queue.pending;
-      this._groups = queue.groups;
+      if (ask !== this._refreshes) return;
+      const open = (id: string) => !this._closed.has(id);
+      this._items = queue.pending.filter((p) => open(p.id));
+      this._groups = queue.groups
+        .map((g) => ({ ...g, item_ids: g.item_ids.filter(open) }))
+        .filter((g) => g.item_ids.length > 1);
       if (
         this._offer &&
-        !this._offer.ids.some((id) => queue.pending.some((p) => p.id === id))
+        !this._offer.ids.some((id) => this._items!.some((p) => p.id === id))
       )
         this._offer = null;
       this._error = "";
     } catch (err) {
+      if (ask !== this._refreshes) return;
       this._items = this._items ?? [];
       this._error = (err as { message?: string })?.message ?? String(err);
     }
+    this._count();
+  }
+
+  /** Tell the panel how many are waiting (its badge and header button). */
+  private _count() {
     this.dispatchEvent(
       new CustomEvent("pending-count", {
-        detail: { count: this._items.length },
+        detail: { count: (this._items ?? []).length },
         bubbles: true,
         composed: true,
       })
@@ -196,7 +215,9 @@ export class AnnotationsPrompts extends LitElement {
     this._busy = new Set(this._busy).add(id);
     try {
       await action();
+      this._closed.add(id);
       this._items = (this._items ?? []).filter((i) => i.id !== id);
+      this._count();
       this._error = "";
     } catch (err) {
       this._error = (err as { message?: string })?.message ?? String(err);
@@ -230,9 +251,9 @@ export class AnnotationsPrompts extends LitElement {
     try {
       const found = await answerMany(this.hass, ids, label);
       const made = new Set(found.annotations.map((a) => a.pending_id));
-      this._items = (this._items ?? []).filter(
-        (i) => !made.has(i.id) && !found.closed.includes(i.id)
-      );
+      for (const id of [...made, ...found.closed]) this._closed.add(id);
+      this._items = (this._items ?? []).filter((i) => !this._closed.has(i.id));
+      this._count();
       this._offer = null;
       const done: Done = {
         label: label.trim(),
@@ -261,6 +282,7 @@ export class AnnotationsPrompts extends LitElement {
     if (!this.hass || !done) return;
     try {
       await undoAnswers(this.hass, done.annotationIds, done.closed);
+      for (const id of done.closed) this._closed.delete(id);
       if (this._done === done) this._done = null;
       this._error = "";
       await this.refresh();
