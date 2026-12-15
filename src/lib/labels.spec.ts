@@ -7,7 +7,6 @@ import {
   chartGuess,
   labelVariants,
   layoutLabels,
-  shortLabel,
   type LabelItem,
   type PlacedLabel,
 } from "./labels";
@@ -142,13 +141,13 @@ describe("layoutLabels leaders", () => {
 });
 
 describe("labelVariants", () => {
-  it("goes from the full text down to one word", () => {
+  it("goes from the full text down to a cut one", () => {
     expect(labelVariants("maybe furnace cycle?", "2 ft³", "07:22")).toEqual([
       "maybe furnace cycle? · 2 ft³ · 07:22",
       "maybe furnace cycle? · 2 ft³",
-      "maybe? · 2 ft³",
+      "maybe furn…? · 2 ft³",
       "maybe furnace cycle?",
-      "maybe?",
+      "maybe furn…?",
     ]);
     expect(labelVariants("shower?", "14 ft³", "07:22", "(with Water)")[0]).toBe(
       "shower? (with Water) · 14 ft³ · 07:22"
@@ -156,9 +155,17 @@ describe("labelVariants", () => {
     expect(labelVariants("dryer", null, null)).toEqual(["dryer"]);
   });
 
-  it("shortens a label to its first word", () => {
-    expect(shortLabel("shower (water heater)")).toBe("shower");
-    expect(shortLabel("furnace cycle")).toBe("furnace");
+  it("cuts a band's label from the end, so two alike stay told apart", () => {
+    const a = bandVariants("Furnace cycle", "11 ft³", "$0.10");
+    const b = bandVariants("Furnace filter", "2 ft³", "$0.02");
+    expect(a).toContain("Furnace c… $0.10");
+    expect(b).toContain("Furnace f… $0.02");
+    // Never the first word alone, as if it were the whole label.
+    expect([...a, ...b].some((t) => /^Furnace \$/.test(t))).toBe(false);
+    for (const t of [...a.slice(3), ...b.slice(3)])
+      expect(t.includes("…") || /^Furnace (cycle|filter) \$/.test(t)).toBe(
+        true
+      );
   });
 });
 

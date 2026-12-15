@@ -152,7 +152,14 @@ export function bandVariants(
   cost: string | null,
   time: string | null = null
 ): string[] {
-  const short = shortLabel(label);
+  // Cut from the end, with "…": "Furnace c… $0.01" and "Furnace f…
+  // $0.10" stay told apart, where the first word alone ("Furnace") would
+  // read the same, and as if it were the whole label.
+  const plain =
+    label
+      .replace(/\(.*?\)/g, "")
+      .replace(/\s+/g, " ")
+      .trim() || label;
   const join = (...parts: Array<string | null>) =>
     parts.filter((p) => p).join(" · ");
   const tail = (t: string) => (cost ? `${t} ${cost}` : t);
@@ -160,20 +167,13 @@ export function bandVariants(
     join(label, amount, cost, time),
     join(label, amount, cost),
     join(label, cost),
-    join(short, cost),
-    tail(cut(short, 7)),
-    tail(cut(short, 4)),
+    tail(plain),
+    tail(cut(plain, 14)),
+    tail(cut(plain, 10)),
+    tail(cut(plain, 7)),
+    tail(cut(plain, 4)),
   ];
   return out.filter((t, i) => t && out.indexOf(t) === i);
-}
-
-/** "shower (water heater)" or "furnace cycle" as one short word. */
-export function shortLabel(label: string): string {
-  const word = label
-    .replace(/\(.*?\)/g, "")
-    .trim()
-    .split(/\s+/)[0];
-  return word || label;
 }
 
 /** Texts for a label with an amount and time, longest first:
@@ -184,9 +184,19 @@ export function labelVariants(
   time: string | null,
   extra = ""
 ): string[] {
+  // Cut from the end with "…" ("maybe furn…?"), not to the first word
+  // ("maybe?"), which says nothing and hides that it was cut.
+  const shorten = (t: string) =>
+    cut(
+      t
+        .replace(/\(.*?\)/g, "")
+        .replace(/\s+/g, " ")
+        .trim() || t,
+      11
+    );
   const short = label.endsWith("?")
-    ? `${shortLabel(label.slice(0, -1))}?`
-    : shortLabel(label);
+    ? `${shorten(label.slice(0, -1))}?`
+    : shorten(label);
   const join = (...parts: Array<string | null>) =>
     parts.filter((p) => p).join(" · ");
   const out = [
