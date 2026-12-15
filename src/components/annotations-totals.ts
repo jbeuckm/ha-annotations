@@ -1062,8 +1062,13 @@ export function pricedFromText(
 ): string {
   const from = Object.entries(r.priced_by ?? {});
   if (r.unlabeled || !from.length) return "";
-  if (Object.keys(r.amounts ?? {}).length < 2) return "";
-  if (from.length === 1) return `priced from: ${name(from[0][0])}`;
+  const ids = Object.keys(r.amounts ?? {});
+  if (ids.length < 2) return "";
+  // Every meter counted (water and gas for a shower): no choice to explain.
+  if (ids.every((id) => r.priced_by?.[id] === r.count)) return "";
+  // The same meters for each: just their names.
+  if (from.every(([, n]) => n === r.count))
+    return `priced from: ${from.map(([id]) => name(id)).join(" + ")}`;
   return `priced from: ${from
     .sort((a, b) => b[1] - a[1])
     .map(([id, n]) => `${name(id)} ${n}`)

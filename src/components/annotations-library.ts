@@ -111,6 +111,10 @@ export class AnnotationsLibrary extends LitElement {
       input {
         max-width: 12em;
       }
+      /* The meter's whole name: "Automatic (Roof heat cable power)". */
+      select.price-meter {
+        max-width: min(24em, 100%);
+      }
     `,
   ];
 

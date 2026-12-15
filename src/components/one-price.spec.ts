@@ -138,6 +138,7 @@ describe("one event, one price", () => {
   it("says in Totals which meter priced a label", () => {
     const row = {
       key: "ev charge",
+      count: 4,
       amounts: { "sensor.grid": 28.5, "sensor.ev": 20.1 },
       priced_by: { "sensor.ev": 3, "sensor.grid": 1 },
     } as unknown as TotalsRow;
@@ -146,6 +147,17 @@ describe("one event, one price", () => {
     expect(
       pricedFromText({ ...row, priced_by: { "sensor.ev": 4 } }, name)
     ).toBe("priced from: EV charger");
+    // Water and gas for a shower, each counted every time: no choice made.
+    expect(
+      pricedFromText(
+        {
+          ...row,
+          amounts: { "sensor.water": 20, "sensor.gas": 3 },
+          priced_by: { "sensor.water": 4, "sensor.gas": 4 },
+        },
+        name
+      )
+    ).toBe("");
     // One meter: nothing to say.
     expect(
       pricedFromText({ ...row, amounts: { "sensor.ev": 20.1 } }, name)
