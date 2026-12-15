@@ -292,6 +292,16 @@ def it_prices_a_power_sensor_at_each_price_in_force_over_its_span(home, monkeypa
     assert found["costs"][0]["cost"] == pytest.approx(0.30)
 
 
+def it_keeps_the_price_at_the_start_when_the_use_cant_be_read(home, monkeypatch):
+    async def broken(*_args, **_kw):
+        raise ValueError("no history")
+
+    monkeypatch.setattr(manager, "async_span_points", broken)
+    span = annotation(["sensor.house_power"], [2000], start=SEPT - H, end=SEPT + H)
+    [a] = priced(home, span)
+    assert a["costs"]["sensor.house_power"]["cost"] == pytest.approx(2 * 0.12)
+
+
 def it_prices_a_meters_readings_at_the_price_in_force_at_each(home, monkeypatch):
     # 1 kWh before the price rises and 3 kWh after.
     monkeypatch.setitem(

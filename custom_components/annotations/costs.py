@@ -549,7 +549,9 @@ class Pricer:
         if found is None:
             return None
         if found.get("via") == "entity" and not found.get("approx"):
-            found = await self.over_span(found, entity_id, attrs, start_ms, end_ms)
+            # History that can't be read leaves the price at the start.
+            with contextlib.suppress(*_ERRORS, RuntimeError):
+                found = await self.over_span(found, entity_id, attrs, start_ms, end_ms)
         cost = part_cost(amount, amount_unit(attrs), found["price"], found["per"])
         if cost is None:
             return None
