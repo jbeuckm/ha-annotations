@@ -11,6 +11,7 @@ from custom_components.annotations.library import (
     build_library,
     forget_key,
     suggest,
+    summarize,
     without_starters,
 )
 from custom_components.annotations.priors import family, starter_guesses
@@ -235,6 +236,21 @@ def it_shows_one_amount_when_the_range_rounds_to_it():
     ]
     library = build_library(showers, {"sensor.gas": GAS}, UTC, set())
     assert library["known"][0]["typical"] == "12 ft³, 14 min, mornings"
+
+
+def it_writes_long_lengths_in_hours_or_days():
+    def typical(minutes):
+        found = [
+            {"id": str(i), "start": at(i + 1, 7), "end": at(i + 1, 7) + minutes * MIN}
+            for i in range(3)
+        ]
+        return summarize(found, UTC)["typical"]
+
+    assert typical(14).startswith("14 min")
+    assert typical(960).startswith("16 h")
+    assert typical(90).startswith("1.5 h")
+    assert typical(4320).startswith("3 days")
+    assert typical(1440).startswith("1 day")
 
 
 class DescribePromptModes:

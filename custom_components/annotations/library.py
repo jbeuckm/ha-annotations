@@ -101,6 +101,21 @@ def _range(stats: dict[str, float] | None, unit: str) -> str:
     return f"{text} {unit}".strip()
 
 
+def _length_range(stats: dict[str, float] | None) -> str:
+    """A length in minutes as "14 min", "16 h" or "3 days": in the unit its
+    longer end reads in."""
+    if not stats:
+        return ""
+    high = stats["high"]
+    if high < 60:
+        return _range(stats, "min")
+    if high < 24 * 60:
+        return _range({k: v / 60 for k, v in stats.items()}, "h")
+    days = {k: v / (24 * 60) for k, v in stats.items()}
+    text = _range(days, "")
+    return f"{text} {'day' if text == '1' else 'days'}"
+
+
 def _draw_range(stats: dict[str, float] | None, unit: str) -> str:
     """Power draw, in kW once it reaches 1000 W."""
     if not stats:
@@ -140,7 +155,7 @@ def summarize(
     if draw and amount:
         # A power sensor: how hard it draws, and the energy it used.
         size = f"{size} · {_energy_range(amount, power_unit)}"
-    parts = [size, _range(length, "min"), when]
+    parts = [size, _length_range(length), when]
     return {
         "count": len(entries),
         "amount": amount,
