@@ -752,10 +752,12 @@ that?** tab.
 - **Similar changes are one row.** A furnace, boiler, fridge or pool pump
   cycles: its changes are grouped, "17 similar cycles overnight · Gas
   meter", with when, the total amount and what they cost. They are
-  similar when they are on the same meters (a cycle that came with a
-  water change is not grouped with gas-only ones), of about the same size
+  similar when they start on the same meter in the same way (gas used, a
+  power sensor's appliance on and off), are of about the same size there
   and length (within half to twice the group's typical), and each starts
-  within 3 hours of the one before. **Show each** opens the row to the
+  within 3 hours of the one before. A burn that overlapped a tap or the
+  blower's power stays in its furnace's row (each is still labelled on its
+  own meters); a shower, which starts on the water meter, doesn't. **Show each** opens the row to the
   single changes.
 - **Label all like this.** One tap on a label (or type one) labels every
   change in the row, one annotation each on its own span and amount. A

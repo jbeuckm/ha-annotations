@@ -50,6 +50,7 @@ def change(i, start, minutes=8, amount=6.0, entity_ids=(GAS,), kind="usage"):
                 "start_ms": start,
                 "end_ms": start + minutes * M,
                 "amount": amount,
+                "kind": kind,
             }
             for e in entity_ids
         ]
@@ -81,10 +82,24 @@ def it_groups_a_furnaces_overnight_cycles_into_one_row():
     assert row["start"] == NIGHT
 
 
-def it_keeps_a_different_set_of_meters_apart():
-    # A cycle that came with a stray water change is not a gas-only cycle.
-    mixed = change("m", NIGHT + 3 * H + 5 * M, entity_ids=(GAS, WATER))
-    runs = group_pending([*furnace_night(), mixed])
+def it_keeps_a_burn_that_came_with_a_tap_in_the_run():
+    # A burn that overlapped a stray water change is still a furnace burn:
+    # one row, not "gas" and "gas + water" rows of the same furnace.
+    burns = furnace_night()
+    burns[5] = change(
+        5, NIGHT + 5 * 25 * M, minutes=6, amount=5, entity_ids=(GAS, WATER)
+    )
+    runs = group_pending(burns)
+    assert [len(r) for r in runs] == [17]
+    row = summarize(runs[0], {GAS: "Gas meter", WATER: "Water"}, {}, CHICAGO)
+    assert row["title"] == "17 similar cycles overnight · Gas meter"
+    assert row["entity_ids"] == [GAS, WATER]
+
+
+def it_keeps_changes_led_by_another_meter_apart():
+    # A shower (water first, gas heating it) is not a furnace burn.
+    shower = change("w", NIGHT + 3 * H + 5 * M, entity_ids=(WATER, GAS))
+    runs = group_pending([*furnace_night(), shower])
     assert sorted(len(r) for r in runs) == [1, 17]
 
 

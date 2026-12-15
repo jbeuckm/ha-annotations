@@ -4,10 +4,17 @@ Home Assistant imports.
 A furnace, boiler, fridge or pool pump cycles: overnight one gas meter can
 queue 17 near-identical burns. They are one row, "17 similar cycles
 overnight · Gas meter", that opens to each of them and can be labelled at
-once. Changes are similar when they are on the same meters, their size and
-length are alike (within a factor of `RATIO` of the group's median, after a
+once. Changes are similar when they lead on the same meter in the same way
+(a gas meter's use, a power sensor's on/off), their size there and length
+are alike (within a factor of `RATIO` of the group's median, after a
 little slack for a meter's coarse steps), and each starts within `GAP_MS`
 of the one before. A group never spans more than `SPAN_MS`.
+
+The other meters a change came with don't split a group: in a real house a
+furnace burn often overlaps a tap or the blower's power, so of 24 burns
+some are "gas", some "gas + water", some "gas + power". Grouped by the
+exact set of meters they made four rows of one furnace. Each change keeps
+its own meters when labelled.
 
 Nothing here answers or creates anything: it only arranges the queue.
 """
@@ -41,6 +48,26 @@ def _size(item: dict[str, Any]) -> dict[str, float]:
     return {item["entity_id"]: abs(float(item.get("amount") or 0.0))}
 
 
+def _lead(item: dict[str, Any]) -> dict[str, Any]:
+    """The part a change leads on: its own meter, how it changed, how much
+    and for how long."""
+    entity_id = item["entity_id"]
+    for part in item.get("parts") or []:
+        if part["entity_id"] == entity_id:
+            return {
+                "entity_id": entity_id,
+                "kind": part.get("kind") or item["kind"],
+                "amount": abs(float(part.get("amount") or 0.0)),
+                "length": part["end_ms"] - part["start_ms"],
+            }
+    return {
+        "entity_id": entity_id,
+        "kind": item["kind"],
+        "amount": abs(float(item.get("amount") or 0.0)),
+        "length": item["end"] - item["start"],
+    }
+
+
 def _alike(value: float, typical: float) -> bool:
     slack = SLACK * typical
     lo, hi = sorted((value + slack, typical + slack))
@@ -50,13 +77,11 @@ def _alike(value: float, typical: float) -> bool:
 
 
 def _fits(item: dict[str, Any], members: list[dict[str, Any]]) -> bool:
-    sizes = [_size(m) for m in members]
-    mine = _size(item)
-    for entity_id, amount in mine.items():
-        if not _alike(amount, median(s.get(entity_id, 0.0) for s in sizes)):
-            return False
-    length = item["end"] - item["start"]
-    return _alike(length, median(m["end"] - m["start"] for m in members))
+    mine = _lead(item)
+    leads = [_lead(m) for m in members]
+    return _alike(mine["amount"], median(m["amount"] for m in leads)) and _alike(
+        mine["length"], median(m["length"] for m in leads)
+    )
 
 
 def meter_set(item: dict[str, Any]) -> tuple[str, ...]:
@@ -68,7 +93,8 @@ def group_pending(items: list[dict[str, Any]]) -> list[list[dict[str, Any]]]:
     a change like no other is a run of one. Runs newest first."""
     by_meters: dict[tuple[str, ...], list[dict[str, Any]]] = {}
     for item in items:
-        by_meters.setdefault((item["kind"], *meter_set(item)), []).append(item)
+        lead = _lead(item)
+        by_meters.setdefault((lead["kind"], lead["entity_id"]), []).append(item)
     runs: list[list[dict[str, Any]]] = []
     for found in by_meters.values():
         open_runs: list[list[dict[str, Any]]] = []
@@ -130,9 +156,15 @@ def summarize(
 ) -> dict[str, Any]:
     """One row for a run: {id, count, item_ids, entity_ids, start, end,
     amounts {entity: total}, units, period, title}. The title names the
-    meters by their friendly names: "17 similar cycles overnight · Gas
-    meter"."""
-    entity_ids = list(meter_set(members[0]))
+    meter they lead on by its friendly name: "17 similar cycles overnight ·
+    Gas meter"; `entity_ids` are every meter any of them is on, that one
+    first."""
+    lead = members[0]["entity_id"]
+    entity_ids = [lead]
+    for member in members:
+        for entity_id in meter_set(member):
+            if entity_id not in entity_ids:
+                entity_ids.append(entity_id)
     amounts: dict[str, float] = {}
     for member in members:
         for entity_id, amount in _size(member).items():
@@ -142,7 +174,7 @@ def summarize(
     count = len(members)
     noun = "cycles" if count >= 3 else "changes"
     period = period_word(start, end, zone)
-    meters = " + ".join(names.get(e, e) for e in entity_ids)
+    meters = names.get(lead, lead)
     title = f"{count} similar {noun}{f' {period}' if period else ''} · {meters}"
     return {
         "id": group_id(members),

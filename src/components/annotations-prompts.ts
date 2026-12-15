@@ -1,4 +1,5 @@
 import { LitElement, css, html, nothing } from "lit";
+import { repeat } from "lit/directives/repeat.js";
 import {
   CHANGED_EVENT,
   answerMany,
@@ -56,7 +57,8 @@ export class AnnotationsPrompts extends LitElement {
   declare hass?: HassLike;
   declare _items: PendingChange[] | null;
   declare _groups: PendingGroup[];
-  /** Groups opened to show each change. */
+  /** The changes of groups opened to show each one. By change, not by
+   * group: a group's id changes as its members are answered. */
   declare _open: Set<string>;
   declare _offer: Offer | null;
   declare _done: Done | null;
@@ -348,7 +350,7 @@ export class AnnotationsPrompts extends LitElement {
   private _renderGroup(g: PendingGroup, items: PendingChange[]) {
     const hass = this.hass!;
     const opts = timeOpts(hass);
-    const open = this._open.has(g.id);
+    const open = g.item_ids.some((id) => this._open.has(id));
     const ids = items.map((i) => i.id);
     const busy = this._busy.has(`all:${ids[0]}`);
     const labels = [
@@ -358,7 +360,11 @@ export class AnnotationsPrompts extends LitElement {
         )
       ),
     ].slice(0, 4);
-    const offer = this._offer?.group === g.id ? this._offer : null;
+    // The group answered from: its id has changed (one fewer member).
+    const offer =
+      this._offer && this._offer.ids.some((id) => g.item_ids.includes(id))
+        ? this._offer
+        : null;
     const sameDay =
       dateText(g.start, opts) === dateText(g.end, opts)
         ? clockSpan(g.start, g.end, opts)
@@ -411,8 +417,9 @@ export class AnnotationsPrompts extends LitElement {
           aria-expanded=${open ? "true" : "false"}
           @click=${() => {
             const next = new Set(this._open);
-            if (open) next.delete(g.id);
-            else next.add(g.id);
+            for (const id of g.item_ids)
+              if (open) next.delete(id);
+              else next.add(id);
             this._open = next;
           }}
         >
@@ -421,7 +428,11 @@ export class AnnotationsPrompts extends LitElement {
       </div>
       ${open
         ? html`<div class="members">
-            ${items.map((item) => this._renderItem(item))}
+            ${repeat(
+              items,
+              (item) => item.id,
+              (item) => this._renderItem(item)
+            )}
           </div>`
         : nothing}
     </div>`;
@@ -433,20 +444,30 @@ export class AnnotationsPrompts extends LitElement {
     const items = this._items ?? [];
     const byId = new Map(items.map((i) => [i.id, i]));
     const grouped = new Set<string>();
-    const rows: { end: number; row: unknown }[] = [];
+    const rows: { end: number; key: string; row: unknown }[] = [];
     for (const g of this._groups) {
       const members = g.item_ids
         .map((id) => byId.get(id))
         .filter((i): i is PendingChange => !!i);
       if (members.length < 2) continue;
       members.forEach((m) => grouped.add(m.id));
-      rows.push({ end: g.end, row: this._renderGroup(g, members) });
+      rows.push({
+        end: g.end,
+        key: `g:${members[0].id}`,
+        row: this._renderGroup(g, members),
+      });
     }
     for (const item of items) {
       if (grouped.has(item.id)) continue;
-      rows.push({ end: item.end, row: this._renderItem(item) });
+      rows.push({ end: item.end, key: item.id, row: this._renderItem(item) });
     }
-    return rows.sort((a, b) => b.end - a.end).map((r) => r.row);
+    // Keyed, so a row's typed text doesn't pass to the next one when a
+    // change is answered.
+    return repeat(
+      rows.sort((a, b) => b.end - a.end),
+      (r) => r.key,
+      (r) => r.row
+    );
   }
 
   /** "12 ft³ on Gas meter · Tue, Dec 8, 7:56–8:05 PM", in the user's own

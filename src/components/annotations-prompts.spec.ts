@@ -152,7 +152,25 @@ describe("annotations-prompts groups", () => {
   async function mountGroup() {
     let pending = [...cycles];
     const { hass, sendMessagePromise } = fakeHass({
-      "annotations/pending": () => ({ pending, groups: [GROUP] }),
+      // As the server does: a group's id is its members', so it changes
+      // once one is answered; one left is no group.
+      "annotations/pending": () => {
+        const ids = pending.map((p) => p.id);
+        return {
+          pending,
+          groups:
+            ids.length > 1
+              ? [
+                  {
+                    ...GROUP,
+                    id: ids.join("+"),
+                    count: ids.length,
+                    item_ids: ids,
+                  },
+                ]
+              : [],
+        };
+      },
       "annotations/answer": (m) => {
         pending = pending.filter((p) => p.id !== m.pending_id);
         return { annotation: { id: `a-${String(m.pending_id)}` } };
@@ -214,6 +232,28 @@ describe("annotations-prompts groups", () => {
       annotation_ids: ["a-c0", "a-c1", "a-c2"],
       pending_ids: ["c0", "c1", "c2"],
     });
+  });
+
+  it("doesn't carry what was typed to the next change", async () => {
+    const { el } = await mountGroup();
+    el.shadowRoot!.querySelector<HTMLButtonElement>("button.expand")!.click();
+    await until(() => !!el.shadowRoot!.querySelector(".members .item"), "open");
+    const input = el.shadowRoot!.querySelector<HTMLInputElement>(
+      ".members .item input"
+    )!;
+    input.value = "furnace burn";
+    input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter" }));
+    await until(() => !!el.shadowRoot!.querySelector(".offer"), "offer");
+    await until(
+      () => el.shadowRoot!.querySelectorAll(".members .item").length === 2,
+      "one fewer"
+    );
+    const left = [
+      ...el.shadowRoot!.querySelectorAll<HTMLInputElement>(
+        ".members .item input"
+      ),
+    ];
+    expect(left.map((i) => i.value)).toEqual(["", ""]);
   });
 
   it("offers the others like it after labelling one", async () => {
