@@ -407,8 +407,8 @@ the annotation a total ("· total $0.47").
 
 Limits: electricity is priced at the grid price, also when solar covered
 it. Every meter is measured over the annotation's span. A fixed price is today's (the Energy preferences keep no history). A
-price entity's price is the one at the part's start, also for a span that
-crosses a price change.
+price entity's price follows the span: where it changes during it (a
+time-of-use rate), each part of the use is priced at the price then.
 
 ## Totals per label and period
 
@@ -882,6 +882,32 @@ Tap a change together, pick a guess and save:
 ![Tap a change together, pick "shower" and save](docs/screenshots/38-tap-change-together.gif)
 
 ## Changes
+
+### 0.5.2
+
+Fixes, from a usability panel:
+
+- Turning "What was that?" on or off in Settings no longer throws you
+  out of the panel.
+- A span that crosses a time-of-use price change is priced at each price
+  in force during it, in the editor, List, Totals and Compare.
+- "Its last change" finds a meter's last change from earlier in the day
+  (an overnight EV charge), not "none found".
+- Snap follows a meter's whole run, so an EV charge snaps to all of it.
+- Quick notes: "tonight" means this evening, "for the evening" stays out
+  of the label, and the field clears once the note is saved.
+- Totals: a week ends on Sunday, "until" reads the same for week and
+  month, and the headline adds up to the table's cents.
+- Numbers group thousands ("3,288 ft³"), small prices keep their digits
+  ("0.0036 USD/gal"), the Activity entry uses a 12-hour clock where the
+  home does, and Library lengths read in hours or days.
+- A meter that used nothing gets an axis from 0, not −1 to 1.
+- Two meters of the same kind in a "changed together" prompt are named.
+- Layout: the Annotate card's header no longer wraps a word per line,
+  labels keep off other annotations' lines, General annotations keep a
+  label on a phone, and the phone Annotate dialog keeps Save on screen.
+- Clicking a Settings switch's words flips it; the Add entity list's
+  checkboxes have names.
 
 ### 0.5.1
 
