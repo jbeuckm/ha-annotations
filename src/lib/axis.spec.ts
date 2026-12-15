@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   clockSpan,
   duration,
+  formatReading,
   midnights,
   niceTicks,
   timeOpts,
@@ -256,6 +257,16 @@ describe("valueAxis", () => {
 
   it("has nothing to show without history", () => {
     expect(valueAxis([], range, 0, 80)).toBeNull();
+  });
+});
+
+describe("formatReading", () => {
+  it("groups thousands and keeps a small reading's digits", () => {
+    expect(formatReading(12_431.27, "ft³", "en-US")).toBe("12,431.3 ft³");
+    expect(formatReading(21.456, "°C", "en-US")).toBe("21.46 °C");
+    expect(formatReading(0.0036, "USD/gal", "en-US")).toBe("0.0036 USD/gal");
+    expect(formatReading(0.45678, "USD/kWh", "en-US")).toBe("0.46 USD/kWh");
+    expect(formatReading(0, "W", "en-US")).toBe("0 W");
   });
 });
 

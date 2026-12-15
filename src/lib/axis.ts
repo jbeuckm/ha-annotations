@@ -483,15 +483,20 @@ export function duration(ms: number): string {
   return rest ? `${days} d ${rest} h` : `${days} d`;
 }
 
-/** "12,431 ft³": a reading with grouping and up to two decimals. */
+/** "12,431 ft³": a reading with grouping and up to two decimals; one
+ * below 1 to two significant digits ("0.0036 USD/gal"), not rounded to 0. */
 export function formatReading(
   value: number,
   unit: string,
   language?: string
 ): string {
-  const text = new Intl.NumberFormat(language, {
-    maximumFractionDigits: Math.abs(value) >= 100 ? 1 : 2,
-  }).format(value);
+  const abs = Math.abs(value);
+  const text = new Intl.NumberFormat(
+    language,
+    abs > 0 && abs < 1
+      ? { maximumSignificantDigits: 2 }
+      : { maximumFractionDigits: abs >= 100 ? 1 : 2 }
+  ).format(value);
   return unit ? `${text} ${unit}` : text;
 }
 
