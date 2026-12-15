@@ -274,6 +274,12 @@ async def async_one(hass: HomeAssistant, annotation_id: str) -> list[dict[str, A
     return await _async_estimated_and_priced(hass, [found]) if found else []
 
 
+# A meter's run that reaches the edge of the history read for Snap is read
+# further, an hour at a time, up to this much either side, so an EV charge
+# tapped at its start snaps to the whole charge, not to what was read of it.
+PROPOSE_REACH = timedelta(hours=6)
+
+
 async def async_propose(
     hass: HomeAssistant,
     entity_id: str,
@@ -283,24 +289,46 @@ async def async_propose(
     gap_minutes: float = GAP_MINUTES,
 ) -> list[dict[str, Any]]:
     """Candidate spans for an apparent change on an entity, best first.
-    Reads history with some margin around the window. Saves nothing."""
+    Reads history with some margin around the window, and further while
+    the best candidate runs into the edge of what was read. Saves nothing."""
     state = hass.states.get(entity_id)
     if state is None:
         raise ServiceValidationError(f"Unknown entity: {entity_id}")
-    margin = timedelta(hours=1)
-    points = await _async_points(
-        hass, entity_id, start - margin, end + timedelta(minutes=10)
-    )
-    return await hass.async_add_executor_job(
-        partial(
-            propose_spans,
-            points,
-            dict(state.attributes),
-            (start.timestamp() * 1000, end.timestamp() * 1000),
-            around.timestamp() * 1000,
-            gap_minutes,
+    attributes = dict(state.attributes)
+    lead = timedelta(hours=1)
+    tail = timedelta(minutes=10)
+    step = timedelta(hours=1)
+    gap_ms = gap_minutes * 60_000
+    while True:
+        read_from, read_to = start - lead, end + tail
+        points = await _async_points(hass, entity_id, read_from, read_to)
+        spans = await hass.async_add_executor_job(
+            partial(
+                propose_spans,
+                points,
+                attributes,
+                (start.timestamp() * 1000, end.timestamp() * 1000),
+                around.timestamp() * 1000,
+                gap_minutes,
+            )
         )
-    )
+        best = spans[0] if spans else None
+        # Only a meter's run of increases is read on: a level's "rise" starts
+        # wherever the read did, and is no run to follow.
+        if best is None or best.get("kind") != "usage":
+            return spans
+        at_start = best["start_ms"] - read_from.timestamp() * 1000 <= gap_ms
+        at_end = read_to.timestamp() * 1000 - best["end_ms"] <= gap_ms
+        # A meter that ticks all the time runs into both edges: it has no
+        # run of its own to find, so it is left as read.
+        if at_start == at_end:
+            return spans
+        if at_end and tail < PROPOSE_REACH and read_to < dt_util.utcnow():
+            tail += step
+        elif at_start and lead < PROPOSE_REACH:
+            lead += step
+        else:
+            return spans
 
 
 async def _async_points(
