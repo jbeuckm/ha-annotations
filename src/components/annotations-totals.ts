@@ -1,6 +1,12 @@
 import { LitElement, css, html, nothing } from "lit";
 import { CHANGED_EVENT, fetchTotals } from "../lib/api";
-import { clockTime, dateText, dayTimeShort, timeOpts } from "../lib/axis";
+import {
+  clockTime,
+  dateText,
+  dayTimeShort,
+  timeOpts,
+  zonedTime,
+} from "../lib/axis";
 import { colorScheme, entityName, formatCost, noCostText } from "../lib/format";
 import {
   amountsText,
@@ -391,12 +397,18 @@ export class AnnotationsTotals extends LitElement {
 
   private _query() {
     if (this._period === "custom") {
-      const start = new Date(`${this._from}T00:00`).getTime();
-      const end = new Date(`${this._to}T00:00`).getTime() + DAY;
+      // Midnights in the zone the other periods are cut in, as shown.
+      const zone = this._periodOpts().timeZone;
+      const midnight = (date: string, days = 0) => {
+        const [y, mo, d] = date.split("-").map(Number);
+        return zonedTime(y, mo, d + days, 0, zone);
+      };
+      const start = midnight(this._from);
+      const end = midnight(this._to, 1);
       return {
         period: this._period,
         start_ms: start,
-        end_ms: Math.max(end, start + DAY),
+        end_ms: Math.max(end, midnight(this._from, 1)),
         include_one_offs: this._oneOffs,
         compare: this._compareMode(),
       };
@@ -494,8 +506,16 @@ export class AnnotationsTotals extends LitElement {
         : t.end + (t.end - t.start) / 2;
   }
 
-  private _rangeText(start: number, end: number): string {
+  /** How a period's dates and times are written: in the zone the server
+   * cuts periods in (its midnights), whatever zone other times are shown
+   * in, so a week reads Monday to Sunday. */
+  private _periodOpts() {
     const opts = timeOpts(this.hass);
+    return { ...opts, timeZone: this.hass?.config?.time_zone ?? opts.timeZone };
+  }
+
+  private _rangeText(start: number, end: number): string {
+    const opts = this._periodOpts();
     const last = end - 1;
     if (this._period === "day") return dateText(start, opts);
     if (this._period === "month")
@@ -504,7 +524,10 @@ export class AnnotationsTotals extends LitElement {
         year: "numeric",
         timeZone: opts.timeZone,
       }).format(start);
-    return `${dateText(start, opts)} – ${dateText(last, opts)}`;
+    const first = dateText(start, opts);
+    const final = dateText(last, opts);
+    // A period cut short ("so far") may be one day: "Mon, Dec 7".
+    return first === final ? first : `${first} – ${final}`;
   }
 
   private _periodWord(): string {
@@ -932,7 +955,7 @@ export class AnnotationsTotals extends LitElement {
                 ? `${this._soFarText()}, compared with ${this._lastText()} to the same time: ${this._rangeText(
                     t.previous_start,
                     t.previous_end
-                  )} until ${clockTime(t.previous_end, timeOpts(this.hass))}`
+                  )} until ${clockTime(t.previous_end, this._periodOpts())}`
                 : t.end > Date.now()
                   ? `${this._soFarText()}, compared with all of ${this._lastText()}: ${this._rangeText(
                       t.previous_start,

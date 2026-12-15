@@ -88,7 +88,7 @@ const TOTALS: Totals = {
   ],
 };
 
-async function mount(totals = TOTALS) {
+async function mount(totals = TOTALS, locale: Record<string, string> = {}) {
   const { hass, sendMessagePromise } = fakeHass({
     "annotations/totals": (msg) => ({
       ...totals,
@@ -98,7 +98,7 @@ async function mount(totals = TOTALS) {
         : totals.rows.filter((r) => !r.one_offs),
     }),
   });
-  hass.locale = { language: "en-US" };
+  hass.locale = { language: "en-US", ...locale };
   hass.config = { time_zone: "America/Chicago" };
   const el = document.createElement("annotations-totals") as AnnotationsTotals;
   el.hass = hass;
@@ -758,5 +758,50 @@ describe("Totals headline, like for like", () => {
     expect(found.now).toBe("≥ $29.50");
     expect(found.change).toBe("");
     expect(found.lines[0].why).toBe("3 h from Dec 9, 12 PM not recorded");
+  });
+
+  it("writes a week Monday to Sunday in the server's zone, times shown in the browser's", async () => {
+    // The browser (UTC here) is east of Chicago, where the server cuts
+    // weeks: its last moment, 23:59 Sunday there, is Monday in UTC.
+    const { el } = await mount(
+      { ...TOTALS, start: MON + 7 * DAY, end: MON + 14 * DAY },
+      { time_zone: "local" }
+    );
+    const range = el.shadowRoot!.querySelector(".range")?.textContent ?? "";
+    expect(range.replace(/\s+/g, " ")).toContain("Mon, Dec 14 – Sun, Dec 20");
+  });
+
+  it("writes a period before cut short within one day as that day", async () => {
+    const { el } = await mount({
+      ...TOTALS,
+      start: MON + 7 * DAY,
+      end: MON + 14 * DAY,
+      previous_start: MON,
+      previous_end: MON + 17 * 3_600_000 + 52 * 60_000,
+      so_far: true,
+    });
+    expect(text(el)).toContain(
+      "compared with last week to the same time: Mon, Dec 7 until 5:52 PM."
+    );
+  });
+
+  it("asks for a custom period's days from midnight in the server's zone", async () => {
+    const { el, sendMessagePromise } = await mount(TOTALS, {
+      time_zone: "local",
+    });
+    const custom = [
+      ...el.shadowRoot!.querySelectorAll<HTMLButtonElement>("[role=radio]"),
+    ].find((b) => b.textContent?.trim() === "Custom")!;
+    custom.click();
+    await until(
+      () => sendMessagePromise.mock.calls.some(([m]) => m.period === "custom"),
+      "custom"
+    );
+    const [msg] = sendMessagePromise.mock.calls.find(
+      ([m]) => m.period === "custom"
+    )!;
+    // Chicago midnight: 06:00 UTC in winter, 05:00 in summer.
+    expect([5, 6]).toContain(new Date(Number(msg.start_ms)).getUTCHours());
+    expect([5, 6]).toContain(new Date(Number(msg.end_ms)).getUTCHours());
   });
 });
