@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 from datetime import UTC, datetime
 from functools import partial
 from typing import Any
@@ -65,6 +66,8 @@ def async_register(hass: HomeAssistant) -> None:
         ws_import,
         ws_pending,
         ws_answer,
+        ws_answer_many,
+        ws_undo_answers,
         ws_dismiss,
         ws_watched,
         ws_set_watched,
@@ -285,10 +288,85 @@ async def _pending_list(hass: HomeAssistant) -> list[dict]:
     return items
 
 
+async def _pending_groups(hass: HomeAssistant, items: list[dict]) -> list[dict]:
+    """Similar pending changes as one row each ("17 similar cycles
+    overnight · Gas meter"), with their total amount and cost; a change like
+    no other is left out (it is its own row)."""
+    from homeassistant.util import dt as dt_util  # noqa: PLC0415
+
+    from .costs import async_price_changes  # noqa: PLC0415
+    from .groups import MIN_GROUP, group_pending, summarize  # noqa: PLC0415
+
+    prompter = _prompter(hass)
+    out = []
+    for run in group_pending(items):
+        if len(run) < MIN_GROUP:
+            continue
+        names, units = {}, {}
+        for entity_id in {e for i in run for e in i.get("entity_ids") or []}:
+            names[entity_id], units[entity_id] = prompter.name_and_unit(entity_id)
+        group = summarize(run, names, units, dt_util.get_default_time_zone())
+        group["cost"] = None
+        with contextlib.suppress(HomeAssistantError, LookupError, ValueError):
+            group["cost"] = await async_price_changes(hass, run)
+        # The best guess most of them share, if any.
+        best: dict[str, int] = {}
+        for item in run:
+            top = (item.get("suggestions") or [None])[0]
+            if top and top.get("confidence", 0) >= 0.1:
+                best[top["label"]] = best.get(top["label"], 0) + 1
+        label = max(best, key=lambda k: best[k], default=None)
+        group["guess"] = label if label and best[label] * 2 > len(run) else None
+        out.append(group)
+    return out
+
+
+async def _pending(hass: HomeAssistant) -> dict[str, Any]:
+    items = await _pending_list(hass)
+    return {"pending": items, "groups": await _pending_groups(hass, items)}
+
+
 @websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/pending"})
 @websocket_api.async_response
 async def ws_pending(hass: HomeAssistant, connection, msg: dict[str, Any]) -> None:
-    await _run(connection, msg, _pending_list(hass), "pending")
+    """Open prompts (`pending`), and runs of similar ones (`groups`)."""
+    await _run(connection, msg, _pending(hass), None)
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{DOMAIN}/answer_many",
+        vol.Required("pending_ids"): vol.All([str], vol.Length(min=1, max=200)),
+        vol.Required("label"): vol.All(str, vol.Length(min=1, max=MAX_LABEL)),
+    }
+)
+@websocket_api.async_response
+async def ws_answer_many(hass: HomeAssistant, connection, msg: dict[str, Any]) -> None:
+    """ "Label all like this": one annotation per prompt, all one label."""
+    await _run(
+        connection,
+        msg,
+        _prompter(hass).async_answer_many(msg["pending_ids"], msg["label"]),
+        None,
+    )
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{DOMAIN}/undo_answers",
+        vol.Required("annotation_ids"): vol.All([str], vol.Length(max=200)),
+        vol.Required("pending_ids"): vol.All([str], vol.Length(max=1000)),
+    }
+)
+@websocket_api.async_response
+async def ws_undo_answers(hass: HomeAssistant, connection, msg: dict[str, Any]) -> None:
+    """Undo "label all": delete those annotations, reopen those prompts."""
+    await _run(
+        connection,
+        msg,
+        _prompter(hass).async_undo_answers(msg["annotation_ids"], msg["pending_ids"]),
+        "reopened",
+    )
 
 
 async def _answer(hass: HomeAssistant, msg: dict) -> dict:

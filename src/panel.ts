@@ -9,6 +9,7 @@ import type { AnnotationsTimeline } from "./components/annotations-timeline";
 import { colorScheme } from "./lib/format";
 import { RECALLED_EVENT, recall, withRecalled } from "./lib/recall";
 import {
+  CHANGED_EVENT,
   fetchOptions,
   fetchPending,
   listAnnotations,
@@ -19,6 +20,12 @@ import { parseDeepLink } from "./lib/deeplink";
 import type { Annotation, HassLike } from "./lib/types";
 
 type Tab = "timeline" | "prompts" | "list" | "library" | "totals" | "settings";
+
+/** Whether the "What was that?" tab shows while prompts are off (with
+ * nothing waiting). The one place this is decided: the owner may want it
+ * shown, as a way in to turning prompts on. Whether prompts are on by
+ * default is the integration's DEFAULT_DETECT (const.py). */
+export const SHOW_QUEUE_TAB_WHEN_OFF = false;
 
 /** In the order of the jobs: look and annotate, find, add up, what's been
  * learned, the optional prompts, then settings. "What was that?" is left out
@@ -63,15 +70,38 @@ export class AnnotationsPanel extends LitElement {
   /** The tabs shown: "What was that?" only while prompts are on, or while
    * some are still waiting from when they were. */
   get tabs(): [Tab, string][] {
-    const prompts = this._promptsOn === true || this._pending > 0;
+    const prompts =
+      this._promptsOn === true ||
+      this._pending > 0 ||
+      (SHOW_QUEUE_TAB_WHEN_OFF && this._promptsOn === false);
     return TABS.filter(([t]) => t !== "prompts" || prompts);
   }
 
   private _optionsRead = false;
+  private _unsubscribe?: () => void;
   private async _readOptions(): Promise<void> {
     if (!this.hass) return;
     const options = await fetchOptions(this.hass).catch(() => null);
     this._promptsOn = options?.detect ?? null;
+    await this._readPending();
+    // New prompts (a scan, an answer elsewhere) update the count.
+    const subscribe = this.hass.connection.subscribeEvents;
+    if (subscribe && !this._unsubscribe)
+      subscribe
+        .call(
+          this.hass.connection,
+          (ev: unknown) => {
+            const action = (ev as { data?: { action?: string } })?.data?.action;
+            if (action === "pending") void this._readPending();
+          },
+          CHANGED_EVENT
+        )
+        .then((unsub) => (this._unsubscribe = unsub))
+        .catch(() => undefined);
+  }
+
+  private async _readPending(): Promise<void> {
+    if (!this.hass) return;
     const pending = await fetchPending(this.hass).catch(() => null);
     if (pending) this._pending = pending.length;
   }
@@ -118,6 +148,23 @@ export class AnnotationsPanel extends LitElement {
     [role="tab"][aria-selected="true"] {
       opacity: 1;
       border-bottom-color: currentColor;
+    }
+    .queue {
+      font: inherit;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      border: 0;
+      border-radius: 16px;
+      padding: 4px 12px;
+      min-height: 32px;
+      cursor: pointer;
+      background: var(--accent-color, #ff9800);
+      color: #fff;
+      font-weight: 500;
+    }
+    .queue .count {
+      font-variant-numeric: tabular-nums;
     }
     .badge {
       display: inline-block;
@@ -173,6 +220,9 @@ export class AnnotationsPanel extends LitElement {
 
   disconnectedCallback(): void {
     window.removeEventListener(RECALLED_EVENT, this._recalled);
+    this._unsubscribe?.();
+    this._unsubscribe = undefined;
+    this._optionsRead = false;
     super.disconnectedCallback();
   }
 
@@ -354,6 +404,16 @@ export class AnnotationsPanel extends LitElement {
             ></ha-menu-button>`
           : nothing}
         <h1>Annotations</h1>
+        ${this._pending > 0 && this._tab !== "prompts"
+          ? html`<button
+              class="queue"
+              title="Changes nobody has explained yet"
+              @click=${() => (this._tab = "prompts")}
+            >
+              What was that?
+              <span class="count">${this._pending} to explain</span>
+            </button>`
+          : nothing}
         <div
           role="tablist"
           aria-label="Annotations"

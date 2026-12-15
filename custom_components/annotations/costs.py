@@ -821,6 +821,47 @@ async def async_price_items(
     return {"costs": costs, "reasons": reasons, "total": total}
 
 
+async def async_price_changes(
+    hass: HomeAssistant, changes: list[dict[str, Any]]
+) -> dict[str, Any] | None:
+    """What some detected changes (a "What was that?" group) cost together,
+    each priced as an annotation on its meters would be: {total, currency,
+    priced} (how many had a price), or None when none had one."""
+    pricer = Pricer(hass, await async_energy_prefs(hass))
+    if not pricer.sources:
+        return None
+    total, currency, priced = 0.0, None, 0
+    for change in changes:
+        parts = change.get("parts") or [
+            {
+                "entity_id": change["entity_id"],
+                "amount": change.get("amount"),
+                "start_ms": change["start"],
+                "end_ms": change["end"],
+            }
+        ]
+        found: dict[str, dict[str, Any]] = {}
+        for part in parts:
+            with contextlib.suppress(*_ERRORS):
+                cost = await pricer.part(
+                    part["entity_id"],
+                    abs(part.get("amount") or 0.0),
+                    part.get("start_ms", change["start"]),
+                    part.get("end_ms", change["end"]),
+                )
+                if cost is not None:
+                    found[part["entity_id"]] = cost
+        one = total_cost(found) if found else None
+        if one is None or currency not in (None, one["currency"]):
+            continue
+        currency = one["currency"]
+        total += one["total"]
+        priced += 1
+    if not priced:
+        return None
+    return {"total": round(total, 4), "currency": currency, "priced": priced}
+
+
 async def async_typical_cost(
     hass: HomeAssistant, entity_id: str, amount: float, pricer: Pricer
 ) -> dict[str, Any] | None:

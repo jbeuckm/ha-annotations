@@ -1,23 +1,53 @@
 import { LitElement, css, html, nothing } from "lit";
 import {
   CHANGED_EVENT,
+  answerMany,
   answerPending,
   dismissPending,
   fetchOptions,
-  fetchPending,
+  fetchQueue,
   setOptions,
+  undoAnswers,
 } from "../lib/api";
-import { dateText, clockSpan, timeOpts } from "../lib/axis";
-import { guessReasons } from "../lib/format";
-import type { HassLike, PendingChange } from "../lib/types";
+import { dateText, clockSpan, clockTime, timeOpts } from "../lib/axis";
+import {
+  entityName,
+  formatAmount,
+  formatCost,
+  formatEnergy,
+  guessReasons,
+  isPowerUnit,
+} from "../lib/format";
+import { toast } from "../lib/toast";
+import type { HassLike, PendingChange, PendingGroup } from "../lib/types";
 import { buttonStyles } from "./shared-styles";
 
-/** "What was that?": detected changes waiting for an answer. Answering
- * creates the annotation; dismissing drops the prompt. */
+/** After labelling one change of a group: "and the N others like it?". */
+interface Offer {
+  group: string;
+  label: string;
+  ids: string[];
+}
+
+/** What "label all" did, to undo it. */
+interface Done {
+  label: string;
+  annotationIds: string[];
+  closed: string[];
+}
+
+/** "What was that?": detected changes waiting for an answer, similar ones
+ * as one row ("17 similar cycles overnight · Gas meter") that opens to each
+ * of them. Answering creates the annotation, "Label all" one per change;
+ * dismissing drops the prompt. Nothing is saved without a tap. */
 export class AnnotationsPrompts extends LitElement {
   static properties = {
     hass: { attribute: false },
     _items: { state: true },
+    _groups: { state: true },
+    _open: { state: true },
+    _offer: { state: true },
+    _done: { state: true },
     _busy: { state: true },
     _error: { state: true },
     _on: { state: true },
@@ -25,6 +55,11 @@ export class AnnotationsPrompts extends LitElement {
 
   declare hass?: HassLike;
   declare _items: PendingChange[] | null;
+  declare _groups: PendingGroup[];
+  /** Groups opened to show each change. */
+  declare _open: Set<string>;
+  declare _offer: Offer | null;
+  declare _done: Done | null;
   declare _busy: Set<string>;
   declare _error: string;
   /** Whether "What was that?" is turned on; null until known. */
@@ -35,6 +70,10 @@ export class AnnotationsPrompts extends LitElement {
   constructor() {
     super();
     this._items = null;
+    this._groups = [];
+    this._open = new Set();
+    this._offer = null;
+    this._done = null;
     this._busy = new Set();
     this._error = "";
     this._on = null;
@@ -69,6 +108,34 @@ export class AnnotationsPrompts extends LitElement {
       input {
         width: 10em;
       }
+      .group {
+        padding: 12px 16px;
+        border-bottom: 1px solid var(--divider-color, #eee);
+        border-left: 4px solid var(--primary-color, #03a9f4);
+      }
+      .group .what {
+        font-size: 1.05em;
+      }
+      .group .members {
+        margin: 8px 0 0 8px;
+      }
+      .group .members .item {
+        padding: 8px 0 8px 8px;
+      }
+      .offer,
+      .done {
+        margin: 8px 0;
+        padding: 8px 12px;
+        border-radius: 8px;
+        background: var(--secondary-background-color, #f5f5f5);
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px;
+        align-items: center;
+      }
+      .done {
+        margin: 8px 16px;
+      }
     `,
   ];
 
@@ -101,7 +168,14 @@ export class AnnotationsPrompts extends LitElement {
     const options = await fetchOptions(this.hass).catch(() => null);
     this._on = options ? options.detect : null;
     try {
-      this._items = await fetchPending(this.hass);
+      const queue = await fetchQueue(this.hass);
+      this._items = queue.pending;
+      this._groups = queue.groups;
+      if (
+        this._offer &&
+        !this._offer.ids.some((id) => queue.pending.some((p) => p.id === id))
+      )
+        this._offer = null;
       this._error = "";
     } catch (err) {
       this._items = this._items ?? [];
@@ -131,9 +205,66 @@ export class AnnotationsPrompts extends LitElement {
     }
   }
 
-  answer(id: string, label: string): Promise<void> {
-    if (!this.hass || !label.trim()) return Promise.resolve();
-    return this._act(id, () => answerPending(this.hass!, id, label));
+  /** Answer one change. In a group, offer the others like it. */
+  async answer(id: string, label: string): Promise<void> {
+    if (!this.hass || !label.trim()) return;
+    const group = this._groups.find((g) => g.item_ids.includes(id));
+    await this._act(id, () => answerPending(this.hass!, id, label));
+    if (!group || this._error) return;
+    const left = group.item_ids.filter(
+      (i) => i !== id && (this._items ?? []).some((p) => p.id === i)
+    );
+    this._offer = left.length
+      ? { group: group.id, label: label.trim(), ids: left }
+      : null;
+  }
+
+  /** "Label all like this": one annotation for each change, with Undo
+   * that deletes them and puts every change back. */
+  async labelAll(ids: string[], label: string): Promise<void> {
+    if (!this.hass || !label.trim() || !ids.length) return;
+    const key = `all:${ids[0]}`;
+    this._busy = new Set(this._busy).add(key);
+    try {
+      const found = await answerMany(this.hass, ids, label);
+      const made = new Set(found.annotations.map((a) => a.pending_id));
+      this._items = (this._items ?? []).filter(
+        (i) => !made.has(i.id) && !found.closed.includes(i.id)
+      );
+      this._offer = null;
+      const done: Done = {
+        label: label.trim(),
+        annotationIds: found.annotations.map((a) => a.id),
+        closed: found.closed,
+      };
+      this._done = done;
+      const n = done.annotationIds.length;
+      toast(this, `${n} labelled “${done.label}”.`, {
+        text: "Undo",
+        action: () => void this.undo(done),
+      });
+      this._error = "";
+      void this.refresh();
+    } catch (err) {
+      this._error = (err as { message?: string })?.message ?? String(err);
+    } finally {
+      const busy = new Set(this._busy);
+      busy.delete(key);
+      this._busy = busy;
+    }
+  }
+
+  /** Undo "label all": the annotations go, the changes come back. */
+  async undo(done: Done | null = this._done): Promise<void> {
+    if (!this.hass || !done) return;
+    try {
+      await undoAnswers(this.hass, done.annotationIds, done.closed);
+      if (this._done === done) this._done = null;
+      this._error = "";
+      await this.refresh();
+    } catch (err) {
+      this._error = (err as { message?: string })?.message ?? String(err);
+    }
   }
 
   dismiss(id: string): Promise<void> {
@@ -196,6 +327,128 @@ export class AnnotationsPrompts extends LitElement {
     </div>`;
   }
 
+  /** "102 ft³ · $1.23": what a group used on each meter, and its cost. */
+  private _groupAmounts(g: PendingGroup): string {
+    const hass = this.hass!;
+    const language = hass.locale?.language;
+    const amounts = g.entity_ids.map((id) => {
+      const unit = g.units[id] ?? "";
+      const value = g.amounts[id] ?? 0;
+      const text = isPowerUnit(unit)
+        ? formatEnergy(value, unit, language)
+        : formatAmount(value, unit, language);
+      return g.entity_ids.length > 1 ? `${entityName(hass, id)} ${text}` : text;
+    });
+    const cost = g.cost
+      ? `${g.cost.priced < g.count ? "at least " : ""}${formatCost(g.cost.total, g.cost.currency, language)}`
+      : "";
+    return [...amounts, cost].filter((p) => p).join(" · ");
+  }
+
+  private _renderGroup(g: PendingGroup, items: PendingChange[]) {
+    const hass = this.hass!;
+    const opts = timeOpts(hass);
+    const open = this._open.has(g.id);
+    const ids = items.map((i) => i.id);
+    const busy = this._busy.has(`all:${ids[0]}`);
+    const labels = [
+      ...new Set(
+        [g.guess, ...items.flatMap((i) => i.labels)].filter(
+          (l): l is string => !!l
+        )
+      ),
+    ].slice(0, 4);
+    const offer = this._offer?.group === g.id ? this._offer : null;
+    const sameDay =
+      dateText(g.start, opts) === dateText(g.end, opts)
+        ? clockSpan(g.start, g.end, opts)
+        : `${clockTime(g.start, opts)} – ${dateText(g.end, opts)}, ${clockTime(g.end, opts)}`;
+    return html`<div class="group" data-group=${g.id}>
+      <div class="what">${g.title}</div>
+      <div class="muted when">
+        ${dateText(g.start, opts)}, ${sameDay} · ${this._groupAmounts(g)}
+        ${g.guess ? html` · looks like ${g.guess}` : nothing}
+      </div>
+      ${offer
+        ? html`<div class="offer" role="status">
+            Labelled “${offer.label}”. And the ${offer.ids.length}
+            other${offer.ids.length === 1 ? "" : "s"} like it?
+            <button
+              class="primary label-others"
+              ?disabled=${busy}
+              @click=${() => this.labelAll(offer.ids, offer.label)}
+            >
+              Label ${offer.ids.length} as “${offer.label}”
+            </button>
+            <button class="quiet" @click=${() => (this._offer = null)}>
+              No thanks
+            </button>
+          </div>`
+        : nothing}
+      <div class="chips">
+        <span class="muted">Label all ${items.length} as:</span>
+        ${labels.map(
+          (label) =>
+            html`<button
+              class="chip label-all"
+              ?disabled=${busy}
+              @click=${() => this.labelAll(ids, label)}
+            >
+              ${label}
+            </button>`
+        )}
+        <input
+          aria-label="What were they?"
+          placeholder="What were they?"
+          ?disabled=${busy}
+          @keydown=${(e: KeyboardEvent) => {
+            if (e.key === "Enter")
+              void this.labelAll(ids, (e.target as HTMLInputElement).value);
+          }}
+        />
+        <button
+          class="quiet expand"
+          aria-expanded=${open ? "true" : "false"}
+          @click=${() => {
+            const next = new Set(this._open);
+            if (open) next.delete(g.id);
+            else next.add(g.id);
+            this._open = next;
+          }}
+        >
+          ${open ? "Hide each" : `Show each (${items.length})`}
+        </button>
+      </div>
+      ${open
+        ? html`<div class="members">
+            ${items.map((item) => this._renderItem(item))}
+          </div>`
+        : nothing}
+    </div>`;
+  }
+
+  /** The queue's rows, newest first: a group for each run of similar
+   * changes still open, and each other change on its own. */
+  private _rows() {
+    const items = this._items ?? [];
+    const byId = new Map(items.map((i) => [i.id, i]));
+    const grouped = new Set<string>();
+    const rows: { end: number; row: unknown }[] = [];
+    for (const g of this._groups) {
+      const members = g.item_ids
+        .map((id) => byId.get(id))
+        .filter((i): i is PendingChange => !!i);
+      if (members.length < 2) continue;
+      members.forEach((m) => grouped.add(m.id));
+      rows.push({ end: g.end, row: this._renderGroup(g, members) });
+    }
+    for (const item of items) {
+      if (grouped.has(item.id)) continue;
+      rows.push({ end: item.end, row: this._renderItem(item) });
+    }
+    return rows.sort((a, b) => b.end - a.end).map((r) => r.row);
+  }
+
   /** "12 ft³ on Gas meter · Tue, Dec 8, 7:56–8:05 PM", in the user's own
    * 12/24 h, like the charts. */
   private _what(item: PendingChange): string {
@@ -234,11 +487,19 @@ export class AnnotationsPrompts extends LitElement {
           : html`<p class="muted">An administrator can turn it on.</p>`}
       </div>`;
     }
+    const done = this._done;
     return html`${this._error
       ? html`<div class="empty error" role="alert">${this._error}</div>`
       : nothing}
+    ${done
+      ? html`<div class="done" role="status">
+          ${done.annotationIds.length} labelled “${done.label}”.
+          <button class="undo" @click=${() => this.undo(done)}>Undo</button>
+          <button class="quiet" @click=${() => (this._done = null)}>OK</button>
+        </div>`
+      : nothing}
     ${this._items.length
-      ? this._items.map((item) => this._renderItem(item))
+      ? this._rows()
       : html`<div class="empty muted">
           Nothing to answer. Changes on entities you have annotated show up here
           (turn this on or off in the integration's options).

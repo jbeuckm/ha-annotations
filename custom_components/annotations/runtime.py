@@ -7,6 +7,7 @@ creates the annotation, and a dismissal drops it.
 
 from __future__ import annotations
 
+import contextlib
 import logging
 from datetime import UTC, datetime, time, timedelta
 from functools import partial
@@ -362,6 +363,46 @@ class Prompter:
         await self._async_clear(pending_id)
         self._changed()
         return annotation
+
+    async def async_answer_many(
+        self, pending_ids: list[str], label: str
+    ) -> dict[str, Any]:
+        """ "Label all like this": answer each prompt with the same label,
+        one annotation each (on each change's own meters and span). Only
+        on the user's tap; prompts already closed are skipped. Returns
+        {annotations, closed}: the annotations, each with the `pending_id`
+        it answered, and every prompt that closed (those, and any another
+        of the annotations answered too), for Undo."""
+        if not label or not label.strip():
+            raise ServiceValidationError("A label is required")
+        run = self.hass.async_add_executor_job
+        before = {i["id"] for i in await run(self.store.open_pending, 1000)}
+        out = []
+        for pending_id in pending_ids:
+            item = await run(self.store.get_pending, pending_id)
+            if item is None or item["status"] != "open":
+                continue
+            annotation = await self.async_answer(pending_id, label)
+            out.append({**annotation, "pending_id": pending_id})
+        after = {i["id"] for i in await run(self.store.open_pending, 1000)}
+        return {"annotations": out, "closed": sorted(before - after)}
+
+    async def async_undo_answers(
+        self, annotation_ids: list[str], pending_ids: list[str]
+    ) -> list[str]:
+        """Undo "label all": delete the annotations made and put their
+        prompts back in the queue as they were. Returns the prompts
+        reopened."""
+        from .manager import async_delete  # noqa: PLC0415
+
+        for annotation_id in annotation_ids:
+            with contextlib.suppress(ServiceValidationError, HomeAssistantError):
+                await async_delete(self.hass, annotation_id)
+        reopened = await self.hass.async_add_executor_job(
+            self.store.reopen_pending, pending_ids
+        )
+        self._changed()
+        return reopened
 
     async def async_close_answered(self, annotation: dict[str, Any]) -> None:
         """An annotation saved in the editor, by voice or a button: close the

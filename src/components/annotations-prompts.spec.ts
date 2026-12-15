@@ -121,3 +121,126 @@ describe("annotations-prompts", () => {
     );
   });
 });
+
+describe("annotations-prompts groups", () => {
+  const H = 3_600_000;
+  const cycles: PendingChange[] = [0, 1, 2].map((i) => ({
+    ...ITEM,
+    id: `c${i}`,
+    start: i * H,
+    end: i * H + 600_000,
+    amount: 6,
+    what: "6 ft³ on Gas",
+    suggestions: [{ label: "furnace", confidence: 0.7, examples: ["a1"] }],
+    labels: ["furnace"],
+  }));
+  const GROUP = {
+    id: "g1",
+    count: 3,
+    item_ids: ["c0", "c1", "c2"],
+    entity_ids: ["sensor.gas"],
+    start: 0,
+    end: 2 * H + 600_000,
+    amounts: { "sensor.gas": 18 },
+    units: { "sensor.gas": "ft³" },
+    period: "overnight",
+    title: "3 similar cycles overnight · Gas",
+    cost: { total: 0.21, currency: "USD", priced: 3 },
+    guess: "furnace",
+  };
+
+  async function mountGroup() {
+    let pending = [...cycles];
+    const { hass, sendMessagePromise } = fakeHass({
+      "annotations/pending": () => ({ pending, groups: [GROUP] }),
+      "annotations/answer": (m) => {
+        pending = pending.filter((p) => p.id !== m.pending_id);
+        return { annotation: { id: `a-${String(m.pending_id)}` } };
+      },
+      "annotations/answer_many": (m) => {
+        const ids = m.pending_ids as string[];
+        pending = pending.filter((p) => !ids.includes(p.id));
+        return {
+          annotations: ids.map((id) => ({ id: `a-${id}`, pending_id: id })),
+          closed: ids,
+        };
+      },
+      "annotations/undo_answers": () => {
+        pending = [...cycles];
+        return { reopened: cycles.map((c) => c.id) };
+      },
+    });
+    hass.locale = { language: "en-US" };
+    const el = document.createElement(
+      "annotations-prompts"
+    ) as AnnotationsPrompts;
+    el.hass = hass;
+    document.body.appendChild(el);
+    await until(() => !!el.shadowRoot?.querySelector(".group"), "group");
+    return { el, sendMessagePromise };
+  }
+
+  it("shows similar changes as one row with how many, when and the cost", async () => {
+    const { el } = await mountGroup();
+    const text = (el.shadowRoot!.textContent ?? "").replace(/\s+/g, " ");
+    expect(text).toContain("3 similar cycles overnight · Gas");
+    expect(text).toContain("18 ft³ · $0.21");
+    // Folded: the single changes aren't listed until opened.
+    expect(el.shadowRoot!.querySelectorAll(".item")).toHaveLength(0);
+    el.shadowRoot!.querySelector<HTMLButtonElement>("button.expand")!.click();
+    await until(
+      () => el.shadowRoot!.querySelectorAll(".members .item").length === 3,
+      "opened"
+    );
+  });
+
+  it("labels all of them with one tap, and Undo puts them back", async () => {
+    const { el, sendMessagePromise } = await mountGroup();
+    el.shadowRoot!.querySelector<HTMLButtonElement>(
+      "button.label-all"
+    )!.click();
+    await until(() => !el.shadowRoot!.querySelector(".group"), "labelled");
+    expect(sendMessagePromise).toHaveBeenCalledWith({
+      type: "annotations/answer_many",
+      pending_ids: ["c0", "c1", "c2"],
+      label: "furnace",
+    });
+    const done = el.shadowRoot!.querySelector(".done")!;
+    expect(done.textContent).toContain("3 labelled “furnace”");
+    done.querySelector<HTMLButtonElement>("button.undo")!.click();
+    await until(() => !!el.shadowRoot!.querySelector(".group"), "undone");
+    expect(sendMessagePromise).toHaveBeenCalledWith({
+      type: "annotations/undo_answers",
+      annotation_ids: ["a-c0", "a-c1", "a-c2"],
+      pending_ids: ["c0", "c1", "c2"],
+    });
+  });
+
+  it("offers the others like it after labelling one", async () => {
+    const { el, sendMessagePromise } = await mountGroup();
+    el.shadowRoot!.querySelector<HTMLButtonElement>("button.expand")!.click();
+    await until(() => !!el.shadowRoot!.querySelector(".members .item"), "open");
+    el.shadowRoot!.querySelector<HTMLButtonElement>(
+      ".members .item button.chip"
+    )!.click();
+    await until(() => !!el.shadowRoot!.querySelector(".offer"), "offer");
+    expect(
+      el.shadowRoot!.querySelector(".offer")!.textContent!.replace(/\s+/g, " ")
+    ).toContain("And the 2 others like it?");
+    el.shadowRoot!.querySelector<HTMLButtonElement>(
+      "button.label-others"
+    )!.click();
+    await until(
+      () =>
+        sendMessagePromise.mock.calls.some(
+          ([m]) => m.type === "annotations/answer_many"
+        ),
+      "all"
+    );
+    expect(sendMessagePromise).toHaveBeenCalledWith({
+      type: "annotations/answer_many",
+      pending_ids: ["c1", "c2"],
+      label: "furnace",
+    });
+  });
+});

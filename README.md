@@ -703,6 +703,22 @@ that?** tab.
   annotations on that entity with a similar amount, length and time of day.
 - **Answering:** answer with a tap or your own words, and the annotation is
   saved. Dismiss drops the prompt. Unanswered prompts expire after 24 hours.
+- **Similar changes are one row.** A furnace, boiler, fridge or pool pump
+  cycles: its changes are grouped, "17 similar cycles overnight · Gas
+  meter", with when, the total amount and what they cost. They are
+  similar when they are on the same meters (a cycle that came with a
+  water change is not grouped with gas-only ones), of about the same size
+  and length (within half to twice the group's typical), and each starts
+  within 3 hours of the one before. **Show each** opens the row to the
+  single changes.
+- **Label all like this.** One tap on a label (or type one) labels every
+  change in the row, one annotation each on its own span and amount. A
+  toast and a line at the top say how many, with **Undo**, which deletes
+  them and puts every change back in the queue. Labelling one change of a
+  row offers "And the 16 others like it?".
+- **Where it is.** While changes are waiting, the panel's header has
+  **What was that? N to explain** on every tab; it opens the queue.
+  Meters are named by their friendly names.
 - **Times** are in your Home Assistant 12/24 h setting, with the date. In
   the To-do list the time comes first ("What was that? 7:56–8:05 PM · 12
   ft³ on Gas") so a narrow screen doesn't cut it off.
@@ -1342,7 +1358,10 @@ restart.
   `annotations/labels`.
 - **Finding changes:** `annotations/propose` (`entity_id`, `start_ms`,
   `end_ms`) returns candidate spans and saves nothing.
-- **Prompts:** `annotations/pending`, `annotations/answer` and
+- **Prompts:** `annotations/pending` (open prompts, and `groups` of similar
+  ones), `annotations/answer`, `annotations/answer_many` (`pending_ids`,
+  `label`: "label all like this"), `annotations/undo_answers`
+  (`annotation_ids`, `pending_ids`) and
   `annotations/dismiss`.
 - **Library:** `annotations/library`, `annotations/suggest` (`entity_id`,
   `start_ms`, `end_ms`, optional `amount`), `annotations/changes`

@@ -466,6 +466,28 @@ export interface PendingChange {
   labels: string[];
 }
 
+/** Similar pending changes as one row: "17 similar cycles overnight · Gas
+ * meter". */
+export interface PendingGroup {
+  id: string;
+  count: number;
+  /** Its changes, oldest first. */
+  item_ids: string[];
+  entity_ids: string[];
+  start: number;
+  end: number;
+  /** Each meter's total over them, and its unit. */
+  amounts: Record<string, number>;
+  units: Record<string, string>;
+  /** "overnight", "in the morning", … or "". */
+  period: string;
+  title: string;
+  /** What they cost together; `priced` of them had a price. */
+  cost: { total: number; currency: string; priced: number } | null;
+  /** The best guess most of them share. */
+  guess: string | null;
+}
+
 export interface Watched {
   entity_id: string;
   enabled: boolean;

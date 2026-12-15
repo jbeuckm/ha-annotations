@@ -50,6 +50,10 @@ CONF_MARK_ENTITIES = "mark_entities"
 CONF_MARK_LABEL = "mark_label"
 
 # Prompts are opt-in; an install that saved its options keeps its choice.
+# Whether "What was that?" prompts are on in a new install: the one place
+# this default lives (the options flow, the prompter and the panel all read
+# it). Whether the panel shows the tab while they are off is the panel's
+# SHOW_QUEUE_TAB_WHEN_OFF (src/panel.ts).
 DEFAULT_DETECT = False
 DEFAULT_QUICK_LABELS = True
 DEFAULT_THROTTLE_MINUTES = 30

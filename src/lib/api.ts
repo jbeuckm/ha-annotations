@@ -21,6 +21,7 @@ import type {
   HistoryPoint,
   Library,
   PendingChange,
+  PendingGroup,
   SpanProposal,
   Suggestion,
   UnlabeledChange,
@@ -147,6 +148,51 @@ export async function fetchPending(hass: HassLike): Promise<PendingChange[]> {
     type: `${DOMAIN}/pending`,
   });
   return result.pending ?? [];
+}
+
+/** The queue: open prompts, and runs of similar ones as groups. */
+export async function fetchQueue(
+  hass: HassLike
+): Promise<{ pending: PendingChange[]; groups: PendingGroup[] }> {
+  const result = await send<{
+    pending?: PendingChange[];
+    groups?: PendingGroup[];
+  }>(hass, { type: `${DOMAIN}/pending` });
+  return { pending: result.pending ?? [], groups: result.groups ?? [] };
+}
+
+/** "Label all like this": one annotation per prompt. Returns them (each
+ * with its `pending_id`) and every prompt that closed, for Undo. */
+export async function answerMany(
+  hass: HassLike,
+  pendingIds: string[],
+  label: string
+): Promise<{
+  annotations: (Annotation & { pending_id: string })[];
+  closed: string[];
+}> {
+  const result = await send<{
+    annotations?: (Annotation & { pending_id: string })[];
+    closed?: string[];
+  }>(hass, {
+    type: `${DOMAIN}/answer_many`,
+    pending_ids: pendingIds,
+    label: label.trim(),
+  });
+  return { annotations: result.annotations ?? [], closed: result.closed ?? [] };
+}
+
+/** Undo "label all": delete those annotations and reopen those prompts. */
+export async function undoAnswers(
+  hass: HassLike,
+  annotationIds: string[],
+  pendingIds: string[]
+): Promise<void> {
+  await send(hass, {
+    type: `${DOMAIN}/undo_answers`,
+    annotation_ids: annotationIds,
+    pending_ids: pendingIds,
+  });
 }
 
 export function answerPending(

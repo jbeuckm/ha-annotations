@@ -755,6 +755,22 @@ class AnnotationStore:
             )
         return cursor.rowcount > 0
 
+    def reopen_pending(self, pending_ids: list[str]) -> list[str]:
+        """Undo answers: back to open (answered or closed by an annotation
+        that was then deleted). Dismissed ones stay dismissed. Returns the
+        ids reopened."""
+        reopened = []
+        with closing(self._connect()) as conn, conn:
+            for pending_id in pending_ids:
+                cursor = conn.execute(
+                    "UPDATE pending SET status = 'open' WHERE id = ? AND "
+                    "status IN ('answered', 'annotated')",
+                    (pending_id,),
+                )
+                if cursor.rowcount:
+                    reopened.append(pending_id)
+        return reopened
+
     def expire_pending(self, before_ms: int) -> int:
         with closing(self._connect()) as conn, conn:
             cursor = conn.execute("DELETE FROM pending WHERE end_ms < ?", (before_ms,))
