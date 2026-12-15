@@ -20,6 +20,7 @@ import {
 import type { HassLike, Totals, TotalsPeriod, TotalsRow } from "../lib/types";
 import { noCost, noCostStyles } from "./no-cost";
 import { meterColor, type MeterKind } from "../lib/meters";
+import { weatherLines } from "../lib/weather";
 import { buttonStyles } from "./shared-styles";
 
 const DAY = 86_400_000;
@@ -276,6 +277,27 @@ export class AnnotationsTotals extends LitElement {
       }
       .used-inline {
         display: none;
+      }
+      .weather {
+        margin: 8px 0;
+        padding: 8px 16px;
+        border-radius: var(--ha-card-border-radius, 12px);
+        border: 1px solid var(--divider-color, #ddd);
+      }
+      .weather h3 {
+        margin: 4px 0;
+        font-size: 1em;
+        font-weight: 500;
+      }
+      .weather ul {
+        margin: 4px 0;
+        padding-left: 18px;
+      }
+      .weather p {
+        margin: 4px 0;
+      }
+      .weather-sentence {
+        font-weight: 500;
       }
       .headline {
         margin: 12px 0 4px;
@@ -948,6 +970,35 @@ export class AnnotationsTotals extends LitElement {
     </section>`;
   }
 
+  /** Outdoor temperature beside the totals: heating or cooling degree-days
+   * this period and the last, and use per degree-day. */
+  private _weather(t: Totals) {
+    const hass = this.hass!;
+    const found = weatherLines(
+      t.weather,
+      (id) => entityName(hass, id),
+      `${this._lastText()}${t.so_far ? " by now" : ""}`,
+      hass.locale?.language
+    );
+    if (!found) return nothing;
+    return html`<section class="weather" aria-label="Weather">
+      <h3>Weather</h3>
+      ${found.missing
+        ? html`<p class="muted weather-missing">${found.missing}</p>`
+        : html`<ul class="weather-lines">
+              ${found.seasons.map(
+                (line) => html`<li class="weather-season">${line}</li>`
+              )}
+              ${found.meters.map(
+                (line) => html`<li class="weather-meter">${line}</li>`
+              )}
+            </ul>
+            ${found.sentences.map(
+              (line) => html`<p class="weather-sentence">${line}</p>`
+            )}`}
+    </section>`;
+  }
+
   render() {
     if (!this.hass) return nothing;
     const t = this._totals;
@@ -977,7 +1028,7 @@ export class AnnotationsTotals extends LitElement {
                 ? "Costs are at the Energy dashboard's prices when each happened (grid price for electricity)."
                 : "Set prices in the Energy dashboard to see costs."}
             </p>
-            ${this._headline(t)}
+            ${this._headline(t)} ${this._weather(t)}
             ${t.rows.length
               ? html`${this._chart(t, chartMetric(t, locale))}
                   <table>

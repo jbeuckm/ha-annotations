@@ -1327,6 +1327,9 @@ async def async_totals(
         (current.get(UNLABELED_KEY) or {}).pop("meters", None) or {},
         (previous.get(UNLABELED_KEY) or {}).pop("meters", None) or {},
     )
+    weather = None
+    if not label:
+        weather = await _async_totals_weather(hass, pricer, meters, window, before)
     return {
         "period": period,
         "start": window[0],
@@ -1342,7 +1345,42 @@ async def async_totals(
         "priced": bool(pricer.sources),
         "rows": compare_rows(current, previous),
         "meters": meters,
+        "weather": weather,
     }
+
+
+async def _async_totals_weather(
+    hass: HomeAssistant,
+    pricer: Pricer,
+    meters: list[dict[str, Any]],
+    window: tuple[int, int],
+    before: tuple[int, int],
+) -> dict[str, Any] | None:
+    """Degree-days this period and the last, and each heating or cooling
+    meter's whole use per degree-day (see `weather.async_weather`)."""
+    from .weather import async_weather  # noqa: PLC0415
+
+    found = [
+        {
+            "entity_id": m["entity_id"],
+            "kind": m["kind"],
+            "unit": m["unit"],
+            "now": (m["now"] or {}).get("amount"),
+            "then": (m["previous"] or {}).get("amount"),
+        }
+        for m in meters
+    ]
+    names = {
+        m["entity_id"]: str(
+            pricer.attributes(m["entity_id"]).get("friendly_name") or m["entity_id"]
+        )
+        for m in meters
+    }
+    try:
+        return await async_weather(hass, window, before, found, names)
+    except (*_ERRORS, ImportError, RuntimeError) as err:
+        _LOGGER.debug("No weather for Totals: %s", err)
+        return None
 
 
 COMPARE = ("previous", "elapsed")

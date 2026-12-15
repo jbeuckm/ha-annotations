@@ -82,6 +82,9 @@ def async_register(hass: HomeAssistant) -> None:
         ws_forget,
         ws_set_prompt,
         ws_set_price_meter,
+        ws_weather,
+        ws_set_weather,
+        ws_outdoor_temperature,
         ws_options,
         ws_set_options,
         ws_datapoints_status,
@@ -769,6 +772,105 @@ async def ws_set_price_meter(
         connection.send_error(msg["id"], "invalid", str(err))
         return
     connection.send_result(msg["id"], {"price_meters": found})
+
+
+# ── weather context ──────────────────────────────────────────────────────
+
+
+async def _weather(hass: HomeAssistant) -> dict[str, Any]:
+    from .weather import async_settings  # noqa: PLC0415
+
+    found = await async_settings(hass)
+    found["candidates"] = sorted(
+        s.entity_id
+        for s in hass.states.async_all()
+        if s.entity_id.startswith("weather.")
+        or (
+            s.entity_id.startswith("sensor.")
+            and s.attributes.get("device_class") == "temperature"
+        )
+    )
+    return found
+
+
+@websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/weather"})
+@websocket_api.async_response
+async def ws_weather(hass: HomeAssistant, connection, msg: dict[str, Any]) -> None:
+    """The outdoor temperature source (as set, found and used), the
+    degree-day base, and the entities that could be the source."""
+    await _run(connection, msg, _weather(hass), "weather")
+
+
+async def _set_weather(hass: HomeAssistant, msg: dict) -> dict[str, Any]:
+    from .weather import AUTO, NONE, async_set_settings  # noqa: PLC0415
+
+    source = msg.get("source")
+    if source is not None and source not in (AUTO, NONE):
+        state = hass.states.get(source)
+        if state is None or not (
+            source.startswith("weather.")
+            or state.attributes.get("device_class") == "temperature"
+        ):
+            raise HomeAssistantError(f"Not a temperature: {source}")
+    await async_set_settings(
+        hass,
+        source=source,
+        base=msg.get("base"),
+        clear_base="base" in msg and msg["base"] is None,
+    )
+    return await _weather(hass)
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{DOMAIN}/set_weather",
+        # "auto", "none" or an entity id.
+        vol.Optional("source"): str,
+        # The degree-day base in the home's unit; None for the default.
+        vol.Optional("base"): vol.Any(
+            None, vol.All(vol.Coerce(float), vol.Range(min=-40, max=120))
+        ),
+    }
+)
+@websocket_api.require_admin
+@websocket_api.async_response
+async def ws_set_weather(hass: HomeAssistant, connection, msg: dict[str, Any]) -> None:
+    """Pick the outdoor temperature (or automatic, or none) and the base."""
+    await _run(connection, msg, _set_weather(hass, msg), "weather")
+
+
+async def _outdoor(hass: HomeAssistant, start_ms: int, end_ms: int) -> dict:
+    from .weather import async_settings, async_temperatures  # noqa: PLC0415
+
+    settings = await async_settings(hass)
+    entity_id = settings["entity_id"]
+    if not entity_id:
+        return {"entity_id": None, "unit": settings["unit"], "points": []}
+    points = await async_temperatures(
+        hass, entity_id, start_ms, end_ms, settings["unit"]
+    )
+    return {
+        "entity_id": entity_id,
+        "unit": settings["unit"],
+        "points": [[int(t), v] for t, v in points if v is not None],
+    }
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{DOMAIN}/outdoor_temperature",
+        vol.Required("start_ms"): int,
+        vol.Required("end_ms"): int,
+    }
+)
+@websocket_api.async_response
+async def ws_outdoor_temperature(
+    hass: HomeAssistant, connection, msg: dict[str, Any]
+) -> None:
+    """The outdoor temperature's readings over a span, for the charts' faint
+    line: a sensor's hourly statistics (or states), a weather entity's
+    temperature attribute."""
+    await _run(connection, msg, _outdoor(hass, msg["start_ms"], msg["end_ms"]), None)
 
 
 @websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/options"})

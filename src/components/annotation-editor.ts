@@ -62,6 +62,7 @@ import {
 import { rankEntities, type EntityGroup } from "../lib/rank";
 import "./star-button";
 import { fetchCompare, type Against, type CompareResult } from "../lib/api";
+import { weatherLines } from "../lib/weather";
 import {
   AGAINST,
   againstName,
@@ -1119,6 +1120,27 @@ export class AnnotationEditor extends LitElement {
               hass.locale?.language
             ) || "no change to compare"}</span
           >`
+        : nothing}
+      ${against && found?.weather
+        ? (() => {
+            const lines = weatherLines(
+              found.weather,
+              (id) => entityName(hass, id),
+              againstShort(against).replace(/^vs /, ""),
+              hass.locale?.language
+            );
+            const text = lines?.missing
+              ? [lines.missing]
+              : lines?.sentences.length
+                ? lines.sentences
+                : (lines?.seasons ?? []);
+            return text.map(
+              (t) =>
+                html`<span class="muted compare-row compare-weather"
+                  >${t}</span
+                >`
+            );
+          })()
         : nothing}
       ${against && found
         ? found.rows.map((row) => {

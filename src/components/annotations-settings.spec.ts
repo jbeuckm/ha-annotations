@@ -335,4 +335,72 @@ describe("annotations-settings", () => {
     )!;
     expect(ask.disabled).toBe(true);
   });
+
+  it("picks the outdoor temperature and the degree-day base", async () => {
+    let weather = {
+      source: "auto",
+      entity_id: "sensor.outdoor",
+      detected: "sensor.outdoor",
+      base: 65,
+      base_set: false,
+      unit: "°F",
+      default_base: 65,
+      candidates: ["sensor.outdoor", "weather.home"],
+    };
+    const { hass, sendMessagePromise } = fakeHass({
+      "annotations/watched": () => ({ watched: [] }),
+      "annotations/weather": () => ({ weather }),
+      "annotations/set_weather": (msg) => {
+        weather = {
+          ...weather,
+          ...(msg.source ? { source: msg.source as string } : {}),
+          ...(msg.source === "weather.home"
+            ? { entity_id: "weather.home" }
+            : {}),
+          ...(typeof msg.base === "number"
+            ? { base: msg.base, base_set: true }
+            : {}),
+        };
+        return { weather };
+      },
+    });
+    const el = document.createElement(
+      "annotations-settings"
+    ) as AnnotationsSettings;
+    el.hass = hass;
+    document.body.appendChild(el);
+    await until(() => !!el.shadowRoot?.querySelector(".weather"), "weather");
+    const root = el.shadowRoot!;
+    const select = root.querySelector<HTMLSelectElement>(
+      "select.weather-source"
+    )!;
+    expect(select.options[0].textContent!.trim()).toBe(
+      "Automatic (sensor.outdoor)"
+    );
+    expect(root.querySelector(".weather-used")!.textContent).toMatch(
+      /Using sensor.outdoor, from its hourly statistics/
+    );
+    select.value = "weather.home";
+    select.dispatchEvent(new Event("change"));
+    await until(
+      () =>
+        !!root
+          .querySelector(".weather-used")
+          ?.textContent?.includes("recorded history"),
+      "weather entity"
+    );
+    expect(sendMessagePromise).toHaveBeenCalledWith(
+      expect.objectContaining({
+        type: "annotations/set_weather",
+        source: "weather.home",
+      })
+    );
+    const input = root.querySelector<HTMLInputElement>("input.weather-base")!;
+    input.value = "60";
+    input.dispatchEvent(new Event("change"));
+    await until(() => !!root.querySelector("button.weather-default"), "base");
+    expect(sendMessagePromise).toHaveBeenCalledWith(
+      expect.objectContaining({ type: "annotations/set_weather", base: 60 })
+    );
+  });
 });

@@ -4,9 +4,12 @@ import {
   exportDatapoints,
   fetchOptions,
   fetchWatched,
+  fetchWeather,
   setOptions,
   setWatched,
+  setWeather,
   type Options,
+  type WeatherSettings,
   syncDatapoints,
 } from "../lib/api";
 import { entityName } from "../lib/format";
@@ -25,6 +28,7 @@ export class AnnotationsSettings extends LitElement {
     _syncError: { state: true },
     _busy: { state: true },
     _options: { state: true },
+    _weather: { state: true },
   };
 
   declare hass?: HassLike;
@@ -36,6 +40,8 @@ export class AnnotationsSettings extends LitElement {
   declare _busy: boolean;
   /** Starter guesses and prompts, or null until loaded (or unavailable). */
   declare _options: Options | null;
+  /** The outdoor temperature source and degree-day base. */
+  declare _weather: WeatherSettings | null;
   private _started = false;
 
   constructor() {
@@ -46,6 +52,7 @@ export class AnnotationsSettings extends LitElement {
     this._syncError = "";
     this._busy = false;
     this._options = null;
+    this._weather = null;
   }
 
   static styles = [
@@ -115,15 +122,17 @@ export class AnnotationsSettings extends LitElement {
   async refresh(): Promise<void> {
     if (!this.hass) return;
     const hass = this.hass;
-    const [watched, sync, options] = await Promise.all([
+    const [watched, sync, options, weather] = await Promise.all([
       fetchWatched(hass),
       datapointsStatus(hass).catch((err: unknown) => {
         this._syncError = `Could not check sync with Data Points: ${errorText(err)}`;
         return null;
       }),
       fetchOptions(hass).catch(() => null),
+      fetchWeather(hass).catch(() => null),
     ]);
     this._options = options;
+    this._weather = weather;
     if (options) this._announce(options);
     this._watched = watched;
     this._sync = sync;
@@ -205,6 +214,88 @@ export class AnnotationsSettings extends LitElement {
     </section>`;
   }
 
+  /** Weather context: which temperature is outdoors, and the base for
+   * degree-days. */
+  private _weatherSection(admin: boolean) {
+    const hass = this.hass!;
+    const w = this._weather;
+    if (!w) return nothing;
+    const found = w.detected ? entityName(hass, w.detected) : "";
+    const set = async (changes: { source?: string; base?: number | null }) => {
+      try {
+        this._weather = await setWeather(hass, changes);
+        this._message = "";
+      } catch (err) {
+        this._message = errorText(err);
+      }
+    };
+    return html`<section class="weather">
+      <h3>Outdoor temperature</h3>
+      <p class="muted">
+        For heating and cooling degree-days in Totals and Compare, and the faint
+        outdoor line on the charts (⋮ → Show outdoor temperature).
+      </p>
+      <label
+        >Outdoor temperature
+        <select
+          class="weather-source"
+          aria-label="Outdoor temperature"
+          ?disabled=${!admin}
+          @change=${(e: Event) =>
+            void set({ source: (e.target as HTMLSelectElement).value })}
+        >
+          <option value="auto" ?selected=${w.source === "auto"}>
+            ${found ? `Automatic (${found})` : "Automatic (none found)"}
+          </option>
+          ${(w.candidates ?? []).map(
+            (id) =>
+              html`<option value=${id} ?selected=${w.source === id}>
+                ${entityName(hass, id)}${id.startsWith("weather.")
+                  ? " (weather)"
+                  : ""}
+              </option>`
+          )}
+          <option value="none" ?selected=${w.source === "none"}>None</option>
+        </select></label
+      >
+      <p class="muted weather-used">
+        ${w.entity_id
+          ? w.entity_id.startsWith("weather.")
+            ? `Using ${entityName(hass, w.entity_id)}'s temperature, from its recorded history (kept as long as the recorder keeps history).`
+            : `Using ${entityName(hass, w.entity_id)}, from its hourly statistics where it has them.`
+          : w.source === "none"
+            ? "Off: no degree-days or outdoor line."
+            : "No outdoor temperature found: pick one above. Automatic takes the one temperature sensor named or placed outdoor or outside, or a single weather entity."}
+      </p>
+      <label
+        >Degree-day base
+        <input
+          type="number"
+          class="weather-base"
+          step="0.5"
+          aria-label="Degree-day base temperature"
+          ?disabled=${!admin}
+          .value=${String(w.base)}
+          @change=${(e: Event) => {
+            const raw = (e.target as HTMLInputElement).value.trim();
+            void set({ base: raw === "" ? null : Number(raw) });
+          }}
+        />
+        ${w.unit}</label
+      >
+      ${w.base_set && admin
+        ? html`<button
+            class="quiet weather-default"
+            @click=${() => void set({ base: null })}
+          >
+            Use ${w.default_base} ${w.unit}
+          </button>`
+        : html`<span class="muted"
+            >(the usual ${w.default_base} ${w.unit})</span
+          >`}
+    </section>`;
+  }
+
   async syncNow(): Promise<void> {
     if (!this.hass) return;
     this._busy = true;
@@ -275,7 +366,7 @@ export class AnnotationsSettings extends LitElement {
     const admin = hass.user?.is_admin !== false;
     // The per-entity choices only matter while prompts are on.
     const asking = this._options?.detect !== false;
-    return html`${this._suggestions(admin)}
+    return html`${this._suggestions(admin)} ${this._weatherSection(admin)}
       <section>
         <h3>"What was that?" prompts per entity</h3>
         <p class="muted">

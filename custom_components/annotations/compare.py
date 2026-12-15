@@ -224,6 +224,7 @@ async def async_compare(
 
         chosen = (await _costs.async_price_meters(hass)).get(label_key(label))
     total = counted_total(rows, pricer, chosen)
+    weather = await _async_compare_weather(hass, pricer, rows, window, before)
     return {
         "start": window[0],
         "end": window[1],
@@ -234,7 +235,41 @@ async def async_compare(
         "currency": pricer.currency,
         "rows": rows,
         "total": total,
+        "weather": weather,
     }
+
+
+async def _async_compare_weather(hass, pricer, rows, window, before):
+    """Degree-days in both intervals and use per degree-day for the meters
+    compared ("12% more gas, but 20% colder: 7% less per degree-day")."""
+    from . import costs as _costs  # noqa: PLC0415
+    from .usage import is_power  # noqa: PLC0415
+    from .weather import async_weather  # noqa: PLC0415
+
+    meters, names = [], {}
+    for item in rows:
+        if item["kind"] not in ("meter", "power"):
+            continue
+        attrs = pricer.attributes(item["entity_id"])
+        kind = (
+            "electricity"
+            if is_power(attrs)
+            else _costs.meter_kind(pricer.source_for(item["entity_id"]), attrs)
+        )
+        meters.append(
+            {
+                "entity_id": item["entity_id"],
+                "kind": kind,
+                "unit": item["unit"],
+                "now": item["now"].get("amount"),
+                "then": item["then"].get("amount"),
+            }
+        )
+        names[item["entity_id"]] = str(attrs.get("friendly_name") or item["entity_id"])
+    try:
+        return await async_weather(hass, window, before, meters, names)
+    except (*_costs._ERRORS, ImportError, RuntimeError):  # noqa: SLF001
+        return None
 
 
 def counted_total(rows: list[dict[str, Any]], pricer, chosen: str | None):

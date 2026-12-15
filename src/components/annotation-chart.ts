@@ -169,6 +169,8 @@ export class AnnotationChart extends LitElement {
     plotHeight: { type: Number, attribute: "plot-height" },
     color: {},
     ghostName: { attribute: false },
+    outdoor: { attribute: false },
+    outdoorUnit: { attribute: false },
     unitPrice: { attribute: false },
     flash: { attribute: false },
     _drag: { state: true },
@@ -215,6 +217,10 @@ export class AnnotationChart extends LitElement {
   /** What the faint past line or bars are ("Last week, same time"), for
    * the chart's two-item legend. */
   declare ghostName: string;
+  /** The outdoor temperature, drawn faintly on its own right-hand axis
+   * (the timeline's ⋮ → Show outdoor temperature); [] for none. */
+  declare outdoor: HistoryPoint[];
+  declare outdoorUnit: string;
   /** About what one unit costs now, for the live cost while dragging. */
   declare unitPrice: { price: number; currency: string } | null;
   /** An annotation just saved: drawn highlighted for a moment. */
@@ -262,6 +268,8 @@ export class AnnotationChart extends LitElement {
     this.plotHeight = DEFAULT_PLOT;
     this.color = "var(--primary-color, #03a9f4)";
     this.ghostName = "";
+    this.outdoor = [];
+    this.outdoorUnit = "";
     this.unitPrice = null;
     this.flash = null;
     this._drag = null;
@@ -289,6 +297,22 @@ export class AnnotationChart extends LitElement {
     svg:focus-visible {
       outline: 2px solid var(--primary-color, #03a9f4);
       outline-offset: 2px;
+    }
+    /* The outdoor temperature: faint, dotted, on its own right axis. */
+    .outdoor {
+      fill: none;
+      stroke: var(--secondary-text-color, #777);
+      stroke-opacity: 0.55;
+      stroke-width: 1.25;
+      stroke-dasharray: 1 3;
+      stroke-linecap: round;
+      vector-effect: non-scaling-stroke;
+      pointer-events: none;
+    }
+    .outdoor-value {
+      fill: var(--secondary-text-color, #777);
+      font-size: 10px;
+      opacity: 0.8;
     }
     /* The past interval: the same hue, muted and dashed. */
     .ghost {
@@ -1848,6 +1872,68 @@ export class AnnotationChart extends LitElement {
     </g>`;
   }
 
+  /** The outdoor line's own scale, beside the meter's: its path and a few
+   * labeled ticks for the right edge. Null without readings in view. */
+  private _outdoorAxis(): {
+    path: string;
+    ticks: { y: number; label: string }[];
+  } | null {
+    if (!this.outdoor?.length) return null;
+    const axis = valueAxis(
+      this.outdoor,
+      this.range,
+      this._strip,
+      this.plotHeight,
+      {
+        language: this.time.language,
+      }
+    );
+    if (!axis) return null;
+    const path = linePath(
+      this.outdoor,
+      this.range,
+      this._pw,
+      this._h,
+      0,
+      axis.y
+    );
+    if (!path) return null;
+    // Three or four labels: enough to read it, not a second grid.
+    const every = Math.max(1, Math.ceil(axis.ticks.length / 4));
+    const ticks = axis.ticks
+      .filter((_t, i) => i % every === 0)
+      .map((t) => ({ y: t.y, label: `${t.label}°` }));
+    return { path, ticks };
+  }
+
+  private _renderOutdoorAxis(
+    outdoor: { ticks: { y: number; label: string }[] } | null
+  ) {
+    if (!outdoor) return nothing;
+    const right = this._width - 2;
+    return svg`<g class="outdoor-axis" aria-hidden="true">
+      <text class="outdoor-value outdoor-unit" x=${right} y=${this._strip - 6} text-anchor="end">Outdoor ${this.outdoorUnit}</text>
+      ${outdoor.ticks.map(
+        (t) =>
+          svg`<text class="outdoor-value" x=${right} y=${t.y + 3.5} text-anchor="end">${t.label}</text>`
+      )}
+    </g>`;
+  }
+
+  /** "Outdoor 41 °F" in the readout while the line is shown. */
+  private _outdoorAt(ms: number) {
+    if (!this.outdoor?.length) return nothing;
+    const value = valueAt(this.outdoor, ms);
+    if (value === undefined) return nothing;
+    return html`<div class="muted outdoor-readout">
+      Outdoor
+      ${value.toLocaleString(this.time.language, {
+        maximumFractionDigits: 0,
+      })}
+      ${this.outdoorUnit}
+    </div>`;
+  }
+
   private _renderReadout() {
     const cursor = this._cursor;
     if (!cursor || !this._layout) return { line: nothing, box: nothing };
@@ -1885,6 +1971,7 @@ export class AnnotationChart extends LitElement {
       >
         ${what ? html`<div class="what">${what}</div>` : nothing}
         <div class="muted">${when}</div>
+        ${this._outdoorAt(cursor.ms)}
         ${zoomable
           ? html`<button
               class="zoom-to"
@@ -1988,6 +2075,7 @@ export class AnnotationChart extends LitElement {
         : layout.values && !layout.buckets && this.ghost.length
           ? linePath(this.ghost, this.range, pw, this._h, 0, layout.values.y)
           : "";
+    const outdoor = this._outdoorAxis();
     const drag = this._drag;
     const readout = this._renderReadout();
     const name = this.names?.[this.entityId] ?? this.entityId;
@@ -2016,7 +2104,7 @@ export class AnnotationChart extends LitElement {
           if (this._cursor?.via === "key") this._cursor = null;
         }}
       >
-        ${this._renderValues(layout.values)}
+        ${this._renderValues(layout.values)} ${this._renderOutdoorAxis(outdoor)}
         <g transform="translate(${GUTTER} 0)">
           ${this._general(strip, this.plotHeight)} ${this._renderAxes(layout)}
           ${layout.clusters.map((cl) =>
@@ -2040,6 +2128,9 @@ export class AnnotationChart extends LitElement {
               ? svg`<path class="line" d=${path}></path>`
               : svg`<text class="empty" x="8" y=${strip + this.plotHeight / 2}>No numeric history in this period</text>`}
           ${ghost ? svg`<path class="ghost" d=${ghost}></path>` : nothing}
+          ${outdoor
+            ? svg`<path class="outdoor" d=${outdoor.path}></path>`
+            : nothing}
           ${layout.dots.map(
             ([t, v]) =>
               svg`<circle class="dot" cx=${xOf(t, this.range, pw)} cy=${layout.values?.y(v) ?? 0} r="2.5"></circle>`

@@ -805,3 +805,62 @@ describe("Totals headline, like for like", () => {
     expect([5, 6]).toContain(new Date(Number(msg.end_ms)).getUTCHours());
   });
 });
+
+describe("annotations-totals weather", () => {
+  it("shows heating degree-days and gas per degree-day beside the totals", async () => {
+    const { el } = await mount({
+      ...TOTALS,
+      weather: {
+        entity_id: "sensor.out",
+        unit: "°F",
+        base: 65,
+        season: "heating",
+        now: { hdd: 120, cdd: 0, hours: 168, of_hours: 168, mean: 48 },
+        then: { hdd: 100, cdd: 0, hours: 168, of_hours: 168, mean: 51 },
+        per_degree_day: [
+          {
+            entity_id: "sensor.gas",
+            kind: "gas",
+            unit: "ft³",
+            per: "hdd",
+            now: 9.333,
+            then: 10,
+            change: { abs: -0.667, pct: -6.7 },
+          },
+        ],
+        sentences: ["12% more gas, but 20% colder: 7% less per degree-day."],
+        missing: null,
+      },
+    });
+    const w = el.shadowRoot!.querySelector(".weather")!;
+    const t = (w.textContent ?? "").replace(/\s+/g, " ");
+    expect(t).toContain(
+      "Heating degree-days: 120 (avg 48 °F) vs 100 (avg 51 °F)"
+    );
+    expect(t).toContain("20% colder");
+    expect(t).toContain("Gas: 9.33 ft³ per heating degree-day vs 10 (7% less)");
+    expect(w.querySelector(".weather-sentence")!.textContent).toBe(
+      "12% more gas, but 20% colder: 7% less per degree-day."
+    );
+  });
+
+  it("says plainly when there is no outdoor temperature", async () => {
+    const { el } = await mount({
+      ...TOTALS,
+      weather: {
+        entity_id: null,
+        unit: "",
+        base: 65,
+        season: null,
+        now: null,
+        then: null,
+        per_degree_day: [],
+        sentences: [],
+        missing: "no_source",
+      },
+    });
+    expect(
+      el.shadowRoot!.querySelector(".weather-missing")!.textContent
+    ).toContain("No outdoor temperature: pick one in Settings");
+  });
+});

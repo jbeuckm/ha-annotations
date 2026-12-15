@@ -106,8 +106,10 @@ import {
   viewsImported,
   type SavedView,
 } from "../lib/picker";
+import { weatherLines } from "../lib/weather";
 import {
   fetchCompare,
+  fetchOutdoor,
   fetchStatistics,
   fetchViews,
   storeViews,
@@ -180,6 +182,8 @@ export class AnnotationsTimeline extends LitElement {
     _recentOpen: { state: true },
     _compare: { state: true },
     _compared: { state: true },
+    _showOutdoor: { state: true },
+    _outdoor: { state: true },
     _ghost: { state: true },
   };
 
@@ -247,6 +251,10 @@ export class AnnotationsTimeline extends LitElement {
    * null. A custom one has its start. */
   declare _compare: { against: Against; start?: number } | null;
   declare _compared: CompareResult | null;
+  /** The faint outdoor temperature line on meter charts (⋮ menu; off
+   * until asked, remembered in this browser). */
+  declare _showOutdoor: boolean;
+  declare _outdoor: { points: HistoryPoint[]; unit: string } | null;
   /** Each chart's past interval, moved into the period shown. */
   declare _ghost: Record<string, HistoryPoint[]>;
   /** What the open editor holds now (after Snap, a tick): its span, meters
@@ -309,6 +317,8 @@ export class AnnotationsTimeline extends LitElement {
     this._recentOpen = false;
     this._compare = null;
     this._compared = null;
+    this._showOutdoor = false;
+    this._outdoor = null;
     this._ghost = {};
   }
 
@@ -425,6 +435,13 @@ export class AnnotationsTimeline extends LitElement {
       :host(:fullscreen) {
         overflow: auto;
         background: var(--card-background-color, #fff);
+      }
+      .compare-weather {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 4px 16px;
+        padding: 4px 16px;
+        font-size: 0.92em;
       }
       .focus-bar {
         display: flex;
@@ -989,6 +1006,7 @@ export class AnnotationsTimeline extends LitElement {
         changes?: boolean;
         rate?: string[];
         totals?: string[];
+        outdoor?: boolean;
       } | null;
       this._hint = window.localStorage.getItem(HINT_KEY) === null;
       if (!saved) return;
@@ -999,6 +1017,7 @@ export class AnnotationsTimeline extends LitElement {
       this._removed = saved.removed ?? [];
       this._order = saved.order ?? [];
       this._showChanges = saved.changes === true;
+      this._showOutdoor = saved.outdoor === true;
     } catch {
       // Storage unavailable or not ours: start fresh.
     }
@@ -1015,6 +1034,7 @@ export class AnnotationsTimeline extends LitElement {
           order: this._order.slice(-50),
           changes: this._showChanges,
           totals: this._totals,
+          outdoor: this._showOutdoor,
         })
       );
     } catch {
@@ -1469,6 +1489,7 @@ export class AnnotationsTimeline extends LitElement {
       if (reload !== this._reloads) return;
       this._history = history;
       void this._loadPrices(rows);
+      void this._loadOutdoor({ from, to });
     } finally {
       if (reload === this._reloads) this._loading = false;
     }
@@ -1545,6 +1566,33 @@ export class AnnotationsTimeline extends LitElement {
       this._ghost = {};
     }
   }
+
+  /** The outdoor temperature over what is fetched, while its line is on. */
+  private async _loadOutdoor(
+    range: Range | null = this._fetched
+  ): Promise<void> {
+    const hass = this.hass;
+    if (!hass || !this._showOutdoor || !range) {
+      this._outdoor = null;
+      return;
+    }
+    const ask = ++this._outdoors;
+    try {
+      const found = await fetchOutdoor(
+        hass,
+        range.from,
+        Math.min(range.to, Date.now())
+      );
+      if (ask !== this._outdoors) return;
+      this._outdoor = found.entity_id
+        ? { points: found.points, unit: found.unit }
+        : { points: [], unit: "" };
+    } catch {
+      if (ask === this._outdoors) this._outdoor = null;
+    }
+  }
+
+  private _outdoors = 0;
 
   /** Compare the period with a past one (null: stop comparing). */
   compareWith(choice: { against: Against; start?: number } | null): void {
@@ -1641,12 +1689,37 @@ export class AnnotationsTimeline extends LitElement {
         : againstShort(against);
   }
 
-  /** "vs last week: 12 ft³ more (up 18%) · $0.13 more" on a row. */
+  /** Beside a comparison of a day or more: the weather, "12% more gas,
+   * but 20% colder: 7% less per degree-day", or why there is none. */
+  private _compareWeather() {
+    const hass = this.hass;
+    const found = this._compared;
+    if (!hass || !this._compare || !found?.weather) return nothing;
+    const lines = weatherLines(
+      found.weather,
+      (id) => entityName(hass, id),
+      this._againstShort(this._compare.against).replace(/^vs /, ""),
+      hass.locale?.language
+    );
+    if (!lines) return nothing;
+    const text = lines.missing
+      ? [lines.missing]
+      : lines.sentences.length
+        ? lines.sentences
+        : lines.seasons;
+    if (!text.length) return nothing;
+    return html`<div class="compare-weather muted" role="note">
+      ${text.map((t) => html`<span>${t}</span>`)}
+    </div>`;
+  }
+
+  /** "vs last week: 12 ft³ more (up 18%) · $0.13 more" on a row. Each
+   * chart is its meter's own figure, whichever would price a label. */
   private _compareNote(id: string) {
     const hass = this.hass;
     const row = this._compared?.rows.find((r) => r.entity_id === id);
     if (!hass || !this._compare || !row) return nothing;
-    const text = diffText(row, hass.locale?.language);
+    const text = diffText(row, hass.locale?.language, true);
     if (!text && noReadings(row.then, row))
       // Said, not left out: the past interval had nothing to compare.
       return html`<span class="compare-note none"
@@ -2787,6 +2860,20 @@ export class AnnotationsTimeline extends LitElement {
           void this._loadChanges();
         },
       },
+      ...(this.entities || !all.length
+        ? []
+        : [
+            {
+              text: "Show outdoor temperature",
+              cls: "outdoor",
+              checked: this._showOutdoor,
+              action: () => {
+                this._showOutdoor = !this._showOutdoor;
+                this._saveRows();
+                void this._loadOutdoor();
+              },
+            },
+          ]),
       {
         text: "How to annotate",
         action: () => (this._hint = true),
@@ -2896,6 +2983,7 @@ export class AnnotationsTimeline extends LitElement {
         </nav>
         ${this._renderSaved()}
       </div>
+      ${this._compareWeather()}
       ${focus
         ? html`<div class="focus-bar">
             <button class="back" @click=${() => this.focusOn(null)}>
@@ -3013,6 +3101,11 @@ export class AnnotationsTimeline extends LitElement {
                     colorScheme(hass) === "dark"
                   )}
                   .ghostName=${this._ghostName()}
+                  .outdoor=${this._showOutdoor &&
+                  !/°|^K$/.test(entityUnit(hass, id))
+                    ? (this._outdoor?.points ?? [])
+                    : []}
+                  .outdoorUnit=${this._outdoor?.unit ?? ""}
                   .unitPrice=${this._prices[id] ?? null}
                   .flash=${this._flash}
                   .time=${time}

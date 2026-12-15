@@ -485,3 +485,33 @@ describe("annotation-chart, the line under it", () => {
     expect(said).not.toMatch(/^0 /);
   });
 });
+
+describe("annotation-chart outdoor temperature", () => {
+  it("draws the outdoor line on its own labeled right axis, only when given", async () => {
+    const chart = document.createElement("annotation-chart") as AnnotationChart;
+    chart.entityId = "sensor.power";
+    chart.range = { from: 0, to: 120 * M };
+    chart.points = POINTS;
+    chart.unit = "W";
+    document.body.appendChild(chart);
+    await chart.updateComplete;
+    expect(chart.shadowRoot!.querySelector("path.outdoor")).toBeNull();
+    expect(chart.shadowRoot!.querySelector(".outdoor-axis")).toBeNull();
+    chart.outdoor = [
+      [0, 30],
+      [60 * M, 34],
+      [120 * M, 41],
+    ];
+    chart.outdoorUnit = "°F";
+    await chart.updateComplete;
+    expect(chart.shadowRoot!.querySelector("path.outdoor")).not.toBeNull();
+    const axis = chart.shadowRoot!.querySelector(".outdoor-axis")!;
+    expect(axis.querySelector(".outdoor-unit")!.textContent).toBe("Outdoor °F");
+    const labels = [
+      ...axis.querySelectorAll(".outdoor-value:not(.outdoor-unit)"),
+    ];
+    expect(labels.length).toBeGreaterThan(1);
+    expect(labels.length).toBeLessThanOrEqual(4);
+    expect(labels.every((l) => l.textContent!.endsWith("°"))).toBe(true);
+  });
+});

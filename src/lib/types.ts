@@ -210,8 +210,8 @@ export interface PerDegreeDay {
   entity_id: string;
   kind: string | null;
   unit: string;
-  /** "hdd" or "cdd": what it is per. */
-  per: "hdd" | "cdd";
+  /** "hdd", "cdd" or "dd" (both): what it is per. */
+  per: "hdd" | "cdd" | "dd";
   now: number | null;
   then: number | null;
   change: { abs: number; pct: number | null } | null;

@@ -505,6 +505,52 @@ partial_since}` or null. No percent is given where part of a period has
 no price. Assist gets a read-only `compare` tool ("how does this week's
 gas compare with last week?").
 
+### Weather: degree-days and the outdoor temperature
+
+A cold week uses more gas. With an outdoor temperature, Totals and Compare
+say how much of a change the weather explains:
+
+- **Totals** shows a **Weather** box under the headline: heating
+  degree-days this period and the last ("Heating degree-days: 152 (avg
+  21 °F) vs 120 (avg 28 °F) last week · 27% colder"), and the use per
+  degree-day of each gas meter, and of electricity, beside the last
+  period's.
+- **Compare** (on the Timeline, and in the editor) says it in one line:
+  "12% more gas, but 20% colder: 7% less per degree-day."
+- In a hot spell it is **cooling** degree-days (and electricity per
+  cooling degree-day: air conditioning, pool pumps); in spring and autumn,
+  when neither dominates, both. Mild weather is said to be mild. Water is
+  never per degree-day.
+- **⋮ → Show outdoor temperature** on the Timeline draws a faint dotted
+  outdoor temperature line on each chart, on its own right-hand axis
+  ("Outdoor °F"), and adds it to the readout. Off until you turn it on;
+  remembered in this browser.
+
+A degree-day is a day one degree below (heating) or above (cooling) the
+**base**: 65 °F with US units, 18 °C in metric, changed in Settings. They
+are worked out hour by hour from the mean temperature in each hour, so a
+part day counts for its hours; an hour with no reading (more than three
+hours after the last one) is a gap, left out and noted ("readings for 80%
+of it"). Degree-days are shown for periods of 12 hours or more.
+
+**Which temperature.** Settings → **Outdoor temperature** picks it:
+**Automatic** (the default) takes the one temperature sensor with
+"outdoor" or "outside" in its name, entity id or area, or, with none of
+those, the only weather entity; with two candidates it picks none, and
+asks you to choose. Or pick any temperature sensor or weather entity, or
+**None**.
+
+**History.** A temperature sensor is read from its hourly statistics
+where it has them (it needs `state_class: measurement`, which most do),
+so degree-days reach back as far as long-term statistics, and from
+recorded states otherwise. A weather entity has no statistics: its
+`temperature` attribute is read from recorded history, so degree-days
+reach back only as far as the recorder keeps it (`purge_keep_days`, 10
+days by default), and not at all if the weather entity is excluded from
+the recorder. For last month or last year, use a temperature sensor
+(a template sensor of the weather entity's temperature, with
+`state_class: measurement`, works).
+
 ## Library of known changes
 
 Every label you use on an entity becomes a known change. Case doesn't
@@ -1389,7 +1435,17 @@ restart.
   `previous` and `change`; `annotations/compare`
   (`entity_ids`, `start_ms`, `end_ms`, `against`, `compare_start_ms`,
   `elapsed`, optional `label`) returns each meter's `now`, `then`,
-  `change` and `counted`, and the one price's `total`.
+  `change` and `counted`, and the one price's `total`. Both add
+  `weather` (null for spans under 12 hours): `now` and `then` degree-days
+  ({hdd, cdd, hours, of_hours, mean}), `season` (`heating`, `cooling`,
+  `both` or null), `per_degree_day` per meter, `sentences`, and `missing`
+  (`no_source` or `no_data`) when there is none.
+- **Weather:** `annotations/weather` (the outdoor temperature `source`
+  as set, `entity_id` used, `detected`, `base`, `unit`, `candidates`),
+  `annotations/set_weather` (admin; `source`: `auto`, `none` or an
+  entity id, and `base`, null for the default) and
+  `annotations/outdoor_temperature` (`start_ms`, `end_ms`: readings for
+  the charts' line).
 - **Entities:** `annotations/entities` (annotated entities, newest
   first, and the favourites), `annotations/favourites`,
   `annotations/set_favourites` (admin; `entity_id` and `favourite`, or

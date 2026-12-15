@@ -827,3 +827,65 @@ export function fetchCompare(
     end_ms: Math.round(query.end_ms),
   });
 }
+
+// ── weather context ─────────────────────────────────────────────────────
+
+/** The outdoor temperature source and the degree-day base. */
+export interface WeatherSettings {
+  /** "auto", "none" or the entity picked. */
+  source: string;
+  /** What is used: the one picked, or the one found; null for none. */
+  entity_id: string | null;
+  /** What automatic finds (one outdoor sensor, or a single weather
+   * entity); null when it isn't obvious. */
+  detected: string | null;
+  base: number;
+  base_set: boolean;
+  /** The home's unit, °F or °C. */
+  unit: string;
+  default_base: number;
+  /** Temperature sensors and weather entities that could be the source. */
+  candidates?: string[];
+}
+
+export async function fetchWeather(hass: HassLike): Promise<WeatherSettings> {
+  const result = await send<{ weather: WeatherSettings }>(hass, {
+    type: `${DOMAIN}/weather`,
+  });
+  return result.weather;
+}
+
+/** Set the source ("auto", "none" or an entity) or the base (null: the
+ * default). Admin. */
+export async function setWeather(
+  hass: HassLike,
+  changes: { source?: string; base?: number | null }
+): Promise<WeatherSettings> {
+  const result = await send<{ weather: WeatherSettings }>(hass, {
+    type: `${DOMAIN}/set_weather`,
+    ...changes,
+  });
+  return result.weather;
+}
+
+/** The outdoor temperature's readings over a span, for a chart's line. */
+export async function fetchOutdoor(
+  hass: HassLike,
+  startMs: number,
+  endMs: number
+): Promise<{ entity_id: string | null; unit: string; points: HistoryPoint[] }> {
+  const result = await send<{
+    entity_id?: string | null;
+    unit?: string;
+    points?: HistoryPoint[];
+  }>(hass, {
+    type: `${DOMAIN}/outdoor_temperature`,
+    start_ms: Math.round(startMs),
+    end_ms: Math.round(endMs),
+  });
+  return {
+    entity_id: result.entity_id ?? null,
+    unit: result.unit ?? "",
+    points: result.points ?? [],
+  };
+}
