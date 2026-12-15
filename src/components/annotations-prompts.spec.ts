@@ -202,13 +202,57 @@ describe("annotations-prompts groups", () => {
     const { el } = await mountGroup();
     const text = (el.shadowRoot!.textContent ?? "").replace(/\s+/g, " ");
     expect(text).toContain("3 similar cycles overnight · Gas");
-    expect(text).toContain("18 ft³ · $0.21");
+    expect(text).toContain("18 ft³ in all · $0.21");
     // Folded: the single changes aren't listed until opened.
     expect(el.shadowRoot!.querySelectorAll(".item")).toHaveLength(0);
     el.shadowRoot!.querySelector<HTMLButtonElement>("button.expand")!.click();
     await until(
       () => el.shadowRoot!.querySelectorAll(".members .item").length === 3,
       "opened"
+    );
+  });
+
+  it("gives a power meter's energy, and says which meters only some touched", async () => {
+    const members: PendingChange[] = [0, 1, 2].map((i) => ({
+      ...ITEM,
+      id: `m${i}`,
+      kind: "together",
+      start: i * H,
+      end: i * H + 600_000,
+      entity_ids: i === 0 ? ["sensor.gas", "sensor.power"] : ["sensor.gas"],
+      what: "Gas 6 ft³ + power 0.5 kW changed together",
+    }));
+    const { hass } = fakeHass({
+      "annotations/pending": () => ({
+        pending: members,
+        groups: [
+          {
+            ...GROUP,
+            item_ids: ["m0", "m1", "m2"],
+            entity_ids: ["sensor.gas", "sensor.power"],
+            amounts: { "sensor.gas": 18, "sensor.power": 140 },
+            units: { "sensor.gas": "ft³", "sensor.power": "W" },
+          },
+        ],
+      }),
+    });
+    hass.states["sensor.power"] = {
+      entity_id: "sensor.power",
+      state: "500",
+      attributes: { friendly_name: "House power", unit_of_measurement: "W" },
+    } as never;
+    hass.locale = { language: "en-US" };
+    const el = document.createElement(
+      "annotations-prompts"
+    ) as AnnotationsPrompts;
+    el.hass = hass;
+    document.body.appendChild(el);
+    await until(() => !!el.shadowRoot?.querySelector(".group"), "group");
+    const when = el
+      .shadowRoot!.querySelector(".group .when")!
+      .textContent!.replace(/\s+/g, " ");
+    expect(when).toContain(
+      "Gas 18 ft³ in all · House power 0.14 kWh used, in 1 of 3 · $0.21"
     );
   });
 

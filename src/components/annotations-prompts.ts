@@ -352,16 +352,26 @@ export class AnnotationsPrompts extends LitElement {
   }
 
   /** "102 ft³ · $1.23": what a group used on each meter, and its cost. */
-  private _groupAmounts(g: PendingGroup): string {
+  /** "CenterPoint gas meter 123 ft³ in all · House power 0.39 kWh used, in
+   * 5 of 12 · $1.23". A power sensor's figure is the energy used (its
+   * changes each say their draw in kW), and a meter only some of them
+   * touched says in how many. */
+  private _groupAmounts(g: PendingGroup, items: PendingChange[]): string {
     const hass = this.hass!;
     const language = hass.locale?.language;
-    const amounts = g.entity_ids.map((id) => {
+    const amounts = g.entity_ids.map((id, i) => {
       const unit = g.units[id] ?? "";
       const value = g.amounts[id] ?? 0;
       const text = isPowerUnit(unit)
-        ? formatEnergy(value, unit, language)
+        ? `${formatEnergy(value, unit, language)} used`
         : formatAmount(value, unit, language);
-      return g.entity_ids.length > 1 ? `${entityName(hass, id)} ${text}` : text;
+      const on = items.filter((m) =>
+        (m.entity_ids ?? [m.entity_id]).includes(id)
+      ).length;
+      const some = on < items.length ? `, in ${on} of ${items.length}` : "";
+      const named =
+        g.entity_ids.length > 1 ? `${entityName(hass, id)} ${text}` : text;
+      return `${named}${i === 0 && !some ? " in all" : ""}${some}`;
     });
     const cost = g.cost
       ? `${g.cost.priced < g.count ? "at least " : ""}${formatCost(g.cost.total, g.cost.currency, language)}`
@@ -394,7 +404,7 @@ export class AnnotationsPrompts extends LitElement {
     return html`<div class="group" data-group=${g.id}>
       <div class="what">${g.title}</div>
       <div class="muted when">
-        ${dateText(g.start, opts)}, ${sameDay} · ${this._groupAmounts(g)}
+        ${dateText(g.start, opts)}, ${sameDay} · ${this._groupAmounts(g, items)}
         ${g.guess ? html` · looks like ${g.guess}` : nothing}
       </div>
       ${offer

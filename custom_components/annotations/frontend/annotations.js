@@ -2706,19 +2706,19 @@ var Di = class extends T {
       </div>
     </div>`;
 	}
-	_groupAmounts(e) {
-		let t = this.hass, n = t.locale?.language, r = e.entity_ids.map((r) => {
-			let i = e.units[r] ?? "", a = e.amounts[r] ?? 0, o = W(i) ? Ur(a, i, n) : U(a, i, n);
-			return e.entity_ids.length > 1 ? `${B(t, r)} ${o}` : o;
-		}), i = e.cost ? `${e.cost.priced < e.count ? "at least " : ""}${G(e.cost.total, e.cost.currency, n)}` : "";
-		return [...r, i].filter((e) => e).join(" · ");
+	_groupAmounts(e, t) {
+		let n = this.hass, r = n.locale?.language, i = e.entity_ids.map((i, a) => {
+			let o = e.units[i] ?? "", s = e.amounts[i] ?? 0, c = W(o) ? `${Ur(s, o, r)} used` : U(s, o, r), l = t.filter((e) => (e.entity_ids ?? [e.entity_id]).includes(i)).length, u = l < t.length ? `, in ${l} of ${t.length}` : "";
+			return `${e.entity_ids.length > 1 ? `${B(n, i)} ${c}` : c}${a === 0 && !u ? " in all" : ""}${u}`;
+		}), a = e.cost ? `${e.cost.priced < e.count ? "at least " : ""}${G(e.cost.total, e.cost.currency, r)}` : "";
+		return [...i, a].filter((e) => e).join(" · ");
 	}
 	_renderGroup(e, t) {
 		let n = this.hass, r = N(n), i = e.item_ids.some((e) => this._open.has(e)), a = t.map((e) => e.id), o = this._busy.has(`all:${a[0]}`), s = [...new Set([e.guess, ...t.flatMap((e) => e.labels)].filter((e) => !!e))].slice(0, 4), c = this._offer && this._offer.ids.some((t) => e.item_ids.includes(t)) ? this._offer : null, l = z(e.start, r) === z(e.end, r) ? L(e.start, e.end, r) : `${I(e.start, r)} – ${z(e.end, r)}, ${I(e.end, r)}`;
 		return x`<div class="group" data-group=${e.id}>
       <div class="what">${e.title}</div>
       <div class="muted when">
-        ${z(e.start, r)}, ${l} · ${this._groupAmounts(e)}
+        ${z(e.start, r)}, ${l} · ${this._groupAmounts(e, t)}
         ${e.guess ? x` · looks like ${e.guess}` : w}
       </div>
       ${c ? x`<div class="offer" role="status">
