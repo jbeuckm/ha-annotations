@@ -899,11 +899,12 @@ SupportsResponse.OPTIONAL`, returning the stored event with its `id`),
 
 ## Screenshots
 
-From an end-to-end run in a test Home Assistant with demo sensors. 01, 17,
-18, 19, 75, 78, 90, 91, 100, 101, 102 and 103 were taken for 0.4.2 (100
-and 101 with last week's state history purged, so from hourly
-statistics), and 61, 96 and 99 for 0.4.1; the others are from earlier versions and show the older
-tab order and editor.
+From end-to-end runs in test Home Assistants with demo sensors. 90, 91,
+94, 97, 115, 116 and 120–127 were taken for 0.6.0 in three simulated
+demo houses; 01, 17, 18, 19, 75, 78, 100, 101, 102 and 103 for 0.4.2
+(100 and 101 with last week's state history purged, so from hourly
+statistics); 61, 96 and 99 for 0.4.1. The others are from earlier
+versions and show the older tab order and editor.
 
 |                                                                                                                                                                                      |                                                                                                                         |
 | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------- |
@@ -953,25 +954,35 @@ Costs and totals (0.4.0), on the same demo data with an electricity price
 sensor (time of use) and fixed gas and water prices in the Energy
 dashboard:
 
-|                                                                                                                                                           |                                                                                                       |
-| --------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
-| ![](docs/screenshots/90-totals-week.png) **Totals** for this week so far, each beside the same point last week.                                           | ![](docs/screenshots/91-phone-totals.png) The same on a phone.                                        |
-| ![](docs/screenshots/100-compare-last-week.png) **Compare with… Same time last week**: a faint line and the difference per meter.                         | ![](docs/screenshots/101-phone-compare.png) The same on a phone.                                      |
-| ![](docs/screenshots/102-today-vs-yesterday.png) **Today**, compared with **Yesterday, same time**.                                                       | ![](docs/screenshots/103-editor-custom-start.png) The editor's Compare from **a custom start**.       |
-| ![](docs/screenshots/92-totals-day.png) One day, with ‹ › to page: Unlabeled "≥ $18.00 (partial: no price before …)" and a jump of 824 ft³ with **View**. | ![](docs/screenshots/93-totals-without-one-offs.png) With **Include one-offs** off.                   |
-| ![](docs/screenshots/94-list-costs.png) The List: each meter's amount and cost, and the total.                                                            | ![](docs/screenshots/95-chart-labels-cost.png) Chart labels with the cost: "Shower · 30 gal · $0.30". |
-| ![](docs/screenshots/96-editor-costs.png) The editor prices each meter over the span and totals them.                                                     | ![](docs/screenshots/97-library-typical-cost.png) The Library: a typical amount at the current price. |
-| ![](docs/screenshots/98-sauna-readout-cost.png) The sauna on a solar gateway's power: "$2.16 at grid price".                                              | ![](docs/screenshots/99-phone-editor-costs.png) The editor on a phone.                                |
-| ![](docs/screenshots/96b-editor-extend.png) "Gas meter continued until 7:19 AM (+19 ft³) · Extend".                                                       |                                                                                                       |
+|                                                                                                                                                                          |                                                                                                                                              |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| ![](docs/screenshots/90-totals-week.png) **Totals** for a week in the North demo house, beside the week before, with heating degree-days and gas per degree-day (0.6.0). | ![](docs/screenshots/91-phone-totals.png) The same on a phone (0.6.0).                                                                       |
+| ![](docs/screenshots/100-compare-last-week.png) **Compare with… Same time last week**: a faint line and the difference per meter.                                        | ![](docs/screenshots/101-phone-compare.png) The same on a phone.                                                                             |
+| ![](docs/screenshots/102-today-vs-yesterday.png) **Today**, compared with **Yesterday, same time**.                                                                      | ![](docs/screenshots/103-editor-custom-start.png) The editor's Compare from **a custom start**.                                              |
+| ![](docs/screenshots/92-totals-day.png) One day, with ‹ › to page: Unlabeled "≥ $18.00 (partial: no price before …)" and a jump of 824 ft³ with **View**.                | ![](docs/screenshots/93-totals-without-one-offs.png) With **Include one-offs** off.                                                          |
+| ![](docs/screenshots/94-list-costs.png) The List: each meter's amount and cost; the heat tape priced from its own meter (0.6.0).                                         | ![](docs/screenshots/95-chart-labels-cost.png) Chart labels with the cost: "Shower · 30 gal · $0.30".                                        |
+| ![](docs/screenshots/96-editor-costs.png) The editor prices each meter over the span and totals them.                                                                    | ![](docs/screenshots/97-library-typical-cost.png) The Library: **Priced from** per label, and a typical amount at the current price (0.6.0). |
+| ![](docs/screenshots/98-sauna-readout-cost.png) The sauna on a solar gateway's power: "$2.16 at grid price".                                                             | ![](docs/screenshots/99-phone-editor-costs.png) The editor on a phone.                                                                       |
+| ![](docs/screenshots/96b-editor-extend.png) "Gas meter continued until 7:19 AM (+19 ft³) · Extend".                                                                      |                                                                                                                                              |
 
 0.5.0:
 
-|                                                                                                                                      |                                                                                                                   |
-| ------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------- |
-| ![](docs/screenshots/110-bars-24h.png) Meters open as **Bars**, each in its Energy dashboard colour; labels above each band's start. | ![](docs/screenshots/111-drag-live.png) Dragging across bars: "33 gal · ≈$0.33" as you drag.                      |
-| ![](docs/screenshots/112-looks-like.png) An unlabeled shower tapped: "Looks like: Shower? maybe · 53%", with why, Yes and No.        | ![](docs/screenshots/113-saved-show.png) Saved: the band flashes, and the note has **Show** and **Undo**.         |
-| ![](docs/screenshots/114-phone-toolbar.png) On a phone: one sticky row with the period and **Compare**.                              | ![](docs/screenshots/115-phone-menu.png) The ⋮ menu: moving, zooming, all meters as bars or totals.               |
-| ![](docs/screenshots/116-settings-guesses.png) **Settings**: guesses on or off.                                                      | ![](docs/screenshots/117-week-labels.png) A week in dark: close bands as one mark with a count, the rest in "+N". |
+|                                                                                                                                                 |                                                                                                                                           |
+| ----------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| ![](docs/screenshots/110-bars-24h.png) Meters open as **Bars**, each in its Energy dashboard colour; labels above each band's start.            | ![](docs/screenshots/111-drag-live.png) Dragging across bars: "33 gal · ≈$0.33" as you drag.                                              |
+| ![](docs/screenshots/112-looks-like.png) An unlabeled shower tapped: "Looks like: Shower? maybe · 53%", with why, Yes and No.                   | ![](docs/screenshots/113-saved-show.png) Saved: the band flashes, and the note has **Show** and **Undo**.                                 |
+| ![](docs/screenshots/114-phone-toolbar.png) On a phone: one sticky row with the period and **Compare**.                                         | ![](docs/screenshots/115-phone-menu.png) The ⋮ menu: moving, zooming, all meters as bars or totals, **Show outdoor temperature** (0.6.0). |
+| ![](docs/screenshots/116-settings-guesses.png) **Settings**: guesses, prompts and the **Outdoor temperature** with its degree-day base (0.6.0). | ![](docs/screenshots/117-week-labels.png) A week in dark: close bands as one mark with a count, the rest in "+N".                         |
+
+0.6.0, in three simulated demo houses (North: Minneapolis, gas heat;
+South: Houston, all-electric; West: Fresno, solar and an EV):
+
+|                                                                                                                                                                                            |                                                                                                                                                                                                    |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| ![](docs/screenshots/120-what-was-that-groups.png) **What was that?**: a furnace's burns as one row, "12 similar cycles · CenterPoint gas meter", with the total and cost.                 | ![](docs/screenshots/121-group-offer-others.png) One labelled "Furnace cycle": "And the 11 others like it?"                                                                                        |
+| ![](docs/screenshots/122-label-all-undo.png) "11 labelled “Furnace cycle”", with **Undo**.                                                                                                 | ![](docs/screenshots/123-phone-queue-button.png) On a phone: "What was that? 20 to explain" above the tabs.                                                                                        |
+| ![](docs/screenshots/127-phone-what-was-that.png) The grouped queue on a phone.                                                                                                            | ![](docs/screenshots/124-editor-ev-priced-from.png) West: an EV charge on the charger and grid import, "$4.46 priced from: EV charger energy".                                                     |
+| ![](docs/screenshots/126-outdoor-line-compare.png) North: 7 days against the 7 before, "22% more gas, but 23% colder: 1% less per degree-day", and the faint outdoor line on its own axis. | ![](docs/screenshots/125-totals-cooling-degree-days.png) South: cooling degree-days, "14% more electricity, but 82% hotter: 37% less per degree-day", and the pool pump priced from its own meter. |
 
 Drag to annotate:
 
@@ -982,6 +993,27 @@ Tap a change together, pick a guess and save:
 ![Tap a change together, pick "shower" and save](docs/screenshots/38-tap-change-together.gif)
 
 ## Changes
+
+### 0.6.0
+
+- **One event, one price.** An annotation on several meters of the same
+  kind (an EV charge on the charger and on grid import) is priced once,
+  from the most specific: a device or sub-meter, then a circuit, then
+  the whole house. It says "priced from: EV charger" in the editor, the
+  List, Totals and the charts; Totals, Compare and the Library no longer
+  count it twice, and Unlabeled is the whole house less what labelled
+  device meters explain. Pick another meter per label in the Library.
+- **"What was that?" groups similar changes.** A furnace's burns or a
+  pump's cycles are one row, with how many, when, the total and cost,
+  which opens to each. **Label all** labels them at once, with **Undo**;
+  labelling one offers "and the N others like it?". A "What was that? N
+  to explain" button sits above the tabs while any wait. Whether prompts
+  are on, notifications and phone prompts are unchanged.
+- **Weather.** Pick an outdoor temperature sensor or weather entity in
+  Settings (or let it be found). Totals and Compare show heating or
+  cooling degree-days and use per degree-day: "12% more gas, but 20%
+  colder: 7% less per degree-day". The Timeline's ⋮ menu draws a faint
+  outdoor temperature line on its own axis (off until turned on).
 
 ### 0.5.2
 
