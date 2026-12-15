@@ -37,6 +37,7 @@ import {
   calmChanges,
   bandVariants,
   chartGuess,
+  cut,
   labelVariants,
   layoutLabels,
   type CalmChanges,
@@ -2259,10 +2260,10 @@ export class AnnotationChart extends LitElement {
           ${lane.clusters.map((cl) => this._cluster(cl, 6, height - 6))}
           ${lane.others.map((a) => {
             const { x, w } = this._band(a.start, a.end);
-            const shown = laneLabels.has(a);
+            const shown = laneLabels.get(a);
             if (a.end === null)
               return svg`<g>${this._moment(a, 6, height - 6)}
-              ${shown ? svg`<text class="band-label" x=${x + 7} y=${height / 2 + 4}>${a.label}</text>` : nothing}</g>`;
+              ${shown ? svg`<text class="band-label" x=${x + 7} y=${height / 2 + 4}>${shown}</text>` : nothing}</g>`;
             return svg`<g>
             <rect class="band ${this.flash === a.id ? "flash" : ""}" data-annotation=${a.id} x=${x} y="4" width=${w} height=${height - 8} rx="3"
               fill=${colorFor(a)} fill-opacity="0.35" stroke=${colorFor(a)} stroke-opacity="0.8"
@@ -2272,7 +2273,7 @@ export class AnnotationChart extends LitElement {
               ><title>${a.label}</title></rect>
             ${
               shown
-                ? svg`<text class="band-label" x=${x + 4} y=${height / 2 + 4}>${a.label}</text>`
+                ? svg`<text class="band-label" x=${x + 4} y=${height / 2 + 4}>${shown}</text>`
                 : nothing
             }
           </g>`;
@@ -2316,25 +2317,35 @@ function activate(ev: KeyboardEvent, action: () => void) {
   action();
 }
 
-/** Which General-lane labels fit without overlapping: left to right, a
- * label is written only inside its band (a moment's after its line, up to
- * the next label) and never over the one before. Exported for tests. */
+/** Which General-lane labels fit without overlapping, and their text:
+ * left to right, a label is written only inside its band (a moment's
+ * after its line, up to the next label) and never over the one before;
+ * one too long for its room is cut short ("Furnace serv…") rather than
+ * left out, so a narrow band on a phone isn't a blank box. Exported for
+ * tests. */
 export function laneLabeled<T>(
   items: Array<{ a: T; x: number; w: number; text: string }>,
   width: number,
   charPx = 6.2
-): Set<T> {
+): Map<T, string> {
   const sorted = [...items].sort((p, q) => p.x - q.x);
-  const out = new Set<T>();
+  const out = new Map<T, string>();
   let free = -Infinity;
   sorted.forEach((item, i) => {
     const start = item.x + (item.w > 0 ? 4 : 7);
-    const need = item.text.length * charPx;
     const next = sorted[i + 1]?.x ?? width;
     const room = item.w > 0 ? item.w - 6 : Math.min(next, width) - start - 4;
-    if (start >= free && need <= room) {
-      out.add(item.a);
-      free = start + need + 6;
+    const fits = Math.floor(room / charPx);
+    // At least three letters and "…", or nothing.
+    const text =
+      fits >= item.text.length
+        ? item.text
+        : fits >= 4
+          ? cut(item.text, fits)
+          : null;
+    if (start >= free && text) {
+      out.set(item.a, text);
+      free = start + text.length * charPx + 6;
     }
   });
   return out;

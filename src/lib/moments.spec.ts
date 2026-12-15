@@ -71,14 +71,32 @@ describe("General-lane labels", () => {
     expect(shown.has("filter")).toBe(false);
     expect(shown.has("guests")).toBe(true);
     expect(shown.has("cleaner")).toBe(false);
-    const spans = [...shown].map((a) => {
+    const spans = [...shown].map(([a, text]) => {
       const i = items.find((it) => it.a === a)!;
       const start = i.x + (i.w > 0 ? 4 : 7);
-      return [start, start + i.text.length * 6.2];
+      return [start, start + text.length * 6.2];
     });
     spans.sort((p, q) => p[0] - q[0]);
     for (let k = 1; k < spans.length; k++)
       expect(spans[k][0]).toBeGreaterThanOrEqual(spans[k - 1][1]);
+  });
+});
+
+describe("General-lane labels on a phone", () => {
+  it("cut a label too long for its band short, not leave it blank", async () => {
+    const { laneLabeled } = await import("../components/annotation-chart");
+    // A 95 px band on a phone, too narrow for its whole label.
+    const shown = laneLabeled(
+      [{ a: "trip", x: 81, w: 95, text: "Away for the weekend" }],
+      300
+    );
+    const text = shown.get("trip")!;
+    expect(text).toMatch(/^Away for t.*…$/);
+    expect(text.length * 6.2).toBeLessThanOrEqual(95 - 6);
+    // Too narrow for even three letters: left to the band's title.
+    expect(
+      laneLabeled([{ a: "x", x: 0, w: 20, text: "Away" }], 300).has("x")
+    ).toBe(false);
   });
 });
 
