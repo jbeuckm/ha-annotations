@@ -516,7 +516,10 @@ say how much of a change the weather explains:
   degree-day of each gas meter, and of electricity, beside the last
   period's.
 - **Compare** (on the Timeline, and in the editor) says it in one line:
-  "12% more gas, but 20% colder: 7% less per degree-day."
+  "12% more gas, but 20% colder: 7% less per degree-day.", for gas, the
+  whole house's electricity, and devices named for heating or cooling (a
+  heat pump, a heat cable, AC). An EV charger or a pool pump doesn't
+  follow the weather, so it gets no line.
 - In a hot spell it is **cooling** degree-days (and electricity per
   cooling degree-day: air conditioning, pool pumps); in spring and autumn,
   when neither dominates, both. Mild weather is said to be mild. Water,

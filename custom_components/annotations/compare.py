@@ -244,7 +244,7 @@ async def _async_compare_weather(hass, pricer, rows, window, before):
     compared ("12% more gas, but 20% colder: 7% less per degree-day")."""
     from . import costs as _costs  # noqa: PLC0415
     from .usage import is_power  # noqa: PLC0415
-    from .weather import async_weather  # noqa: PLC0415
+    from .weather import async_weather, weather_driven  # noqa: PLC0415
 
     meters, names = [], {}
     for item in rows:
@@ -259,6 +259,10 @@ async def _async_compare_weather(hass, pricer, rows, window, before):
             if is_power(attrs)
             else _costs.meter_kind(pricer.source_for(item["entity_id"]), attrs)
         )
+        name = str(attrs.get("friendly_name") or item["entity_id"])
+        level = pricer.specific(item["entity_id"])["level"]
+        if not weather_driven(kind, level, f"{item['entity_id']} {name}"):
+            continue
         meters.append(
             {
                 "entity_id": item["entity_id"],
@@ -268,7 +272,7 @@ async def _async_compare_weather(hass, pricer, rows, window, before):
                 "then": item["then"].get("amount"),
             }
         )
-        names[item["entity_id"]] = str(attrs.get("friendly_name") or item["entity_id"])
+        names[item["entity_id"]] = name
     try:
         return await async_weather(hass, window, before, meters, names)
     except (*_costs._ERRORS, ImportError, RuntimeError):  # noqa: SLF001

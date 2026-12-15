@@ -325,3 +325,17 @@ def it_leaves_solar_battery_and_export_out_of_use_per_degree_day():
         "sensor.solar_power",
         "sensor.battery_out",
     }
+
+
+def it_keeps_use_per_degree_day_to_what_follows_the_weather():
+    from custom_components.annotations.weather import weather_driven
+
+    assert weather_driven("gas", "house", "sensor.gas_meter Gas meter")
+    assert weather_driven("electricity", "house", "sensor.house_power House power")
+    assert weather_driven("electricity", "device", "sensor.heat_pump_power Heat pump")
+    assert weather_driven("electricity", "device", "sensor.roof_heat_cable_power")
+    assert weather_driven("electricity", "device", "sensor.ac_power AC")
+    assert not weather_driven("electricity", "device", "sensor.ev_charger_energy")
+    assert not weather_driven("electricity", "device", "sensor.pool_pump_power")
+    assert not weather_driven("electricity", "device", "sensor.dehumidifier_power")
+    assert not weather_driven("water", "house", "sensor.water_meter")

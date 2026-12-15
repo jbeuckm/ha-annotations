@@ -229,6 +229,25 @@ def _dd(days: dict[str, Any] | None, per: str) -> float | None:
     return days[per]
 
 
+_CLIMATE = re.compile(
+    r"heat|furnace|boiler|hvac|air.?con|\bac\b|a/c|cool|chiller|radiator|"
+    r"thermostat|climate|ice.?dam|de.?ic",
+    re.IGNORECASE,
+)
+
+
+def weather_driven(kind: str | None, level: str, name: str) -> bool:
+    """Whether use per degree-day means something for a meter: gas, the
+    whole house's electricity, or a device that heats or cools (a heat
+    pump, a heat cable). An EV charger or a pool pump doesn't follow the
+    weather, so is left out."""
+    if kind == "gas":
+        return True
+    if kind != "electricity":
+        return False
+    return level == "house" or bool(_CLIMATE.search(name.replace("_", " ")))
+
+
 def colder_pct(
     now: dict[str, Any] | None, then: dict[str, Any] | None, per: str
 ) -> float | None:
