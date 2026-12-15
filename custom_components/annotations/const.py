@@ -6,6 +6,7 @@ DOMAIN = "annotations"
 DB_FILENAME = "annotations.db"
 KEY_STORE = "store"
 KEY_PROMPTER = "prompter"
+KEY_SETUP_OPTIONS = "setup_options"
 
 # The panel lives at /annotations, so static files need their own prefix.
 FRONTEND_URL = "/annotations_static/annotations.js"

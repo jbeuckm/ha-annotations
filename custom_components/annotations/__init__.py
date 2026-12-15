@@ -28,8 +28,11 @@ from homeassistant.helpers import config_validation as cv
 
 from . import websocket_api
 from .const import (
+    CONF_DETECT,
+    CONF_GUESSES,
     CONF_MORE_INFO,
     CONF_SIDEBAR,
+    CONF_SUGGEST_STARTERS,
     DB_FILENAME,
     DEFAULT_MORE_INFO,
     DEFAULT_SIDEBAR,
@@ -37,6 +40,7 @@ from .const import (
     FRONTEND_URL,
     KEY_DATAPOINTS,
     KEY_PROMPTER,
+    KEY_SETUP_OPTIONS,
     KEY_STORE,
     MAX_LABEL,
     MAX_NOTE,
@@ -419,6 +423,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     data = hass.data.setdefault(DOMAIN, {})
     data[KEY_STORE] = store
     data[KEY_PROMPTER] = prompter
+    # What the entry was set up with, to tell a change Settings makes from
+    # one that needs a reload (see _async_reload).
+    data[KEY_SETUP_OPTIONS] = dict(entry.options)
     # Kept in sync with Data Points whenever it is loaded; idle without it.
     datapoints = DatapointsSync(hass, store)
     data[KEY_DATAPOINTS] = datapoints
@@ -443,7 +450,29 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     return True
 
 
+# Options the running integration reads each time it needs them (the panel's
+# Settings tab sets these). Changing only these needs no reload, which would
+# take the sidebar panel away and back and throw the open page out of it.
+LIVE_OPTIONS = frozenset({CONF_DETECT, CONF_GUESSES, CONF_SUGGEST_STARTERS})
+
+
 async def _async_reload(hass: HomeAssistant, entry: ConfigEntry) -> None:
+    data = hass.data.get(DOMAIN, {})
+    before = data.get(KEY_SETUP_OPTIONS)
+    prompter = data.get(KEY_PROMPTER)
+    after = dict(entry.options)
+    if before is not None and prompter is not None:
+        changed = {
+            key
+            for key in before.keys() | after.keys()
+            if before.get(key) != after.get(key)
+        }
+        if changed <= LIVE_OPTIONS:
+            data[KEY_SETUP_OPTIONS] = after
+            prompter.options = after
+            if CONF_DETECT in changed and prompter.enabled:
+                hass.async_create_task(prompter.async_scan())
+            return
     await hass.config_entries.async_reload(entry.entry_id)
 
 
@@ -458,4 +487,5 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     if datapoints is not None:
         datapoints.async_stop()
     data.pop(KEY_STORE, None)
+    data.pop(KEY_SETUP_OPTIONS, None)
     return True
