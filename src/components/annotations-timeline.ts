@@ -223,6 +223,12 @@ export class AnnotationsTimeline extends LitElement {
   declare _naming: boolean;
   declare _loading: boolean;
   declare _changes: Record<string, UnlabeledChange[]>;
+  /** The period `_changes` were found over, and the latest ask for them:
+   * a slow answer for the last period (24 h) never lands over this one's
+   * (7 d), and a period they don't cover isn't summarised from them ("72
+   * small uses" for a day and a half, read as the week's). */
+  private _changesFor: Range | null = null;
+  private _changeLoads = 0;
   declare _showChanges: boolean;
   /** The row the editor opens under: the chart it was opened from. */
   declare _editorAt: string | null;
@@ -1744,11 +1750,13 @@ export class AnnotationsTimeline extends LitElement {
       !this._showChanges ||
       this.range.to - this.range.from > 8 * 24 * HOUR
     ) {
+      this._changeLoads++;
       this._changes = {};
       return;
     }
     const rows = this.rows();
     const until = Math.min(to, Date.now());
+    const load = ++this._changeLoads;
     const [found, groups] = await Promise.all([
       Promise.all(
         // More than are drawn: frequent small ones are summarised.
@@ -1758,10 +1766,23 @@ export class AnnotationsTimeline extends LitElement {
       ),
       fetchChangesTogether(hass, rows, from, until).catch(() => []),
     ]);
+    if (load !== this._changeLoads) return;
+    this._changesFor = { from, to: until };
     this._changes = withGroups(
       Object.fromEntries(rows.map((id, i) => [id, found[i]])),
       groups
     );
+  }
+
+  /** An entity's unlabeled changes, when found over the whole period in
+   * view (up to now); none while the ones for it are still coming. */
+  private _changesOf(id: string): UnlabeledChange[] {
+    const f = this._changesFor;
+    const { from, to } = this.range;
+    if (!this._showChanges || !f) return [];
+    if (f.from > from || f.to < Math.min(to, Date.now()) - 15 * 60_000)
+      return [];
+    return this._changes[id] ?? [];
   }
 
   /** Labels already used on this entity, or all labels if it has none. */
@@ -1870,7 +1891,7 @@ export class AnnotationsTimeline extends LitElement {
     const seen = new Set<string>();
     const items = rows
       .flatMap((id) =>
-        (this._changes[id] ?? [])
+        this._changesOf(id)
           .filter(
             (c) =>
               !c.background &&
@@ -2726,7 +2747,7 @@ export class AnnotationsTimeline extends LitElement {
     const range = this.range;
     const path = linePath(this._history[id] ?? [], range, width, h, 3);
     const bands = visible.filter((a) => a.entity_ids.includes(id));
-    const changes = (this._showChanges ? (this._changes[id] ?? []) : []).filter(
+    const changes = this._changesOf(id).filter(
       (c) => c.start_ms <= range.to && c.end_ms >= range.from
     );
     const x = (ms: number) => xOf(ms, range, width);
@@ -3084,9 +3105,7 @@ export class AnnotationsTimeline extends LitElement {
                   )}
                   .general=${general}
                   .highlight=${this.highlightFor(id)}
-                  .changes=${this._showChanges
-                    ? (this._changes[id] ?? []).filter(inView)
-                    : []}
+                  .changes=${this._changesOf(id).filter(inView)}
                   .names=${Object.fromEntries(
                     [
                       ...all,

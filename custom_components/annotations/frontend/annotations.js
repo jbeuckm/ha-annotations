@@ -8384,7 +8384,7 @@ var As = class extends T {
 		};
 	}
 	constructor() {
-		super(), this._fetched = null, this._fetchedRows = "", this._preset = 24 * O, this._hash = "", this._pushedAt = 0, this._reloads = 0, this._order = [], this._subscribed = !1, this._laneWidth = 1e3, this._onContext = () => this.requestUpdate(), this._energyLoaded = !1, this._energyReady = !1, this._rolling = !0, this._rolled = !1, this._roll = () => {
+		super(), this._changesFor = null, this._changeLoads = 0, this._fetched = null, this._fetchedRows = "", this._preset = 24 * O, this._hash = "", this._pushedAt = 0, this._reloads = 0, this._order = [], this._subscribed = !1, this._laneWidth = 1e3, this._onContext = () => this.requestUpdate(), this._energyLoaded = !1, this._energyReady = !1, this._rolling = !0, this._rolled = !1, this._roll = () => {
 			if (!this._rolling || this._draft) return;
 			let e = Date.now(), t = e - this.range.to;
 			if (t < 3e4) return;
@@ -9323,11 +9323,18 @@ var As = class extends T {
 	async _loadChanges(e = this._fetched ?? this.range) {
 		let t = this.hass, { from: n, to: r } = e;
 		if (!t || !this._showChanges || this.range.to - this.range.from > 6912e5) {
-			this._changes = {};
+			this._changeLoads++, this._changes = {};
 			return;
 		}
-		let i = this.rows(), a = Math.min(r, Date.now()), [o, s] = await Promise.all([Promise.all(i.map((e) => fn(t, e, n, a, 100).catch(() => []))), mn(t, i, n, a).catch(() => [])]);
-		this._changes = Ws(Object.fromEntries(i.map((e, t) => [e, o[t]])), s);
+		let i = this.rows(), a = Math.min(r, Date.now()), o = ++this._changeLoads, [s, c] = await Promise.all([Promise.all(i.map((e) => fn(t, e, n, a, 100).catch(() => []))), mn(t, i, n, a).catch(() => [])]);
+		o === this._changeLoads && (this._changesFor = {
+			from: n,
+			to: a
+		}, this._changes = Ws(Object.fromEntries(i.map((e, t) => [e, s[t]])), c));
+	}
+	_changesOf(e) {
+		let t = this._changesFor, { from: n, to: r } = this.range;
+		return !this._showChanges || !t || t.from > n || t.to < Math.min(r, Date.now()) - 9e5 ? [] : this._changes[e] ?? [];
 	}
 	_labelsFor(e) {
 		if (!e) return this._labels;
@@ -9390,7 +9397,7 @@ var As = class extends T {
 	_renderGuessList(e) {
 		let t = this.hass;
 		if (!t || !this._showChanges) return w;
-		let n = /* @__PURE__ */ new Set(), r = e.flatMap((e) => (this._changes[e] ?? []).filter((e) => !e.background && e.start_ms >= this.range.from && e.start_ms <= this.range.to && e.suggestions.some((e) => e.source === "yours")).map((t) => ({
+		let n = /* @__PURE__ */ new Set(), r = e.flatMap((e) => this._changesOf(e).filter((e) => !e.background && e.start_ms >= this.range.from && e.start_ms <= this.range.to && e.suggestions.some((e) => e.source === "yours")).map((t) => ({
 			id: e,
 			c: t
 		}))).filter(({ c: e }) => {
@@ -9895,7 +9902,7 @@ var As = class extends T {
     </div>`;
 	}
 	_renderStrip(e, t) {
-		let n = this.hass, r = z(n, e), i = Math.max(100, this._laneWidth), a = this.range, o = nr(this._history[e] ?? [], a, i, 22, 3), s = t.filter((t) => t.entity_ids.includes(e)), c = (this._showChanges ? this._changes[e] ?? [] : []).filter((e) => e.start_ms <= a.to && e.end_ms >= a.from), l = (e) => A(e, a, i);
+		let n = this.hass, r = z(n, e), i = Math.max(100, this._laneWidth), a = this.range, o = nr(this._history[e] ?? [], a, i, 22, 3), s = t.filter((t) => t.entity_ids.includes(e)), c = this._changesOf(e).filter((e) => e.start_ms <= a.to && e.end_ms >= a.from), l = (e) => A(e, a, i);
 		return x`<div class="strip" style="order: ${1e4}">
       <button
         class="quiet strip-name"
@@ -10155,7 +10162,7 @@ var As = class extends T {
                   .annotations=${a.filter((e) => e.entity_ids.includes(i))}
                   .general=${o}
                   .highlight=${this.highlightFor(i)}
-                  .changes=${this._showChanges ? (this._changes[i] ?? []).filter(g) : []}
+                  .changes=${this._changesOf(i).filter(g)}
                   .names=${Object.fromEntries([...n, ...a.flatMap((e) => e.cost?.priced_by ?? [])].map((t) => [t, z(e, t)]))}
                   .unit=${B(e, i)}
                   .cumulative=${V(e, i)}

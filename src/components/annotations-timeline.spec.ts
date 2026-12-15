@@ -627,6 +627,48 @@ describe("unlabeled changes", () => {
     ).toMatch(/^What was this\? 12 ft³ · .+ · 10 min$/);
   });
 
+  it("never shows the last period's changes as this one's", async () => {
+    const H = 3_600_000;
+    const small = (start: number) => ({
+      start_ms: start,
+      end_ms: start + 600_000,
+      kind: "usage",
+      amount: 1,
+      background: true,
+      suggestions: [],
+    });
+    let release: () => void = () => undefined;
+    const late = new Promise<void>((r) => (release = r));
+    const { el } = await mount({
+      "annotations/list": () => ({ annotations: [SHOWER] }),
+      "annotations/changes": async (m: { start_ms: number }) => {
+        // The day's ask answers last, after the week's.
+        if (m.start_ms > NOW - 48 * H) {
+          await late;
+          return { changes: [small(NOW - 2 * H)] };
+        }
+        return {
+          changes: [
+            small(NOW - 100 * H),
+            small(NOW - 50 * H),
+            small(NOW - 2 * H),
+          ],
+        };
+      },
+    });
+    el["_showChanges"] = true;
+    await until(() => el.rows().length === 1, "row");
+    el.range = { from: NOW - 24 * H, to: NOW };
+    const day = el["_loadChanges"]({ from: NOW - 36 * H, to: NOW });
+    el.range = { from: NOW - 7 * 24 * H, to: NOW };
+    // While the week's are coming, the day's aren't summarised as the week.
+    expect(el["_changesOf"]("sensor.gas")).toEqual([]);
+    await el["_loadChanges"]({ from: NOW - 10.5 * 24 * H, to: NOW });
+    release();
+    await day;
+    expect(el["_changesOf"]("sensor.gas")).toHaveLength(3);
+  });
+
   it("lists unlabeled changes that look like your labels, with Yes and No", async () => {
     const change = {
       start_ms: NOW - 2_400_000,
