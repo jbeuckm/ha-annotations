@@ -1186,7 +1186,12 @@ async def async_totals(
     now = now_ms if now_ms is not None else ms(_manager.dt_util.now())
     so_far = compare == "elapsed" and window[0] < now < window[1]
     if so_far:
-        before = (before[0], min(before[1], before[0] + (now - window[0])))
+        # As far into the period before by the wall clock as this one has
+        # got, not by elapsed hours: a month before holding a change of
+        # clocks (a 25-hour day) still ends at the same time of day.
+        wall = lambda d: d.astimezone(zone).replace(tzinfo=None)  # noqa: E731
+        same = wall(prev_start) + (wall(as_dt(now)) - wall(start))
+        before = (before[0], min(before[1], ms(same.replace(tzinfo=zone))))
     pricer = Pricer(hass, await async_energy_prefs(hass))
     await pricer.preload(before[0], window[1])
     now_found = await _async_period(hass, pricer, *window, label)

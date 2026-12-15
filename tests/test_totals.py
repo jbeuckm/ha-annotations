@@ -695,3 +695,15 @@ def it_gives_no_change_against_a_lower_bound(house, monkeypatch):
     assert rest["short"] is True
     assert rest["change"]["cost"] is None
     assert rest["change"]["amounts"] == {"sensor.water_meter": None}
+
+
+def it_compares_so_far_to_the_same_time_of_day_across_a_change_of_clocks(house):
+    # Clocks went back on 1 Nov 2026: November has a 25-hour day. Month so
+    # far at 4:04 PM on Dec 14 is against Nov 14 at 4:04 PM, as the week
+    # is against Dec 7 at 4:04 PM, not an hour earlier.
+    now = ms(local(2026, 12, 14, 16, 4))
+    month = totals(house, period="month", compare="elapsed", now_ms=now)
+    assert month["so_far"] is True
+    assert month["previous_end"] == ms(local(2026, 11, 14, 16, 4))
+    week = totals(house, period="week", anchor_ms=now, compare="elapsed", now_ms=now)
+    assert week["previous_end"] == ms(local(2026, 12, 7, 16, 4))
