@@ -93,3 +93,33 @@ describe("the Annotate dialog right after a restart", () => {
     );
   });
 });
+
+describe("the Annotate dialog on a phone", () => {
+  const css = () =>
+    (
+      customElements.get("annotations-quick-annotate") as unknown as {
+        styles: Array<{ cssText?: string }>;
+      }
+    ).styles
+      .map((s) => s.cssText ?? "")
+      .join("\n");
+
+  it("keeps Save and Cancel in view at its foot, the form scrolling", () => {
+    expect(css()).toMatch(
+      /dialog \{[^}]*max-height: calc\(100dvh - 24px\);[^}]*overflow: auto/
+    );
+    expect(css()).toMatch(
+      /\.actions \{[^}]*position: sticky;[^}]*bottom: 0;[^}]*background:/
+    );
+  });
+
+  it("lets no field, From and To included, widen it past the screen", () => {
+    expect(css()).toMatch(
+      /form \{[^}]*grid-template-columns: minmax\(0, 1fr\)/
+    );
+    expect(css()).toMatch(
+      /\.range \{[^}]*grid-template-columns: repeat\(auto-fit, minmax\(min\(100%, 13em\), 1fr\)\)/
+    );
+    expect(css()).toMatch(/\.range input \{[^}]*min-width: 0/);
+  });
+});

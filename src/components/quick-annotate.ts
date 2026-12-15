@@ -289,6 +289,10 @@ export class QuickAnnotate extends LitElement {
         color: var(--primary-text-color, #222);
         font-family: var(--ha-font-family-body, Roboto, sans-serif);
         box-shadow: 0 8px 32px rgba(0, 0, 0, 0.35);
+        /* Within what a phone shows (not under its browser's bars), and
+         * scrolled inside. */
+        max-height: calc(100dvh - 24px);
+        overflow: auto;
       }
       dialog::backdrop {
         background: rgba(0, 0, 0, 0.4);
@@ -300,6 +304,8 @@ export class QuickAnnotate extends LitElement {
       }
       form {
         display: grid;
+        /* No field (a date and time) widens the dialog past the screen. */
+        grid-template-columns: minmax(0, 1fr);
         gap: 10px;
       }
       label.field {
@@ -323,22 +329,36 @@ export class QuickAnnotate extends LitElement {
         gap: 6px;
         align-items: baseline;
       }
+      /* From and To side by side, or one under the other on a phone. */
       .range {
         display: grid;
-        grid-template-columns: 1fr 1fr;
+        grid-template-columns: repeat(auto-fit, minmax(min(100%, 13em), 1fr));
         gap: 6px;
+      }
+      .range input {
+        min-width: 0;
       }
       .chips {
         display: flex;
         flex-wrap: wrap;
         gap: 4px;
       }
+      /* Save and Cancel kept in view at the dialog's foot while the form
+       * scrolls under them on a short screen. */
       .actions {
         display: flex;
         flex-wrap: wrap;
         gap: 6px;
         align-items: center;
-        margin-top: 4px;
+        margin: 4px -20px -20px;
+        padding: 8px 20px 20px;
+        position: sticky;
+        bottom: 0;
+        z-index: 1;
+        background: var(
+          --ha-dialog-surface-background,
+          var(--card-background-color, #fff)
+        );
       }
       .spacer {
         flex: 1;
