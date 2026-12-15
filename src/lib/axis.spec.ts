@@ -236,6 +236,24 @@ describe("valueAxis", () => {
     ]);
   });
 
+  it("counts a meter that used nothing up from 0, not around it", () => {
+    const flat: HistoryPoint[] = [
+      [-HOUR, 512],
+      [4 * HOUR, 512],
+    ];
+    const rise = valueAxis(flat, range, 0, 80, { cumulative: true })!;
+    expect(Math.min(...rise.ticks.map((t) => t.value))).toBe(0);
+    expect(Math.max(...rise.ticks.map((t) => t.value))).toBeGreaterThan(0);
+    const bars: HistoryPoint[] = [
+      [0, 0],
+      [HOUR, 0],
+      [2 * HOUR, 0],
+    ];
+    const used = valueAxis(bars, range, 0, 80, { usage: true })!;
+    expect(Math.min(...used.ticks.map((t) => t.value))).toBe(0);
+    expect(Math.max(...used.ticks.map((t) => t.value))).toBeGreaterThan(0);
+  });
+
   it("has nothing to show without history", () => {
     expect(valueAxis([], range, 0, 80)).toBeNull();
   });

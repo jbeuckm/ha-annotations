@@ -889,7 +889,7 @@ export class AnnotationChart extends LitElement {
           this.range,
           strip + 4,
           this.plotHeight - 8,
-          { language: this.time.language }
+          { usage: true, language: this.time.language }
         )
       : valueAxis(
           this.ghost.length

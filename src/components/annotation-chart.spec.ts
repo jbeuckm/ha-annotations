@@ -245,6 +245,22 @@ describe("annotation-chart axes and readout", () => {
     );
   });
 
+  it("gives bars of a meter that used nothing an axis from 0 up", async () => {
+    const chart = gas();
+    chart.rate = true;
+    chart.points = [
+      [0, 12_403],
+      [6 * 24 * H, 12_403],
+    ];
+    document.body.appendChild(chart);
+    await chart.updateComplete;
+    const labels = [...chart.shadowRoot!.querySelectorAll("text.value")].map(
+      (t) => t.textContent ?? ""
+    );
+    expect(Number(labels[0])).toBe(0);
+    expect(labels.some((l) => /^[-−]/.test(l))).toBe(false);
+  });
+
   it("says a dragged span's amount and cost as it is dragged", async () => {
     const chart = gas();
     chart.range = { from: 0, to: 6 * 24 * H };

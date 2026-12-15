@@ -363,7 +363,12 @@ export function valueAxis(
   range: Range,
   top: number,
   height: number,
-  opts: { cumulative?: boolean; language?: string } = {}
+  opts: {
+    cumulative?: boolean;
+    /** A meter's use per bar: never below 0. */
+    usage?: boolean;
+    language?: string;
+  } = {}
 ): ValueAxis | null {
   const shown = shownPoints(points, range);
   if (!shown.length) return null;
@@ -379,9 +384,12 @@ export function valueAxis(
       Math.floor(height / 18) + 1
     )
   );
+  // A meter's rise or use that is nothing all along counts up from 0, not
+  // around it: a flat 0 would otherwise get a −1…1 axis.
+  const fromZero = opts.cumulative || opts.usage;
   const { ticks, decimals } = niceTicks(
-    opts.cumulative ? Math.min(0, lo) : lo,
-    hi,
+    fromZero ? Math.min(0, lo) : lo,
+    fromZero && lo >= 0 && hi <= 0 ? 1 : hi,
     most
   );
   const d0 = ticks[0];
