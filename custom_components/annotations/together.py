@@ -401,6 +401,22 @@ def _name(entity_id: str, attributes: dict[str, Any]) -> str:
     return str(attributes.get("friendly_name") or entity_id.split(".")[-1])
 
 
+def _names(entity_ids: list[str], states: dict[str, dict[str, Any]]) -> dict[str, str]:
+    """Each meter's name in a change together: its kind ("water", "gas",
+    "power"), or its friendly name when another meter there is of the same
+    kind, so two power meters read apart."""
+    kinds = [(family(states.get(e, {})) or ())[:1] for e in entity_ids]
+    out = {}
+    for entity_id, kind in zip(entity_ids, kinds, strict=True):
+        attrs = states.get(entity_id, {})
+        if kind and kinds.count(kind) > 1:
+            name = attrs.get("friendly_name") or entity_id.split(".")[-1]
+            out[entity_id] = str(name).replace("_", " ")
+        else:
+            out[entity_id] = _name(entity_id, attrs)
+    return out
+
+
 def _is_power(attributes: dict[str, Any]) -> bool:
     fam = family(attributes)
     return bool(fam) and fam[0] == "electricity"
@@ -411,9 +427,10 @@ def describe_parts(
 ) -> str:
     """ "water 18 gal + gas 12 ft³"."""
     out = []
+    names = _names([p["entity_id"] for p in parts], states)
     for part in parts:
         attrs = states.get(part["entity_id"], {})
-        text = _name(part["entity_id"], attrs)
+        text = names[part["entity_id"]]
         if part.get("amount") is not None:
             if _is_power(attrs) and part.get("end_ms"):
                 draw, _ = part_value(
@@ -481,6 +498,7 @@ def known_groups(
             )
         summary.sort(key=lambda p: (p["lag"], p["entity_id"]))
         typical = []
+        names = _names(entity_ids, states)
         for p in summary:
             attrs = states.get(p["entity_id"], {})
             unit = _unit(attrs)
@@ -489,7 +507,7 @@ def known_groups(
                 low, high = (_fmt(v) for v in p["draw"])
                 unit = "kW"
             size = low if low == high else f"{low}–{high}"
-            text = f"{_name(p['entity_id'], attrs)} {size} {unit}".rstrip()
+            text = f"{names[p['entity_id']]} {size} {unit}".rstrip()
             if p["lag"] >= 0.5:
                 text += f" (from +{_fmt(p['lag'])} min)"
             typical.append(text)
@@ -645,9 +663,8 @@ def suggest_group(
             mine = any(s.get("source") == "yours" for s in items)
             if len(items) == 1 and not mine:
                 continue  # a single typical guess is not about the group
-            where = " and ".join(
-                _name(s["entity_id"], states.get(s["entity_id"], {})) for s in items
-            )
+            names = _names([p["entity_id"] for p in group["parts"]], states)
+            where = " and ".join(names[s["entity_id"]] for s in items)
             offer(
                 {
                     "label": items[0]["label"],
@@ -724,13 +741,14 @@ def discount_missing(
         for g in groups:
             if label_key(g["label"]) != label_key(s["label"]):
                 continue
+            names = _names([p["entity_id"] for p in g["parts"]], states)
             for part in g["parts"]:
                 other = part["entity_id"]
                 if other == entity_id or other not in changed:
                     continue
                 amount = changed[other]
                 if not amount or abs(amount) < 0.2 * part["low"]:
-                    missing.append(_name(other, states.get(other, {})))
+                    missing.append(names[other])
         if missing:
             s = {
                 **s,

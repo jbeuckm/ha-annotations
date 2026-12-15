@@ -9,6 +9,7 @@ from custom_components.annotations.detect import detect_changes
 from custom_components.annotations.library import build_library, suggest
 from custom_components.annotations.store import AnnotationStore
 from custom_components.annotations.together import (
+    describe_parts,
     for_entity,
     group_changes,
     suggest_group,
@@ -283,6 +284,21 @@ def it_shows_power_by_its_draw_in_a_known_change_together():
     ]
     [known] = build_library(dishwashers, STATES, UTC, set())["together"]
     assert known["typical"] == "power 1.2 kW + water 4.5 gal"
+
+
+def it_names_two_meters_of_the_same_kind_by_their_friendly_names():
+    states = {
+        "sensor.kitchen_power": {**POWER, "friendly_name": "Kitchen power"},
+        "sensor.garage_power": {**POWER, "friendly_name": "Garage_power"},
+        "sensor.water": WATER,
+    }
+    parts = [
+        {"entity_id": e, "amount": 1650, "start_ms": 0, "end_ms": 30 * MIN}
+        for e in ("sensor.kitchen_power", "sensor.garage_power")
+    ] + [{"entity_id": "sensor.water", "amount": 4.5}]
+    assert describe_parts(parts, states) == (
+        "Kitchen power 3.3 kW + Garage power 3.3 kW + water 4.5 gal"
+    )
 
 
 class DescribeSuggesting:
