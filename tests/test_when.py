@@ -70,3 +70,14 @@ class DescribeParseWhen:
         start, end, _ = parse_when("last night", NOW)
         assert (start, end) == (at(20, day=14), at(4))
         assert parse_when("today", NOW)[:2] == (at(0), NOW)
+
+
+MONDAY_EVENING = datetime(2026, 12, 14, 18, 7, tzinfo=ZONE)
+
+
+class DescribeTonight:
+    def it_reads_tonight_as_this_evening_not_last_night(self):
+        # "night" inside "tonight" is not last night (Sunday 8 pm).
+        start, end, _ = parse_when("tonight", MONDAY_EVENING)
+        assert start == datetime(2026, 12, 14, 17, 0, tzinfo=ZONE)
+        assert end == MONDAY_EVENING

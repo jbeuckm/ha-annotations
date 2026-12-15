@@ -193,6 +193,13 @@ def it_never_puts_a_quick_note_in_the_future():
     assert fields["start_ms"] == ms(datetime(2026, 12, 11, 15, 0, tzinfo=UTC))
 
 
+def it_reads_tonight_as_today_in_a_quick_note():
+    monday_evening = datetime(2026, 12, 14, 18, 7, tzinfo=UTC)
+    fields = quick("Space heater in basement tonight", monday_evening)
+    assert fields["label"] == "Space heater in basement"
+    assert fields["start_ms"] == ms(datetime(2026, 12, 14, 17, 0, tzinfo=UTC))
+
+
 def it_never_resolves_this_morning_to_the_future():
     just_after_midnight = datetime(2026, 12, 12, 0, 11, tzinfo=UTC)
     start, end = add_span({"when": "this morning"}, just_after_midnight)

@@ -100,7 +100,8 @@ def parse_when(phrase: str | None, now: datetime) -> Window:
         return at - CLOCK_SLACK, at + CLOCK_SLACK, at
 
     for name, (first, last) in _PARTS.items():
-        if name in text:
+        # Whole words: the "night" in "tonight" is not last night.
+        if re.search(rf"\b{name}\b", text):
             base = datetime.combine(day.date(), time(0), now.tzinfo)
             if name == "night" and "last" in text:
                 base -= timedelta(days=1)
