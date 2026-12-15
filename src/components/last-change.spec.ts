@@ -83,6 +83,43 @@ describe("its last change", () => {
     expect(await lastChange(hassWith(flat), "sensor.lifetime", NOW)).toBeNull();
   });
 
+  it("is found further back when the meter has been idle for hours", async () => {
+    // An EV charged 00:00–03:00 and looked at 14 hours later: nothing in
+    // the last 6 hours, the charge before that.
+    const charge = {
+      start_ms: NOW - 17 * 60 * M,
+      end_ms: NOW - 14 * 60 * M,
+      amount: 21.6,
+      change: null,
+      suggestions: [],
+    };
+    const windows: number[] = [];
+    const { hass } = fakeHass({
+      "annotations/changes": (msg) => {
+        const from = msg.start_ms as number;
+        windows.push(from);
+        return {
+          changes: from <= charge.start_ms ? [charge] : [],
+        };
+      },
+      "history/history_during_period": () => ({}),
+      "annotations/price": () => ({ items: [] }),
+    });
+    (hass.states as Record<string, unknown>)["sensor.ev"] = {
+      entity_id: "sensor.ev",
+      state: "3248.4",
+      attributes: {
+        state_class: "total_increasing",
+        unit_of_measurement: "kWh",
+      },
+    };
+    const found = await lastChange(hass as HassLike, "sensor.ev", NOW);
+    expect(found).not.toBeNull();
+    expect(found!.start).toBe(charge.start_ms);
+    expect(found!.amount).toBe(21.6);
+    expect(windows[0]).toBe(NOW - 6 * 60 * M);
+  });
+
   it("saves now to the minute", () => {
     const el = document.createElement(
       "annotations-quick-annotate"

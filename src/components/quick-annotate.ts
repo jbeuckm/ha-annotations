@@ -57,7 +57,6 @@ export async function lastChange(
   now = Date.now()
 ): Promise<LastChange | null> {
   const opts = timeOpts(hass);
-  const unit = entityUnit(hass, entityId);
   const text = (
     amount: string | null,
     start: number,
@@ -65,55 +64,17 @@ export async function lastChange(
   ): string =>
     [amount, clockSpan(start, end, opts)].filter((p) => p).join(" · ");
   if (/^(sensor|number|input_number)\./.test(entityId)) {
-    try {
-      const changes = await fetchChanges(
+    // The last few hours first; a meter idle since (an EV charged
+    // overnight, looked at in the evening) is looked for further back.
+    for (const back of LOOKBACK) {
+      const found = await lastChangeSince(
         hass,
         entityId,
-        now - 6 * 3_600_000,
+        now - back,
         now,
-        50
+        text
       );
-      const latest = [...changes].sort((a, b) => b.end_ms - a.end_ms)[0];
-      if (latest) {
-        const amount = latest.amount ?? latest.change ?? null;
-        const end = latest.end_ms > latest.start_ms ? latest.end_ms : null;
-        const shown = amountText(latest, unit);
-        const cost = await priced(hass, entityId, amount, latest.start_ms, end);
-        return {
-          start: latest.start_ms,
-          end,
-          amount,
-          text: text(shown && shown + cost, latest.start_ms, end),
-        };
-      }
-    } catch {
-      // Measured from history below.
-    }
-    try {
-      const history = await fetchHistory(
-        hass,
-        [entityId],
-        now - 6 * 3_600_000,
-        now
-      );
-      const found = changeFromHistory(
-        history[entityId] ?? [],
-        isCumulative(hass, entityId)
-      );
-      if (found) {
-        const shown = isCumulative(hass, entityId)
-          ? formatAmount(found.amount, unit)
-          : `${found.amount > 0 ? "+" : "−"}${formatAmount(Math.abs(found.amount), unit)}`;
-        const cost = isCumulative(hass, entityId)
-          ? await priced(hass, entityId, found.amount, found.start, found.end)
-          : "";
-        return {
-          ...found,
-          text: text(shown + cost, found.start, found.end),
-        };
-      }
-    } catch {
-      // No history.
+      if (found) return found;
     }
     // A number with no change to show: not its raw reading.
     return null;
@@ -128,6 +89,61 @@ export async function lastChange(
     amount: null,
     text: `${state ? `${state} since ` : ""}${clockTime(ms, opts)}`,
   };
+}
+
+/** How far back the last change of a number is looked for, in turn. */
+const LOOKBACK = [6 * 3_600_000, 48 * 3_600_000];
+
+/** A number's last change between `from` and `now`: a detected change,
+ * else the latest move in its history. */
+async function lastChangeSince(
+  hass: HassLike,
+  entityId: string,
+  from: number,
+  now: number,
+  text: (amount: string | null, start: number, end: number | null) => string
+): Promise<LastChange | null> {
+  const unit = entityUnit(hass, entityId);
+  try {
+    const changes = await fetchChanges(hass, entityId, from, now, 50);
+    const latest = [...changes].sort((a, b) => b.end_ms - a.end_ms)[0];
+    if (latest) {
+      const amount = latest.amount ?? latest.change ?? null;
+      const end = latest.end_ms > latest.start_ms ? latest.end_ms : null;
+      const shown = amountText(latest, unit);
+      const cost = await priced(hass, entityId, amount, latest.start_ms, end);
+      return {
+        start: latest.start_ms,
+        end,
+        amount,
+        text: text(shown && shown + cost, latest.start_ms, end),
+      };
+    }
+  } catch {
+    // Measured from history below.
+  }
+  try {
+    const history = await fetchHistory(hass, [entityId], from, now);
+    const found = changeFromHistory(
+      history[entityId] ?? [],
+      isCumulative(hass, entityId)
+    );
+    if (found) {
+      const shown = isCumulative(hass, entityId)
+        ? formatAmount(found.amount, unit)
+        : `${found.amount > 0 ? "+" : "−"}${formatAmount(Math.abs(found.amount), unit)}`;
+      const cost = isCumulative(hass, entityId)
+        ? await priced(hass, entityId, found.amount, found.start, found.end)
+        : "";
+      return {
+        ...found,
+        text: text(shown + cost, found.start, found.end),
+      };
+    }
+  } catch {
+    // No history.
+  }
+  return null;
 }
 
 /** " · $0.21": what an amount cost at the Energy prices then, or "". */
