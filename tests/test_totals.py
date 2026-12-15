@@ -418,6 +418,23 @@ def it_orders_the_headline_by_kind():
     assert found[-1]["now"] is None and found[0]["previous"] is None
 
 
+def it_keeps_the_headlines_costs_finer_than_cents_to_add_them_up():
+    from custom_components.annotations.costs import headline
+
+    # Three meters at $1.294 each: $3.88 in all, as the Unlabeled row of a
+    # period with no labels rounds it, not 3 × $1.29 = $3.87.
+    entry = {"amount": 1.0, "unit": "x", "cost": 1.294, "currency": "USD"}
+    found = headline(
+        {
+            "sensor.water": {**entry, "kind": "water"},
+            "sensor.gas": {**entry, "kind": "gas"},
+            "sensor.grid": {**entry, "kind": "electricity"},
+        },
+        {},
+    )
+    assert round(sum(m["now"]["cost"] for m in found), 2) == round(3 * 1.294, 2)
+
+
 def it_prices_unlabeled_use_where_it_can(house, monkeypatch):
     # A water price sensor whose history starts on Wednesday, Dec 9.
     since = ms(DAY0) + 2 * 24 * H

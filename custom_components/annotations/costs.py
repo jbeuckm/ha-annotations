@@ -1258,7 +1258,9 @@ def headline(
                 return None
             return {
                 "amount": round(f["amount"], 3),
-                "cost": None if f.get("cost") is None else round(f["cost"], 2),
+                # Not to the cent: the headline adds the meters up, and a
+                # sum of cent-rounded parts is off the rounded whole.
+                "cost": None if f.get("cost") is None else round(f["cost"], 4),
                 "currency": f.get("currency"),
                 "partial_since": f.get("partial_since"),
                 "hourly": bool(f.get("hourly")),
