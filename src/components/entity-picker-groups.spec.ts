@@ -66,6 +66,14 @@ describe("the entity picker's groups", () => {
     expect(
       el.shadowRoot!.querySelectorAll("li[role=option] annotations-star")
     ).toHaveLength(3);
+    // Each row's box is named by the entity it adds.
+    expect(
+      [
+        ...el.shadowRoot!.querySelectorAll<HTMLInputElement>(
+          "li[role=option] input[type=checkbox]"
+        ),
+      ].map((box) => box.getAttribute("aria-label"))
+    ).toEqual(["Basement temperature", "Gas", "Water"]);
     const presets = [...el.shadowRoot!.querySelectorAll("button.preset")].map(
       (b) => b.textContent!.trim()
     );

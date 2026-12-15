@@ -449,10 +449,13 @@ export class EntityPicker extends LitElement {
                   @click=${() => this._toggle(item.id)}
                   @dblclick=${() => this._emitAdd([item.id])}
                 >
+                  <!-- The row is the control (an option, selected or not);
+                    the box is named too, for any tool that finds it. -->
                   <input
                     type="checkbox"
                     tabindex="-1"
                     aria-hidden="true"
+                    aria-label=${item.name}
                     .checked=${ticked || on}
                     ?disabled=${on}
                   />
