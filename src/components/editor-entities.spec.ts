@@ -63,6 +63,44 @@ describe("the editor's entities", () => {
     expect(stars).toHaveLength(3);
   });
 
+  it("keeps the list still and changes only what is clicked", async () => {
+    const el = await mount();
+    const boxes = () =>
+      [...el.shadowRoot!.querySelectorAll<HTMLElement>(".entity-choice")].map(
+        (c) => [
+          c.querySelector("label")!.textContent!.replace(/\s+/g, " ").trim(),
+          c.querySelector<HTMLInputElement>("input[type=checkbox]")!.checked,
+        ]
+      );
+    const click = async (name: string) => {
+      const choice = [
+        ...el.shadowRoot!.querySelectorAll<HTMLElement>(".entity-choice"),
+      ].find((c) => c.textContent!.includes(name))!;
+      choice.querySelector<HTMLInputElement>("input[type=checkbox]")!.click();
+      await el.updateComplete;
+    };
+    expect(boxes()).toEqual([
+      ["Gas", true],
+      ["Water", false],
+      ["Basement temperature", false],
+    ]);
+    await click("Basement temperature");
+    await click("Gas");
+    await click("Water");
+    expect(boxes()).toEqual([
+      ["Gas", false],
+      ["Water", true],
+      ["Basement temperature", true],
+    ]);
+    await click("Water");
+    await click("Gas");
+    expect(boxes()).toEqual([
+      ["Gas", true],
+      ["Water", false],
+      ["Basement temperature", true],
+    ]);
+  });
+
   it("ranks the + another entity list: favourites, meters, then the rest", async () => {
     const el = await mount();
     await until(

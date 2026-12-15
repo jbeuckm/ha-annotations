@@ -1,4 +1,6 @@
 import { LitElement, css, html, nothing } from "lit";
+import { live } from "lit/directives/live.js";
+import { repeat } from "lit/directives/repeat.js";
 import {
   deleteAnnotation,
   findParts,
@@ -470,6 +472,7 @@ export class AnnotationEditor extends LitElement {
       this._start = this.draft.start;
       this._end = this.draft.end;
       this._entities = [...this.draft.entity_ids];
+      this._choiceOrder = [];
       this._amount = this.draft.amount ?? null;
       this._peak = null;
       this._parts = this.draft.parts;
@@ -1174,14 +1177,26 @@ export class AnnotationEditor extends LitElement {
     super.disconnectedCallback();
   }
 
+  /** The order "On" was first shown in, kept while the editor is open. */
+  private _choiceOrder: string[] = [];
+
   /** The entities listed under "On": those ticked, then favourites (offered
-   * first), then the charted ones. */
+   * first), then the charted ones, as the editor opened. Ticking or
+   * unticking one doesn't move it: the list never reorders under the
+   * pointer. A new one (attached, or a chart added) joins at the end. */
   entityChoices(): string[] {
     const hass = this.hass;
     const favourites = currentContext().favourites.filter(
       (id) => hass?.states[id]
     );
-    return [...new Set([...this._entities, ...favourites, ...this.candidates])];
+    const now = new Set([...this._entities, ...favourites, ...this.candidates]);
+    // One unticked stays where it was, to tick again.
+    const kept = this._choiceOrder;
+    this._choiceOrder = [
+      ...kept,
+      ...[...now].filter((id) => !kept.includes(id)),
+    ];
+    return this._choiceOrder;
   }
 
   focusLabel(): void {
@@ -1502,7 +1517,9 @@ export class AnnotationEditor extends LitElement {
         ${this._renderGuesses()} ${this._renderChips()}
         <fieldset class="wide entities">
           <legend class="muted">On</legend>
-          ${this.entityChoices().map(
+          ${repeat(
+            this.entityChoices(),
+            (id) => id,
             (id) =>
               html`<span class="entity-choice"
                 ><annotations-star
@@ -1512,7 +1529,7 @@ export class AnnotationEditor extends LitElement {
                 ><label class="check">
                   <input
                     type="checkbox"
-                    .checked=${this._entities.includes(id)}
+                    .checked=${live(this._entities.includes(id))}
                     @change=${(e: Event) =>
                       void this._tick(
                         id,
