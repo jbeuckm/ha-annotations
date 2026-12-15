@@ -342,8 +342,14 @@ def amount_text(amount: float, unit: str) -> str:
     if _norm(unit) in ("w", "kw", "mw"):
         kwh = {"w": amount / 1000, "mw": amount * 1000}.get(_norm(unit), amount)
         digits = 0 if abs(kwh) >= 100 else 1 if abs(kwh) >= 10 else 2
-        return f"{round(kwh, digits):g} kWh"
-    return f"{round(amount, 2):g} {unit}".strip()
+        return f"{_grouped(round(kwh, digits))} kWh"
+    return f"{_grouped(round(amount, 2))} {unit}".strip()
+
+
+def _grouped(value: float) -> str:
+    """ "3,288", "12.5": thousands grouped, no trailing zeros."""
+    text = f"{value:,.2f}".rstrip("0").rstrip(".")
+    return "0" if text in ("-0", "") else text
 
 
 def usage_text(annotation: dict, names: dict[str, str], units: dict[str, str]) -> str:

@@ -96,7 +96,7 @@ def _range(stats: dict[str, float] | None, unit: str) -> str:
     if not stats:
         return ""
     lo, hi = stats["low"], stats["high"]
-    fmt = lambda v: f"{round(v)}" if abs(v) >= 10 else f"{v:.2g}"  # noqa: E731
+    fmt = lambda v: f"{round(v):,}" if abs(v) >= 10 else f"{v:.2g}"  # noqa: E731
     text = fmt(lo) if fmt(lo) == fmt(hi) else f"{fmt(lo)}–{fmt(hi)}"
     return f"{text} {unit}".strip()
 
@@ -124,7 +124,7 @@ def _draw_range(stats: dict[str, float] | None, unit: str) -> str:
         stats = {k: v / 1000 for k, v in stats.items()}
         unit = "kW"
     lo, hi = stats["low"], stats["high"]
-    fmt = lambda v: f"{round(v)}" if abs(v) >= 100 else f"{v:.2g}"  # noqa: E731
+    fmt = lambda v: f"{round(v):,}" if abs(v) >= 100 else f"{v:.2g}"  # noqa: E731
     return f"{fmt(lo) if fmt(lo) == fmt(hi) else f'{fmt(lo)}–{fmt(hi)}'} {unit}"
 
 

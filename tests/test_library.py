@@ -327,3 +327,18 @@ class DescribeSizeMatters:
         change = {"start": at(9, 14), "end": at(9, 14, 50), "amount": 500 * 50 / 60}
         labels = [s["label"] for s in starter_guesses(change, POWER)]
         assert "electric dryer" not in labels
+
+
+def it_groups_thousands_in_a_typical_amount():
+    heat_tape = [example(i, "heat tape", at(i + 1, 7), 60, 3288) for i in range(3)]
+    library = build_library(heat_tape, {"sensor.gas": GAS}, UTC, set())
+    assert library["known"][0]["typical"].startswith("3,288 ft³")
+
+
+def it_groups_thousands_in_an_amount_text():
+    from custom_components.annotations.pricing import amount_text
+
+    assert amount_text(3288, "ft³") == "3,288 ft³"
+    assert amount_text(12.5, "gal") == "12.5 gal"
+    assert amount_text(1_234_567, "W") == "1,235 kWh"
+    assert amount_text(0.004, "gal") == "0 gal"
