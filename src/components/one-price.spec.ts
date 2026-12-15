@@ -132,7 +132,7 @@ describe("one event, one price", () => {
     expect(meterText(hass, CHARGE, "sensor.ev")).toBe(
       "EV charger 20.1 kWh · $6.03"
     );
-    expect(totalText(hass, CHARGE)).toBe(" · $6.03 · priced from: EV charger");
+    expect(totalText(hass, CHARGE)).toBe(" · priced from: EV charger");
   });
 
   it("says in Totals which meter priced a label", () => {

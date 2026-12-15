@@ -380,10 +380,14 @@ export function totalText(hass: HassLike, a: Annotation): string {
   );
   const counted = costs.filter((c) => c.counted !== false).length;
   const from = a.cost.priced_by ?? [];
-  if (counted < costs.length && from.length)
-    return `${counted > 1 ? ` · total ${money}` : ` · ${money}`} · priced from: ${from
-      .map((id) => entityName(hass, id))
-      .join(", ")}`;
+  if (counted < costs.length && from.length) {
+    const names = from.map((id) => entityName(hass, id)).join(", ");
+    // One meter priced it: its cost is beside it already, so not again
+    // after another meter's amount (it read as that meter's cost).
+    return counted > 1
+      ? ` · total ${money}, priced from: ${names}`
+      : ` · priced from: ${names}`;
+  }
   return ` · total ${money}`;
 }
 

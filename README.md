@@ -412,9 +412,10 @@ $0.47"); on two meters of one kind it has one price (below).
   - Where several of a carrier's meters are equally specific in the whole
     house, a cost meter (a monetary total) counts, then the Energy source
     meter, then the largest.
-  - It says so plainly: "$6.04 · priced from: EV charger" in the List, the
-    editor, Totals and the chart's readout. A meter that doesn't price it
-    shows its amount only.
+  - It says so plainly: "EV charger 20.1 kWh · $6.04 at grid price · Grid
+    import 21 kWh · priced from: EV charger" in the List, "$6.04 priced
+    from: EV charger" in the editor, and the same in Totals and the
+    chart's readout. A meter that doesn't price it shows its amount only.
   - **Per label** in the **Library** (under **Priced from**): pick which of
     a label's meters prices it, or **Automatic**. The choice is kept in
     Home Assistant and goes with the label when it is renamed. Labels
