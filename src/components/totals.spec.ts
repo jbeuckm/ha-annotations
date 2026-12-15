@@ -397,6 +397,39 @@ describe("Totals headline", () => {
     expect(pctText(4, 5)).toBe("20% less");
   });
 
+  it("rounds a half away from zero, as the Weather box does", () => {
+    expect(pctText(170.5, 100)).toBe("71% more");
+    expect(pctText(29.5, 100)).toBe("71% less");
+  });
+
+  it("says the use beside the cost, as the Weather box speaks of use", () => {
+    const h = headline(
+      [
+        {
+          entity_id: "sensor.grid",
+          kind: "electricity",
+          unit: "kWh",
+          now: {
+            amount: 289.7,
+            cost: 40.09,
+            currency: "USD",
+            partial_since: null,
+          },
+          previous: {
+            amount: 169.5,
+            cost: 23.36,
+            currency: "USD",
+            partial_since: null,
+          },
+        },
+      ],
+      (id) => id,
+      "en-US"
+    )!;
+    expect(h.lines[0].use).toBe("71% more");
+    expect(h.lines[0].change).toBe("72% more");
+  });
+
   it("heads the table with this period beside the last", async () => {
     const { el } = await mount({ ...TOTALS, meters, so_far: true });
     const lead = el.shadowRoot!.querySelector(".headline .lead");

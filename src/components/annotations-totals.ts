@@ -945,8 +945,14 @@ export class AnnotationsTotals extends LitElement {
               ${l.before && l.change
                 ? html`<span class="muted kind-before"
                     >—
-                    <span class="pct ${tone(l.direction)}"
-                      >${l.change}${l.basis === "amount" ? " use" : ""}</span
+                    ${l.use
+                      ? html`<span class="pct-use">${l.use} use,</span> `
+                      : nothing}<span class="pct ${tone(l.direction)}"
+                      >${l.change}${l.basis === "amount"
+                        ? " use"
+                        : l.use
+                          ? " cost"
+                          : ""}</span
                     >
                     than
                     ${l.before}${l.basis === "amount"

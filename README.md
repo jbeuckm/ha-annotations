@@ -499,7 +499,9 @@ and `pct`).
 
 The Totals tab opens with a headline, "This week so far $121.83 vs last
 week, same time $98.20 (+24%)", and a line per meter type (electricity,
-gas, water, then others) with its whole use, labeled and unlabeled. The
+gas, water, then others) with its whole use, labeled and unlabeled, and
+how its use and its cost changed ("71% more use, 72% more cost": prices
+change too). The
 websocket command's result has it as `meters`: per meter, `kind`,
 `unit`, and `now` and `previous`, each `{amount, cost, currency,
 partial_since}` or null. No percent is given where part of a period has
@@ -515,7 +517,9 @@ say how much of a change the weather explains:
   degree-days this period and the last ("Heating degree-days: 152 (avg
   21 °F) vs 120 (avg 28 °F) last week · 27% colder"), and the use per
   degree-day of each gas meter, and of electricity, beside the last
-  period's.
+  period's. In a house with gas, which heats it, the whole house's
+  electricity is per cooling degree-day only; a heat pump or heat cable
+  is still per heating degree-day.
 - **Compare** (on the Timeline, and in the editor) says it in one line:
   "12% more gas, but 20% colder: 7% less per degree-day.", for gas, the
   whole house's electricity, and devices named for heating or cooling (a

@@ -204,19 +204,34 @@ def season(now: dict[str, Any] | None, then: dict[str, Any] | None) -> str | Non
     return "both"
 
 
-def _pct(now: float | None, then: float | None) -> float | None:
+def _pct(now: float | None, then: float | None, digits: int | None = 1) -> float | None:
     if now is None or then is None or not then:
         return None
-    return round((now - then) / then * 100, 1)
+    pct = (now - then) / then * 100
+    return pct if digits is None else round(pct, digits)
 
 
-def _per(kind: str | None, which: str) -> str | None:
+def _whole(pct: float) -> int:
+    """A percent as said: half away from zero, as the panel rounds (not
+    Python's half to even), from the unrounded figure, so "71% more" here
+    is "71% more" in the Totals headline."""
+    return int(abs(pct) + 0.5)
+
+
+def _per(
+    kind: str | None, which: str, gas_heat: bool = False, climate: bool = False
+) -> str | None:
     """What a meter's use is per: gas (heating fuel) per heating
     degree-day; electricity per the season's (heat pump, AC); water and
-    others not at all."""
+    others not at all. In a house heated with gas, the whole house's
+    electricity is per cooling degree-day only: its heating isn't
+    electric, so "per heating degree-day" would mean nothing. A device
+    that heats (a heat cable) still is."""
     if kind == "gas":
         return "hdd" if which in ("heating", "both") else None
     if kind == "electricity":
+        if gas_heat and not climate:
+            return "cdd" if which in ("cooling", "both") else None
         return {"heating": "hdd", "cooling": "cdd", "both": "dd"}.get(which)
     return None
 
@@ -236,6 +251,11 @@ _CLIMATE = re.compile(
 )
 
 
+def is_climate(name: str) -> bool:
+    """Named for heating or cooling: a heat pump, a heat cable, AC."""
+    return bool(_CLIMATE.search(name.replace("_", " ")))
+
+
 def weather_driven(kind: str | None, level: str, name: str) -> bool:
     """Whether use per degree-day means something for a meter: gas, the
     whole house's electricity, or a device that heats or cools (a heat
@@ -245,7 +265,7 @@ def weather_driven(kind: str | None, level: str, name: str) -> bool:
         return True
     if kind != "electricity":
         return False
-    return level == "house" or bool(_CLIMATE.search(name.replace("_", " ")))
+    return level == "house" or is_climate(name)
 
 
 def colder_pct(
@@ -259,7 +279,7 @@ def colder_pct(
     a, b = _dd(now, per), _dd(then, per)
     if a is None or b is None:
         return None
-    return _pct(a / now["hours"], b / then["hours"])
+    return _pct(a / now["hours"], b / then["hours"], None)
 
 
 def per_degree_day(
@@ -274,8 +294,9 @@ def per_degree_day(
     out = []
     if which is None:
         return out
+    gas_heat = any(m.get("kind") == "gas" for m in meters)
     for meter in meters:
-        per = _per(meter.get("kind"), which)
+        per = _per(meter.get("kind"), which, gas_heat, bool(meter.get("climate")))
         if per is None:
             continue
         a, b = _dd(now, per), _dd(then, per)
@@ -310,7 +331,7 @@ _KIND_WORDS = {"gas": "gas", "electricity": "electricity", "water": "water"}
 def _more(pct: float | None, word: str, same: str = "about the same") -> str:
     if pct is None:
         return ""
-    n = round(abs(pct))
+    n = _whole(pct)
     if n == 0:
         return f"{same} {word}".strip()
     return f"{n}% {'more' if pct > 0 else 'less'} {word}".strip()
@@ -328,7 +349,7 @@ def sentence(
     if use_pct is None or dd_pct is None or per_pct is None:
         return ""
     use = _more(use_pct, name)
-    n = round(abs(dd_pct))
+    n = _whole(dd_pct)
     if per == "cdd":
         weather = (
             "about as hot" if n == 0 else f"{n}% {'hotter' if dd_pct > 0 else 'cooler'}"
@@ -346,7 +367,7 @@ def sentence(
             else f"{n}% {'more' if dd_pct > 0 else 'fewer'} degree-days"
         )
     # "but" where the weather explains the change, "and" where it doesn't.
-    same_way = n and round(abs(use_pct)) and (use_pct > 0) == (dd_pct > 0)
+    same_way = n and _whole(use_pct) and (use_pct > 0) == (dd_pct > 0)
     joint = "but" if same_way else "and"
     return f"{use}, {joint} {weather}: {_more(per_pct, 'per degree-day')}"
 
@@ -375,7 +396,7 @@ def compare_weather(
             word = f"on {names.get(row['entity_id'], row['entity_id'])}"
         text = sentence(
             word,
-            _pct(meter.get("now"), meter.get("then")),
+            _pct(meter.get("now"), meter.get("then"), None),
             colder_pct(now, then, row["per"]),
             (row["change"] or {}).get("pct"),
             row["per"],

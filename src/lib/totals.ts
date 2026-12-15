@@ -152,6 +152,9 @@ export interface HeadlineLine {
   change: string;
   /** What `change` compares: the cost, or (unpriced) the amount. */
   basis: "cost" | "amount" | "";
+  /** With a cost compared, the use too ("71% more"), which isn't the same
+   * percent and is what the Weather box speaks of; "" otherwise. */
+  use: string;
   /** Why it isn't compared ("readings begin Dec 9, 3 PM"); "" when it is
    * or when there is nothing before. */
   why: string;
@@ -183,9 +186,12 @@ export interface Headline {
  * backwards beside the earlier figure. */
 export function pctText(now: number, before: number | null): string {
   if (before == null || before <= 0) return "";
-  const pct = Math.round(((now - before) / before) * 100);
+  const exact = ((now - before) / before) * 100;
+  // Half away from zero, as the Weather box (Python) rounds: the same
+  // change reads the same percent in both.
+  const pct = Math.round(Math.abs(exact));
   if (pct === 0) return "about the same";
-  return `${Math.abs(pct)}% ${pct > 0 ? "more" : "less"}`;
+  return `${pct}% ${exact > 0 ? "more" : "less"}`;
 }
 
 /** A figure that is only a lower bound: readings that begin inside the
@@ -294,6 +300,7 @@ export function headline(
       before: join(b),
       change: pctText(now, before),
       basis,
+      use: priced ? pctText(a!.amount, b!.amount) : "",
       why,
       direction: before == null ? 0 : Math.sign(now - before),
     };

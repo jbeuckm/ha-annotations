@@ -89,9 +89,9 @@ export function weatherLines(
         ? pct(w.now[which] / w.now.hours, w.then[which] / w.then.hours)
         : null;
     const trend =
-      change === null || Math.round(change) === 0
+      change === null || Math.round(Math.abs(change)) === 0
         ? ""
-        : ` · ${Math.abs(Math.round(change))}% ${change > 0 ? words.up : words.down}`;
+        : ` · ${Math.round(Math.abs(change))}% ${change > 0 ? words.up : words.down}`;
     out.seasons.push(
       `${words.name[0].toUpperCase()}${words.name.slice(1)}: ${side(w.now, which, w.unit, locale)} vs ${side(w.then, which, w.unit, locale)} ${last}${trend}`
     );
@@ -120,8 +120,8 @@ function meterLine(
   const trend =
     change == null
       ? ""
-      : Math.round(change) === 0
+      : Math.round(Math.abs(change)) === 0
         ? " (about the same)"
-        : ` (${Math.abs(Math.round(change))}% ${change > 0 ? "more" : "less"})`;
+        : ` (${Math.round(Math.abs(change))}% ${change > 0 ? "more" : "less"})`;
   return `${name(row.entity_id)}: ${fmt(row.now)} ${unit} per ${per} vs ${fmt(row.then)}${trend}`;
 }

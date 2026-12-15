@@ -244,7 +244,11 @@ async def _async_compare_weather(hass, pricer, rows, window, before):
     compared ("12% more gas, but 20% colder: 7% less per degree-day")."""
     from . import costs as _costs  # noqa: PLC0415
     from .usage import is_power  # noqa: PLC0415
-    from .weather import async_weather, weather_driven  # noqa: PLC0415
+    from .weather import (  # noqa: PLC0415
+        async_weather,
+        is_climate,
+        weather_driven,
+    )
 
     meters, names = [], {}
     for item in rows:
@@ -267,6 +271,8 @@ async def _async_compare_weather(hass, pricer, rows, window, before):
             {
                 "entity_id": item["entity_id"],
                 "kind": kind,
+                "climate": level != "house"
+                and is_climate(f"{item['entity_id']} {name}"),
                 "unit": item["unit"],
                 "now": item["now"].get("amount"),
                 "then": item["then"].get("amount"),

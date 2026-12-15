@@ -192,8 +192,9 @@ def it_compares_gas_per_heating_degree_day():
     found = compare_weather(meters, now, then, {}, "sensor.out", "°F", 65)
     assert found["season"] == "heating"
     rows = {r["entity_id"]: r for r in found["per_degree_day"]}
-    # No water per degree-day.
-    assert set(rows) == {"sensor.gas", "sensor.grid"}
+    # No water per degree-day, and with gas heat no whole-house
+    # electricity per heating degree-day.
+    assert set(rows) == {"sensor.gas"}
     assert rows["sensor.gas"]["now"] == pytest.approx(1120 / 120, abs=1e-3)
     assert rows["sensor.gas"]["then"] == pytest.approx(10.0)
     assert rows["sensor.gas"]["per"] == "hdd"
@@ -339,3 +340,34 @@ def it_keeps_use_per_degree_day_to_what_follows_the_weather():
     assert not weather_driven("electricity", "device", "sensor.pool_pump_power")
     assert not weather_driven("electricity", "device", "sensor.dehumidifier_power")
     assert not weather_driven("water", "house", "sensor.water_meter")
+
+
+def it_gives_electricity_per_heating_degree_day_only_where_it_heats():
+    now = {"hdd": 120.0, "cdd": 0.0, "hours": 168, "of_hours": 168, "mean": 48}
+    then = {"hdd": 100.0, "cdd": 0.0, "hours": 168, "of_hours": 168, "mean": 51}
+    grid = {"entity_id": "sensor.grid", "kind": "electricity", "unit": "kWh",
+            "now": 220.0, "then": 200.0}  # fmt: skip
+    cable = {"entity_id": "sensor.cable", "kind": "electricity", "unit": "kWh",
+             "now": 60.0, "then": 40.0, "climate": True}  # fmt: skip
+    gas = {"entity_id": "sensor.gas", "kind": "gas", "unit": "ft³",
+           "now": 1100.0, "then": 1000.0}  # fmt: skip
+
+    def rows(meters):
+        found = compare_weather(meters, now, then, {}, "sensor.out", "°F", 65)
+        return {r["entity_id"] for r in found["per_degree_day"]}
+
+    # All-electric: the house's electricity heats it.
+    assert rows([grid]) == {"sensor.grid"}
+    # Gas heat: gas, and a heat cable, but not the whole house's electricity.
+    assert rows([grid, cable, gas]) == {"sensor.gas", "sensor.cable"}
+
+
+def it_rounds_a_percent_as_the_panel_does():
+    # 70.5% more: "71% more", as the Totals headline says, not Python's
+    # half-to-even 70%.
+    now = {"hdd": 120.0, "cdd": 0.0, "hours": 168, "of_hours": 168, "mean": 48}
+    then = {"hdd": 100.0, "cdd": 0.0, "hours": 168, "of_hours": 168, "mean": 51}
+    gas = {"entity_id": "sensor.gas", "kind": "gas", "unit": "ft³",
+           "now": 170.5, "then": 100.0}  # fmt: skip
+    found = compare_weather([gas], now, then, {}, "sensor.out", "°F", 65)
+    assert found["sentences"][0].startswith("71% more gas")
