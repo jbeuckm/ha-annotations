@@ -39,8 +39,21 @@ export function toggle(opts: {
 }): TemplateResult {
   const change = (e: Event) =>
     opts.onChange((e.target as HTMLInputElement).checked);
+  // ha-switch isn't a labelable element, so a click on its words does
+  // nothing by itself: it flips the switch here (and stops the label
+  // passing the click on, where a newer switch would take it too).
+  const byWords = (e: MouseEvent) => {
+    const sw = (e.currentTarget as HTMLElement).querySelector<
+      HTMLElement & { checked: boolean }
+    >("ha-switch");
+    if (!sw || e.composedPath().includes(sw)) return;
+    e.preventDefault();
+    if (opts.disabled) return;
+    sw.checked = !sw.checked;
+    opts.onChange(sw.checked);
+  };
   return hasElement("ha-switch")
-    ? html`<label class="toggle">
+    ? html`<label class="toggle" @click=${byWords}>
         <ha-switch
           name=${opts.name}
           aria-label=${opts.label}

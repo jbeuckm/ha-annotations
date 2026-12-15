@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { render } from "lit";
 import { toggle } from "./ha";
 
@@ -20,5 +20,42 @@ describe("Home Assistant controls", () => {
     expect(sw.getAttribute("aria-label")).toBe(
       "Offer guesses from your own labels"
     );
+  });
+
+  it("flips a switch when its words are clicked", () => {
+    if (!customElements.get("ha-switch"))
+      customElements.define("ha-switch", class extends HTMLElement {});
+    const host = document.createElement("div");
+    document.body.appendChild(host);
+    const onChange = vi.fn();
+    const draw = (disabled = false) =>
+      render(
+        toggle({
+          name: "detect",
+          label: 'Ask "What was that?" about new changes',
+          checked: false,
+          disabled,
+          onChange,
+        }),
+        host
+      );
+    draw();
+    const sw = host.querySelector("ha-switch") as HTMLElement & {
+      checked: boolean;
+    };
+    host.querySelector<HTMLElement>("label.toggle span")!.click();
+    expect(sw.checked).toBe(true);
+    expect(onChange).toHaveBeenLastCalledWith(true);
+    host.querySelector<HTMLElement>("label.toggle span")!.click();
+    expect(onChange).toHaveBeenLastCalledWith(false);
+    // A click on the switch itself is the switch's own to handle.
+    onChange.mockClear();
+    sw.click();
+    expect(onChange).not.toHaveBeenCalled();
+    // Not when it's disabled.
+    draw(true);
+    host.querySelector<HTMLElement>("label.toggle span")!.click();
+    expect(onChange).not.toHaveBeenCalled();
+    host.remove();
   });
 });
