@@ -107,10 +107,17 @@ def it_saves_a_general_moment_when_the_quick_note_is_set(monkeypatch):
         saved.append(data)
         return data
 
+    later = []
     monkeypatch.setattr(text, "async_create", create)
+    monkeypatch.setattr(
+        text,
+        "async_call_later",
+        lambda _hass, _delay, action: later.append(action) or (lambda: None),
+    )
     entity = text.QuickNote(SimpleNamespace(entry_id="e1"))
     entity.hass = object()
-    entity.async_write_ha_state = lambda: None
+    written = []
+    entity.async_write_ha_state = lambda: written.append(entity._attr_native_value)
     asyncio.run(entity.async_set_value("Window cleaner came"))
     assert saved == [
         {
@@ -122,7 +129,11 @@ def it_saves_a_general_moment_when_the_quick_note_is_set(monkeypatch):
             "tags": ["quick note"],
         }
     ]
-    # Cleared once saved, so the field is ready for the next note …
+    # Cleared once saved, so the field is ready for the next note: shown
+    # first, as the field was "" already and "" again is no change to it …
+    assert written == ["Window cleaner came"]
+    later.pop()()
+    assert written == ["Window cleaner came", ""]
     assert entity._attr_native_value == ""
     # … and the same text sent again is saved again.
     asyncio.run(entity.async_set_value("Window cleaner came"))

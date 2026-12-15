@@ -16,8 +16,9 @@ from typing import Any
 
 from homeassistant.components.text import TextEntity, TextMode
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.core import HomeAssistant
+from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
+from homeassistant.helpers.event import async_call_later
 from homeassistant.helpers.restore_state import RestoreEntity
 from homeassistant.util import dt as dt_util
 
@@ -25,6 +26,9 @@ from .const import MAX_LABEL, MAX_NOTE
 from .entities import _words, resolve_entity
 from .manager import async_create
 from .when import parse_when
+
+# How long a saved quick note shows before the field is cleared.
+CLEAR_AFTER_S = 1
 
 
 async def async_setup_entry(
@@ -212,6 +216,7 @@ class QuickNote(TextEntity, RestoreEntity):
     def __init__(self, entry: ConfigEntry) -> None:
         self._attr_unique_id = f"{entry.entry_id}_quick_note"
         self._attr_native_value = ""
+        self._unclear: Any = None
 
     async def async_added_to_hass(self) -> None:
         await super().async_added_to_hass()
@@ -239,6 +244,27 @@ class QuickNote(TextEntity, RestoreEntity):
                 measure=fields["end_ms"] is not None and bool(fields["entity_ids"]),
             )
         # Cleared once saved: the field is ready for the next note, and the
-        # same text sent again is a change Home Assistant passes on.
+        # same text sent again is a change Home Assistant passes on. The
+        # note is shown for a moment first: the dashboard's field follows the
+        # state, which was "" already, and "" written over "" is no change,
+        # so the field kept what was typed.
+        self._cancel_clear()
+        self._attr_native_value = value
+        self.async_write_ha_state()
+        if value:
+            self._unclear = async_call_later(self.hass, CLEAR_AFTER_S, self._clear)
+
+    @callback
+    def _clear(self, _now: Any = None) -> None:
+        self._unclear = None
         self._attr_native_value = ""
         self.async_write_ha_state()
+
+    def _cancel_clear(self) -> None:
+        if self._unclear is not None:
+            self._unclear()
+            self._unclear = None
+
+    async def async_will_remove_from_hass(self) -> None:
+        self._cancel_clear()
+        await super().async_will_remove_from_hass()
