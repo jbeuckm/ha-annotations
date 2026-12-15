@@ -16,6 +16,17 @@ describe("diffText", () => {
     expect(diffText(gas, "en-US")).toBe("12 ft³ more (up 18%) · $0.13 more");
   });
 
+  it("groups thousands", () => {
+    const big: CompareRow = {
+      ...gas,
+      now: { amount: 3288 },
+      then: { amount: 1938 },
+      change: { amount: { abs: 1350, pct: 69.7 }, cost: null },
+    };
+    expect(diffText(big, "en-US")).toBe("1,350 ft³ more (up 70%)");
+    expect(sidesText(big, "en-US")).toBe("3,288 ft³ vs 1,938 ft³");
+  });
+
   it("says less in words, and leaves out a % from nothing", () => {
     expect(
       diffText(

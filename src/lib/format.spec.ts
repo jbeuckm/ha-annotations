@@ -4,6 +4,8 @@ import {
   colorScheme,
   entityName,
   formatAmount,
+  formatDraw,
+  formatEnergy,
   formatSpan,
   fromLocalInput,
   guessReasons,
@@ -35,6 +37,15 @@ describe("formatAmount", () => {
   it("rounds to two decimals and adds the unit", () => {
     expect(formatAmount(1.256, "kWh")).toBe("1.26 kWh");
     expect(formatAmount(40, "")).toBe("40");
+  });
+
+  it("groups thousands as HA's language does", () => {
+    expect(formatAmount(3288, "ft³", "en-US")).toBe("3,288 ft³");
+    expect(formatAmount(12_431.5, "gal", "de")).toBe("12.431,5 gal");
+    expect(formatDraw(1350, "kW", "en-US")).toBe("1,350 kW");
+    expect(formatDraw(1350, "W", "de")).toBe("1,4 kW");
+    expect(formatDraw(450, "W", "en-US")).toBe("450 W");
+    expect(formatEnergy(1_234_000, "W", "en-US")).toBe("1,234 kWh");
   });
 });
 

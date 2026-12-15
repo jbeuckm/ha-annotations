@@ -812,11 +812,12 @@ export class AnnotationEditor extends LitElement {
       best.kind === "on_off" && best.step !== undefined
         ? `Snapped to one appliance's on and off: ${formatDraw(
             best.step,
-            unit
+            unit,
+            this.hass.locale?.language
           )} for ${duration(best.end_ms - best.start_ms)}.`
         : size === undefined
           ? `Snapped to the ${best.kind}.`
-          : `Snapped to the ${best.kind}: ${formatAmount(size, unit)}.`;
+          : `Snapped to the ${best.kind}: ${formatAmount(size, unit, this.hass.locale?.language)}.`;
     // On a power sensor the amount is the energy over the snapped span.
     if (isPowerUnit(unit) && this._end !== null) await this._remeasure();
   }
@@ -1151,10 +1152,12 @@ export class AnnotationEditor extends LitElement {
     if (isPowerUnit(unit)) {
       const start = part.start_ms ?? this._start;
       const end = part.end_ms ?? this._end;
-      if (end === null || end <= start) return formatEnergy(part.amount, unit);
-      return energyReadout(part.amount, start, end, unit, part.peak);
+      const language = this.hass.locale?.language;
+      if (end === null || end <= start)
+        return formatEnergy(part.amount, unit, language);
+      return energyReadout(part.amount, start, end, unit, part.peak, language);
     }
-    return formatAmount(part.amount, unit);
+    return formatAmount(part.amount, unit, this.hass.locale?.language);
   }
 
   /** " · 12 ft³ · $0.14" for a meter with its part, or " · 12 ft³ · —"
@@ -1180,8 +1183,8 @@ export class AnnotationEditor extends LitElement {
         const opts = timeOpts(hass);
         const unit = entityUnit(hass, id);
         const extra = isPowerUnit(unit)
-          ? formatEnergy(b.extra, unit)
-          : formatAmount(b.extra, unit);
+          ? formatEnergy(b.extra, unit, hass.locale?.language)
+          : formatAmount(b.extra, unit, hass.locale?.language);
         const later = b.end_ms > (this._end as number);
         const earlier = b.start_ms < this._start;
         const what =

@@ -110,7 +110,7 @@ async function lastChangeSince(
     if (latest) {
       const amount = latest.amount ?? latest.change ?? null;
       const end = latest.end_ms > latest.start_ms ? latest.end_ms : null;
-      const shown = amountText(latest, unit);
+      const shown = amountText(latest, unit, hass.locale?.language);
       const cost = await priced(hass, entityId, amount, latest.start_ms, end);
       return {
         start: latest.start_ms,
@@ -130,8 +130,8 @@ async function lastChangeSince(
     );
     if (found) {
       const shown = isCumulative(hass, entityId)
-        ? formatAmount(found.amount, unit)
-        : `${found.amount > 0 ? "+" : "−"}${formatAmount(Math.abs(found.amount), unit)}`;
+        ? formatAmount(found.amount, unit, hass.locale?.language)
+        : `${found.amount > 0 ? "+" : "−"}${formatAmount(Math.abs(found.amount), unit, hass.locale?.language)}`;
       const cost = isCumulative(hass, entityId)
         ? await priced(hass, entityId, found.amount, found.start, found.end)
         : "";

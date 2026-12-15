@@ -811,7 +811,7 @@ export class AnnotationChart extends LitElement {
     bandItems.push(...clusterItems);
     const changeItems = calm.shown.map((c) => {
       const guess = chartGuess(c.suggestions);
-      const amount = amountText(c, this.unit);
+      const amount = amountText(c, this.unit, this.time?.language);
       const time = this._days
         ? `${weekday(c.start_ms, this.time)} ${clockTime(c.start_ms, this.time)}`
         : clockTime(c.start_ms, this.time);
@@ -969,7 +969,9 @@ export class AnnotationChart extends LitElement {
     const cost = costSuffix(a.costs?.[this.entityId], this.time?.language);
     // On a power sensor an annotation's amount is the energy it used.
     if (isPowerUnit(this.unit))
-      return prefix + formatEnergy(amount, this.unit) + cost;
+      return (
+        prefix + formatEnergy(amount, this.unit, this.time?.language) + cost
+      );
     const text = amountText(
       {
         kind: "usage",
@@ -977,7 +979,8 @@ export class AnnotationChart extends LitElement {
         start_ms: own?.start ?? a.start,
         end_ms: own?.end ?? a.end,
       },
-      this.unit
+      this.unit,
+      this.time?.language
     );
     return text && prefix + text + cost;
   }
@@ -1001,7 +1004,7 @@ export class AnnotationChart extends LitElement {
       if (t >= start && (peak === null || v > peak)) peak = v;
     }
     return (
-      energyReadout(amount, start, end, this.unit, peak) +
+      energyReadout(amount, start, end, this.unit, peak, this.time?.language) +
       costSuffix(a.costs?.[this.entityId], this.time?.language)
     );
   }
@@ -1569,7 +1572,7 @@ export class AnnotationChart extends LitElement {
         item?.guess ?? null,
         change.start_ms,
         change.end_ms,
-        amountText(change, this.unit)
+        amountText(change, this.unit, this.time?.language)
       );
       span = { start: change.start_ms, end: change.end_ms };
       // Meters that changed with it but have no chart here.
@@ -1600,7 +1603,7 @@ export class AnnotationChart extends LitElement {
     let reading = "";
     const bucket = layout.buckets?.find((b) => ms >= b.start && ms < b.end);
     if (bucket) {
-      reading = `${formatAmount(bucket.amount, this.unit)} used ${clockSpan(
+      reading = `${formatAmount(bucket.amount, this.unit, this.time?.language)} used ${clockSpan(
         bucket.start,
         bucket.end - bucket.start > 2 * 3_600_000 ? null : bucket.end,
         this.time
@@ -1612,7 +1615,7 @@ export class AnnotationChart extends LitElement {
         const since = this._days
           ? `${weekday(this.range.from, this.time)} ${clockTime(this.range.from, this.time)}`
           : clockTime(this.range.from, this.time);
-        reading += ` (+${formatAmount(rise, this.unit)} since ${since})`;
+        reading += ` (+${formatAmount(rise, this.unit, this.time?.language)} since ${since})`;
       }
     }
     return {
@@ -1628,7 +1631,8 @@ export class AnnotationChart extends LitElement {
     if (!bg) return "";
     const each = amountText(
       { kind: "usage", amount: bg.typical, start_ms: 0, end_ms: null },
-      this.unit
+      this.unit,
+      this.time?.language
     );
     const n = bg.count;
     return `${n} small ${n === 1 ? "use" : "uses"}${each ? ` (about ${each} each)` : ""} ${n === 1 ? "isn't" : "aren't"} labeled — shaded grey`;
@@ -1772,7 +1776,7 @@ export class AnnotationChart extends LitElement {
         guess,
         c.start_ms,
         c.end_ms,
-        amountText(c, this.unit)
+        amountText(c, this.unit, this.time?.language)
       );
       return svg`<g data-change=${c.start_ms} data-i=${i} data-group=${group ? group.index : ""}
         tabindex="0" role="button" aria-label=${`What was this? ${described}`}
@@ -2107,7 +2111,7 @@ export class AnnotationChart extends LitElement {
         : "";
     const x = GUTTER + (drag.x0 + drag.x1) / 2;
     return html`<div class="drag-tip" data-x=${Math.round(x)} role="status">
-      ${formatAmount(amount, this.unit)}${cost} ·
+      ${formatAmount(amount, this.unit, this.time?.language)}${cost} ·
       ${clockSpan(span.start, span.end, this.time)}
     </div>`;
   }

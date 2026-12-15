@@ -51,15 +51,14 @@ function pctWords(pct: number): string {
   return n === 0 ? "" : ` (${pct > 0 ? "up" : "down"} ${n}%)`;
 }
 
-function amountText(value: number, row: CompareRow): string {
+function amountText(value: number, row: CompareRow, locale?: string): string {
   const abs = Math.abs(value);
   if (row.kind === "power" || isPowerUnit(row.unit))
-    return formatEnergy(abs, row.unit.replace(/h$/, ""));
-  const rounded =
-    abs >= 100
-      ? Math.round(abs)
-      : Math.round(abs * (abs >= 10 ? 10 : 100)) / (abs >= 10 ? 10 : 100);
-  return row.unit ? `${rounded} ${row.unit}` : `${rounded}`;
+    return formatEnergy(abs, row.unit.replace(/h$/, ""), locale);
+  const rounded = abs.toLocaleString(locale, {
+    maximumFractionDigits: abs >= 100 ? 0 : abs >= 10 ? 1 : 2,
+  });
+  return row.unit ? `${rounded} ${row.unit}` : rounded;
 }
 
 /** "12 ft³ more (up 18%) · $0.13 more": a meter's change in amount and
@@ -70,7 +69,7 @@ export function diffText(row: CompareRow, locale?: string): string {
   const parts: string[] = [];
   if (amount) {
     const level = row.kind === "level";
-    const text = signed(amountText(amount.abs, row), amount.abs, level);
+    const text = signed(amountText(amount.abs, row, locale), amount.abs, level);
     const pct =
       amount.pct === null || text === "about the same"
         ? ""
@@ -119,7 +118,7 @@ export function sidesText(row: CompareRow, locale?: string): string {
         ? "no readings"
         : `${s.hourly ? "≈" : ""}avg ${Math.round(s.mean * 10) / 10} ${row.unit}`;
     if (s.amount == null) return "no readings";
-    const amount = (s.hourly ? "≈" : "") + amountText(s.amount, row);
+    const amount = (s.hourly ? "≈" : "") + amountText(s.amount, row, locale);
     return s.cost != null && s.currency
       ? `${amount} · ${formatCost(s.cost, s.currency, locale)}`
       : amount;

@@ -177,6 +177,15 @@ describe("amountText", () => {
     expect(amountText({ ...span, kind: "usage" }, "ft³")).toBeNull();
   });
 
+  it("groups thousands in HA's language", () => {
+    expect(
+      amountText({ ...span, kind: "usage", amount: 3288 }, "ft³", "en-US")
+    ).toBe("3,288 ft³");
+    expect(
+      amountText({ ...span, kind: "rise", change: 1350 }, "lx", "en-US")
+    ).toBe("+1,350 lx");
+  });
+
   it("gives an appliance's draw on a power sensor", () => {
     expect(
       amountText({ ...span, kind: "on_off", amount: 900, step: 1800 }, "W")

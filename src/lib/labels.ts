@@ -10,21 +10,22 @@ export function amountText(
     start_ms: number;
     end_ms: number | null;
   },
-  unit: string
+  unit: string,
+  language?: string
 ): string | null {
   if (isPower(unit)) {
-    if (c.step !== undefined) return formatDraw(c.step, unit);
+    if (c.step !== undefined) return formatDraw(c.step, unit, language);
     const hours = c.end_ms !== null ? (c.end_ms - c.start_ms) / 3_600_000 : 0;
     if (c.amount == null || hours <= 0) return null;
-    return formatDraw(c.amount / hours, unit);
+    return formatDraw(c.amount / hours, unit, language);
   }
   if (c.kind === "rise" || c.kind === "drop") {
     const change = c.change ?? c.amount;
     if (change == null) return null;
-    return `${change > 0 ? "+" : change < 0 ? "−" : ""}${formatAmount(Math.abs(change), unit)}`;
+    return `${change > 0 ? "+" : change < 0 ? "−" : ""}${formatAmount(Math.abs(change), unit, language)}`;
   }
   const amount = c.amount ?? c.change;
-  return amount == null ? null : formatAmount(amount, unit);
+  return amount == null ? null : formatAmount(amount, unit, language);
 }
 
 /** About this wide per character, for 12 px chart labels. */

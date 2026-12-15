@@ -30,10 +30,22 @@ export function numericEntities(hass: HassLike): string[] {
     .sort();
 }
 
-/** "40 L" or "1.25 kWh": at most two decimals, no trailing zeros. */
-export function formatAmount(amount: number, unit: string): string {
-  const rounded = Math.round(amount * 100) / 100;
-  return unit ? `${rounded} ${unit}` : `${rounded}`;
+/** A number in `language`, thousands grouped: "3,288", "1.25". */
+function grouped(value: number, digits: number, language?: string): string {
+  return new Intl.NumberFormat(language, {
+    maximumFractionDigits: digits,
+  }).format(value);
+}
+
+/** "40 L", "1.25 kWh" or "3,288 ft³": at most two decimals, no trailing
+ * zeros, thousands grouped as in `language`. */
+export function formatAmount(
+  amount: number,
+  unit: string,
+  language?: string
+): string {
+  const text = grouped(Math.round(amount * 100) / 100, 2, language);
+  return unit ? `${text} ${unit}` : text;
 }
 
 function clock(ms: number, locale?: string, timeZone?: string): string {
@@ -128,12 +140,16 @@ export function isPowerUnit(unit: string): boolean {
 
 /** A power sensor's amount (W·h on a W sensor, kW·h on a kW one) as
  * energy: "9.2 kWh", "0.35 kWh". */
-export function formatEnergy(amount: number, unit: string): string {
+export function formatEnergy(
+  amount: number,
+  unit: string,
+  language?: string
+): string {
   const kwh =
     unit === "W" ? amount / 1000 : unit === "MW" ? amount * 1000 : amount;
   const abs = Math.abs(kwh);
   const digits = abs >= 100 ? 0 : abs >= 10 ? 1 : 2;
-  return `${Number(kwh.toFixed(digits))} kWh`;
+  return `${grouped(Number(kwh.toFixed(digits)), digits, language)} kWh`;
 }
 
 /** "9.2 kWh · avg 6.1 kW · peak 6.8 kW" for a span on a power sensor;
@@ -143,21 +159,30 @@ export function energyReadout(
   start: number,
   end: number,
   unit: string,
-  peak?: number | null
+  peak?: number | null,
+  language?: string
 ): string {
   const hours = (end - start) / 3_600_000;
-  const parts = [formatEnergy(amount, unit)];
-  if (hours > 0) parts.push(`avg ${formatDraw(amount / hours, unit)}`);
+  const parts = [formatEnergy(amount, unit, language)];
+  if (hours > 0)
+    parts.push(`avg ${formatDraw(amount / hours, unit, language)}`);
   if (peak != null && Number.isFinite(peak))
-    parts.push(`peak ${formatDraw(peak, unit)}`);
+    parts.push(`peak ${formatDraw(peak, unit, language)}`);
   return parts.join(" · ");
 }
 
-/** Power draw, in kW from 1000 W: "1.8 kW", "450 W". */
-export function formatDraw(value: number, unit: string): string {
+/** Power draw, in kW from 1000 W: "1.8 kW", "450 W", "1,350 kW". */
+export function formatDraw(
+  value: number,
+  unit: string,
+  language?: string
+): string {
   if (unit === "W" && Math.abs(value) >= 1000)
-    return `${(value / 1000).toFixed(1)} kW`;
-  return `${Math.round(value)} ${unit}`.trim();
+    return `${new Intl.NumberFormat(language, {
+      minimumFractionDigits: 1,
+      maximumFractionDigits: 1,
+    }).format(value / 1000)} kW`;
+  return `${grouped(Math.round(value), 0, language)} ${unit}`.trim();
 }
 
 /** Why the guesses are what they are: the best one's reason, and for any

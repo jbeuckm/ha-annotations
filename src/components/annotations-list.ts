@@ -359,9 +359,9 @@ export function meterText(hass: HassLike, a: Annotation, id: string): string {
   const cost = costSuffix(a.costs?.[id], hass.locale?.language);
   if (isPowerUnit(unit)) {
     // A power sensor's amount is the energy it used over the span.
-    return `${name} ${prefix}${formatEnergy(amount, unit)}${cost}`;
+    return `${name} ${prefix}${formatEnergy(amount, unit, hass.locale?.language)}${cost}`;
   }
-  return `${name} ${prefix}${formatAmount(amount, unit)}${cost}`;
+  return `${name} ${prefix}${formatAmount(amount, unit, hass.locale?.language)}${cost}`;
 }
 
 /** " · total $0.47" for an annotation priced on more than one meter. */

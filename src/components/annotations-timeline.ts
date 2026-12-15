@@ -1842,7 +1842,12 @@ export class AnnotationsTimeline extends LitElement {
                   c.end_ms > c.start_ms ? c.end_ms : null,
                   time
                 )}
-                · ${names} · ${amountText(c, entityUnit(hass, id))}</span
+                · ${names} ·
+                ${amountText(
+                  c,
+                  entityUnit(hass, id),
+                  hass.locale?.language
+                )}</span
               >
               <span
                 ><b>${g.label}?</b>
