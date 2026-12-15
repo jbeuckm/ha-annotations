@@ -229,6 +229,20 @@ def _dd(days: dict[str, Any] | None, per: str) -> float | None:
     return days[per]
 
 
+def colder_pct(
+    now: dict[str, Any] | None, then: dict[str, Any] | None, per: str
+) -> float | None:
+    """How much colder (or hotter) now was than then, in %: degree-days per
+    hour with a reading, so a week so far against a whole week, or a week
+    with a gap in its readings, compare fairly."""
+    if not now or not then or not now.get("hours") or not then.get("hours"):
+        return None
+    a, b = _dd(now, per), _dd(then, per)
+    if a is None or b is None:
+        return None
+    return _pct(a / now["hours"], b / then["hours"])
+
+
 def per_degree_day(
     meters: list[dict[str, Any]],
     now: dict[str, Any] | None,
@@ -333,16 +347,17 @@ def compare_weather(
     which = season(now, then)
     rows = per_degree_day(meters, now, then, which)
     sentences = []
+    kinds = [row["kind"] for row in rows]
     for row in rows:
         meter = next(m for m in meters if m["entity_id"] == row["entity_id"])
-        word = _KIND_WORDS.get(row["kind"] or "") or names.get(
-            row["entity_id"], row["entity_id"]
-        )
-        a, b = _dd(now, row["per"]), _dd(then, row["per"])
+        # "gas", unless two gas meters are compared: then "on" each by name.
+        word = _KIND_WORDS.get(row["kind"] or "")
+        if not word or kinds.count(row["kind"]) > 1:
+            word = f"on {names.get(row['entity_id'], row['entity_id'])}"
         text = sentence(
             word,
             _pct(meter.get("now"), meter.get("then")),
-            _pct(a, b),
+            colder_pct(now, then, row["per"]),
             (row["change"] or {}).get("pct"),
             row["per"],
         )
@@ -581,6 +596,10 @@ async def async_weather(
     """Degree-days now and then, and use per degree-day for `meters`
     ({entity_id, kind, unit, now, then}). None for spans too short to
     mean anything; `missing` says why there is none."""
+    # A period in progress: up to now (not its end, which has no weather).
+    now_ms = datetime.now(UTC).timestamp() * 1000
+    window = (window[0], min(window[1], now_ms))
+    before = (before[0], min(before[1], now_ms))
     if window[1] - window[0] < MIN_SPAN_MS:
         return None
     settings = await async_settings(hass)

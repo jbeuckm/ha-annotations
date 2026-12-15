@@ -506,10 +506,13 @@ describe("annotation-chart outdoor temperature", () => {
     await chart.updateComplete;
     expect(chart.shadowRoot!.querySelector("path.outdoor")).not.toBeNull();
     const axis = chart.shadowRoot!.querySelector(".outdoor-axis")!;
-    expect(axis.querySelector(".outdoor-unit")!.textContent).toBe("Outdoor °F");
-    const labels = [
-      ...axis.querySelectorAll(".outdoor-value:not(.outdoor-unit)"),
-    ];
+    expect(
+      chart
+        .shadowRoot!.querySelector(".outdoor-legend")!
+        .textContent!.replace(/\s+/g, " ")
+        .trim()
+    ).toBe("Outdoor temperature (°F, right axis)");
+    const labels = [...axis.querySelectorAll(".outdoor-value")];
     expect(labels.length).toBeGreaterThan(1);
     expect(labels.length).toBeLessThanOrEqual(4);
     expect(labels.every((l) => l.textContent!.endsWith("°"))).toBe(true);

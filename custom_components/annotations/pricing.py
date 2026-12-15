@@ -138,6 +138,26 @@ def source_meters(prefs: dict[str, Any] | None) -> set[str]:
     return out
 
 
+def production_meters(prefs: dict[str, Any] | None) -> set[str]:
+    """Meters and power sensors that measure what's made or sent away, not
+    used: solar and battery sources, and grid export. Never "use per
+    degree-day"."""
+    out: set[str] = set()
+    for source in (prefs or {}).get("energy_sources") or []:
+        kind = source.get("type")
+        if kind in ("solar", "battery"):
+            for key in ("stat_energy_from", "stat_energy_to", "stat_rate"):
+                if source.get(key):
+                    out.add(source[key])
+        if kind == "grid":
+            if source.get("stat_energy_to"):
+                out.add(source["stat_energy_to"])
+            for flow in source.get("flow_to") or []:
+                if flow.get("stat_energy_to"):
+                    out.add(flow["stat_energy_to"])
+    return out
+
+
 def is_electric(attributes: dict[str, Any]) -> bool:
     """A power sensor, or one whose amounts are energy (kWh, Wh)."""
     found = _UNITS.get(_norm(amount_unit(attributes)))

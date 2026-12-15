@@ -82,8 +82,12 @@ export function weatherLines(
   }
   for (const which of shown) {
     const words = SEASON[which];
+    // Per hour with a reading: a week so far against a whole week, or a
+    // gap in the readings, compares fairly.
     const change =
-      w.now?.hours && w.then?.hours ? pct(w.now[which], w.then[which]) : null;
+      w.now?.hours && w.then?.hours
+        ? pct(w.now[which] / w.now.hours, w.then[which] / w.then.hours)
+        : null;
     const trend =
       change === null || Math.round(change) === 0
         ? ""

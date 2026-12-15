@@ -250,6 +250,9 @@ async def _async_compare_weather(hass, pricer, rows, window, before):
     for item in rows:
         if item["kind"] not in ("meter", "power"):
             continue
+        # Solar, battery and export: made or sent, not used.
+        if item["entity_id"] in getattr(pricer, "production", ()):
+            continue
         attrs = pricer.attributes(item["entity_id"])
         kind = (
             "electricity"

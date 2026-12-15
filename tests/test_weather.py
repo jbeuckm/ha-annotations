@@ -260,3 +260,68 @@ async def it_has_none_without_a_source_and_skips_short_spans(monkeypatch):
     found = await weather.async_weather(None, (DAY, 2 * DAY), (0, DAY), [])
     assert found["missing"] == "no_source"
     assert await weather.async_weather(None, (0, H), (-H, 0), []) is None
+
+
+def it_compares_how_cold_per_hour_of_readings():
+    # Monday so far (24 h at 20 HDD a day) against all of last week (7
+    # days at 16): 25% colder, not 82% less.
+    now = {"hdd": 20.0, "cdd": 0.0, "hours": 24, "of_hours": 24, "mean": 45}
+    then = {"hdd": 112.0, "cdd": 0.0, "hours": 168, "of_hours": 168, "mean": 49}
+    meters = [
+        {"entity_id": "sensor.gas", "kind": "gas", "unit": "ft³", "now": 200.0,
+         "then": 1120.0},
+    ]  # fmt: skip
+    found = compare_weather(meters, now, then, {}, "sensor.out", "°F", 65)
+    assert found["sentences"] == [
+        "82% less gas, and 25% colder: about the same per degree-day."
+    ]
+
+
+def it_names_each_meter_when_two_are_of_a_kind():
+    now = {"hdd": 120.0, "cdd": 0.0, "hours": 168, "of_hours": 168, "mean": 48}
+    then = {"hdd": 100.0, "cdd": 0.0, "hours": 168, "of_hours": 168, "mean": 51}
+    meters = [
+        {"entity_id": "sensor.grid", "kind": "electricity", "unit": "kWh",
+         "now": 220.0, "then": 200.0},
+        {"entity_id": "sensor.cable", "kind": "electricity", "unit": "kWh",
+         "now": 60.0, "then": 40.0},
+    ]  # fmt: skip
+    names = {"sensor.grid": "Grid", "sensor.cable": "Heat cable"}
+    found = compare_weather(meters, now, then, names, "sensor.out", "°F", 65)
+    assert [s.split(",")[0] for s in found["sentences"]] == [
+        "10% more on Grid",
+        "50% more on Heat cable",
+    ]
+
+
+def it_leaves_solar_battery_and_export_out_of_use_per_degree_day():
+    from custom_components.annotations.pricing import production_meters
+
+    prefs = {
+        "energy_sources": [
+            {
+                "type": "grid",
+                "stat_energy_from": "sensor.grid_import",
+                "stat_energy_to": "sensor.grid_export",
+            },
+            {
+                "type": "grid",
+                "flow_from": [{"stat_energy_from": "sensor.old_import"}],
+                "flow_to": [{"stat_energy_to": "sensor.old_export"}],
+            },
+            {
+                "type": "solar",
+                "stat_energy_from": "sensor.solar_energy",
+                "stat_rate": "sensor.solar_power",
+            },
+            {"type": "battery", "stat_energy_from": "sensor.battery_out"},
+            {"type": "gas", "stat_energy_from": "sensor.gas"},
+        ]
+    }
+    assert production_meters(prefs) == {
+        "sensor.grid_export",
+        "sensor.old_export",
+        "sensor.solar_energy",
+        "sensor.solar_power",
+        "sensor.battery_out",
+    }

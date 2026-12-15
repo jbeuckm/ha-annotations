@@ -502,6 +502,10 @@ export class AnnotationChart extends LitElement {
       vertical-align: middle;
       border-top: 2px solid var(--meter-color, var(--primary-color));
     }
+    .legend i.outdoor {
+      border-top: 2px dotted var(--secondary-text-color, #777);
+      opacity: 0.7;
+    }
     .legend i.past {
       border-top-style: dashed;
       border-top-color: color-mix(
@@ -1912,7 +1916,6 @@ export class AnnotationChart extends LitElement {
     if (!outdoor) return nothing;
     const right = this._width - 2;
     return svg`<g class="outdoor-axis" aria-hidden="true">
-      <text class="outdoor-value outdoor-unit" x=${right} y=${this._strip - 6} text-anchor="end">Outdoor ${this.outdoorUnit}</text>
       ${outdoor.ticks.map(
         (t) =>
           svg`<text class="outdoor-value" x=${right} y=${t.y + 3.5} text-anchor="end">${t.label}</text>`
@@ -2080,10 +2083,19 @@ export class AnnotationChart extends LitElement {
     const readout = this._renderReadout();
     const name = this.names?.[this.entityId] ?? this.entityId;
     const strip = this._strip;
-    return html`${ghost && this.ghostName
+    const past = ghost && this.ghostName;
+    return html`${past || outdoor
         ? html`<div class="legend" aria-label="Legend">
-            <span><i></i>This period</span>
-            <span><i class="past"></i>${this.ghostName}</span>
+            ${past
+              ? html`<span><i></i>This period</span>
+                  <span><i class="past"></i>${this.ghostName}</span>`
+              : nothing}
+            ${outdoor
+              ? html`<span class="outdoor-legend"
+                  ><i class="outdoor"></i>Outdoor temperature
+                  (${this.outdoorUnit || "°"}, right axis)</span
+                >`
+              : nothing}
           </div>`
         : nothing}<svg
         viewBox="0 0 ${width} ${this._h}"

@@ -519,8 +519,12 @@ say how much of a change the weather explains:
   "12% more gas, but 20% colder: 7% less per degree-day."
 - In a hot spell it is **cooling** degree-days (and electricity per
   cooling degree-day: air conditioning, pool pumps); in spring and autumn,
-  when neither dominates, both. Mild weather is said to be mild. Water is
-  never per degree-day.
+  when neither dominates, both. Mild weather is said to be mild. Water,
+  solar, batteries and grid export are never per degree-day. With two
+  meters of a kind (grid import and a heat cable's power) each is named:
+  "50% more on Heat cable, but 20% colder: 25% more per degree-day".
+- "Colder" and "hotter" compare degree-days per hour with a reading, so
+  this week so far compares fairly with all of last week.
 - **⋮ → Show outdoor temperature** on the Timeline draws a faint dotted
   outdoor temperature line on each chart, on its own right-hand axis
   ("Outdoor °F"), and adds it to the readout. Off until you turn it on;

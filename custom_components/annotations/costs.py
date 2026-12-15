@@ -34,6 +34,7 @@ from .pricing import (
     match_source,
     part_cost,
     price_unit,
+    production_meters,
     ratio_price,
     source_meters,
     use_weighted_price,
@@ -288,6 +289,7 @@ class Pricer:
         self.sources = energy_sources(prefs)
         self.meters = source_meters(prefs)
         self.tree = energy_tree(prefs)
+        self.production = production_meters(prefs)
         self.signature = json.dumps(
             [self.sources, sorted(self.tree["house"]), self.tree["devices"]],
             sort_keys=True,
@@ -1369,6 +1371,7 @@ async def _async_totals_weather(
             "then": (m["previous"] or {}).get("amount"),
         }
         for m in meters
+        if m["entity_id"] not in pricer.production
     ]
     names = {
         m["entity_id"]: str(
