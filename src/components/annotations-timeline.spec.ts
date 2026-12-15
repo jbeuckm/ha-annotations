@@ -702,9 +702,13 @@ describe("unlabeled changes", () => {
       "change"
     );
     // Your own label, learned from three of your showers: on the chart,
-    // with how much and when.
+    // with how much and when on hover. Its long text would cross the
+    // leader down to the shower just left of it, so it is written short.
+    expect(chart.shadowRoot!.querySelector(".change-label")!.textContent).toBe(
+      "shower?"
+    );
     expect(
-      chart.shadowRoot!.querySelector(".change-label")!.textContent
+      chart.shadowRoot!.querySelector("[data-change] title")!.textContent
     ).toMatch(/^shower\? · 12 ft³/);
     chart
       .shadowRoot!.querySelector("[data-change]")!

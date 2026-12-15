@@ -36,6 +36,9 @@ export interface LabelItem {
   x1: number;
   /** Its texts, longest first; the shortest is used when crowded. */
   variants: string[];
+  /** Drawn with a leader line down from its text to the plot at x0 + 1,
+   * through the rows under it: no label below may be written across it. */
+  leader?: boolean;
 }
 
 export interface PlacedLabel {
@@ -54,7 +57,9 @@ export interface PlacedLabel {
  * shortest text ("furnace?"), in the order given, so put the ones that
  * matter most (your annotations) first; those with no room left are only a
  * marker, with the full text on hover. Then each placed label gets the
- * longest of its texts that still fits ("Shower? · 14 ft³ · 07:22"). */
+ * longest of its texts that still fits ("Shower? · 14 ft³ · 07:22").
+ * A label with a leader keeps the rows under it clear at its x0, and is
+ * never written across a leader coming down from a row above. */
 export function layoutLabels(
   items: LabelItem[],
   width: number,
@@ -79,14 +84,21 @@ export function layoutLabels(
     x: Math.max(0, Math.min(width, item.x0)),
     width: 0,
   }));
+  /** Where item j's leader comes down (a 1 px line at x0 + 1), or null
+   * without one. */
+  const leaderAt = (j: number) =>
+    items[j].leader ? Math.max(0, Math.min(width, items[j].x0)) + 1 : null;
+  // A thin line needs less room than the gap between two texts: 1 px.
+  const across = (x: number | null, l: number, r: number) =>
+    x !== null && x > l - 1 && x < r + 1;
   const free = (row: number, l: number, r: number, self: number) =>
-    placed.every(
-      (p, j) =>
-        j === self ||
-        p.row !== row ||
-        r + gap <= p.x ||
-        l >= p.x + p.width + gap
-    );
+    placed.every((p, j) => {
+      if (j === self || !p.text) return true;
+      if (p.row === row) return r + gap <= p.x || l >= p.x + p.width + gap;
+      // A leader runs from its label's row down to the plot.
+      if (p.row < row) return !across(leaderAt(j), l, r);
+      return !across(leaderAt(self), p.x, p.x + p.width);
+    });
   /** Where `text` can go for item i, on `rows`, or null. */
   const spot = (i: number, text: string, onRows: number[]) => {
     const item = items[i];

@@ -832,10 +832,15 @@ export class AnnotationChart extends LitElement {
     // the chart; other changes are quiet marks, read on hover or tap. Each
     // label sits above its band's start, in up to three rows.
     const labeled = changeItems.filter((i) => i.variants.length);
-    const items = [...bandItems, ...labeled].map((i) => ({
+    // An annotation's label has a leader down to its band; a guess has none.
+    const items = [
+      ...bandItems.map((i) => ({ ...i, leader: true })),
+      ...labeled.map((i) => ({ ...i, leader: false })),
+    ].map((i) => ({
       x0: i.x,
       x1: i.x + i.w,
       variants: i.variants,
+      leader: i.leader,
     }));
     // Up to 3 rows (2 over a week or more); what doesn't fit is counted in
     // a "+N" at the top right, its room kept clear.

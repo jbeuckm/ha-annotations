@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   labelsForEntity,
   amountText,
+  bandVariants,
   calmChanges,
   chartGuess,
   labelVariants,
@@ -94,6 +95,49 @@ describe("layoutLabels", () => {
       600
     );
     expect(placed.map((p) => p.row)).toEqual([0, 1, -1]);
+  });
+});
+
+describe("layoutLabels leaders", () => {
+  it("never writes a label across a leader coming down from a row above", () => {
+    // The phone's water chart: Shower's band, then Kitchen sink's just
+    // right of it; the long Shower label was pulled left into row 1 and
+    // drawn across Kitchen sink's leader from row 0.
+    const width = 320;
+    const items: LabelItem[] = [
+      {
+        x0: 227,
+        x1: 232,
+        variants: bandVariants("Shower", "19.3 gal", "$0.09", "10 min"),
+        leader: true,
+      },
+      {
+        x0: 283,
+        x1: 287,
+        variants: bandVariants("Kitchen sink", "2.4 gal", "$0.01", "1 min"),
+        leader: true,
+      },
+    ];
+    const placed = layoutLabels(items, width, { rows: 3, anchor: "start" });
+    expect(placed.every((p) => p.text)).toBe(true);
+    placed.forEach((p, i) => {
+      const x = items[i].x0;
+      for (const q of placed)
+        if (q !== p && q.row > p.row)
+          expect(x <= q.x || x >= q.x + q.width).toBe(true);
+    });
+  });
+
+  it("writes a label under a guess's text, as a guess has no leader", () => {
+    const placed = layoutLabels(
+      [
+        { x0: 100, x1: 104, variants: ["kettle?"] },
+        { x0: 90, x1: 94, variants: ["dryer"], leader: true },
+      ],
+      600,
+      { anchor: "start" }
+    );
+    expect(placed.map((p) => p.row)).toEqual([0, 1]);
   });
 });
 
