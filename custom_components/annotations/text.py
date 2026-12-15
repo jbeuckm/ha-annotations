@@ -56,8 +56,9 @@ _PART = r"(?:(?:this|last|yesterday|tonight)\s+)?(?:morning|afternoon|evening|ni
 _PHRASES = [
     # "yesterday 2-4pm", "from 2 to 4 pm", "today 9:30–10am"
     rf"(?:{_DAY}\s+)?(?:from\s+|between\s+)?(?P<a>{_CLOCK})\s*(?:-|–|to|until|and)\s*(?P<b>{_CLOCK})(?:\s+{_DAY})?",
-    # "yesterday afternoon", "this morning", "last night", "tonight"
-    rf"(?:{_DAY}\s+)?(?:{_PART})",
+    # "yesterday afternoon", "this morning", "last night", "tonight", with
+    # the words that lead into it: "for the evening", "in the morning"
+    rf"(?:{_DAY}\s+)?(?:(?:for|in|during)\s+(?:the\s+)?)?(?:{_PART})",
     # "yesterday at 3pm", "at 3", "around 5:20", "3pm"
     rf"(?:{_DAY}\s+)?(?:at|around|about)\s+{_CLOCK}(?:\s+{_DAY})?",
     rf"(?:{_DAY}\s+)?\d{{1,2}}(?::\d{{2}})?\s*(?:am|pm)(?:\s+{_DAY})?",

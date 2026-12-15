@@ -200,6 +200,28 @@ def it_reads_tonight_as_today_in_a_quick_note():
     assert fields["start_ms"] == ms(datetime(2026, 12, 14, 17, 0, tzinfo=UTC))
 
 
+@pytest.mark.parametrize(
+    "note",
+    [
+        "Thermostat set to 76 for the evening",
+        "Thermostat set to 76 in the evening",
+        "Thermostat set to 76 for this evening",
+        "Thermostat set to 76 for tonight",
+    ],
+)
+def it_keeps_the_words_that_lead_into_a_part_of_the_day_out_of_the_label(note):
+    evening = datetime(2026, 12, 14, 18, 8, tzinfo=UTC)
+    fields = quick(note, evening)
+    assert fields["label"] == "Thermostat set to 76"
+    assert fields["start_ms"] == ms(datetime(2026, 12, 14, 17, 0, tzinfo=UTC))
+    assert fields["end_ms"] == ms(evening)
+
+
+def it_reads_the_words_that_lead_into_a_leading_part_of_the_day():
+    fields = quick("In the morning: filter changed")
+    assert fields["label"] == "filter changed"
+
+
 def it_never_resolves_this_morning_to_the_future():
     just_after_midnight = datetime(2026, 12, 12, 0, 11, tzinfo=UTC)
     start, end = add_span({"when": "this morning"}, just_after_midnight)
